@@ -19,6 +19,7 @@ import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany } from '@/lib/company-type'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
+import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions, defaultBeltId, beltsById } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
 import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from '@/lib/guardian'
@@ -596,7 +597,9 @@ export default function CompanyAdminPage() {
   }, [activeFilter, companyId])
 
   const handleRestoreClient = async (clientId: string) => {
-    await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+    // A PT client restored past the PT limit is refused by the database (trigger enforce_pt_limit): say so
+    const { error } = await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+    if (error) showToast(isPtLimitError(error.message) ? error.message : 'Could not restore: ' + error.message, 'error')
     fetchClients(companyId!)
   }
 
@@ -697,6 +700,13 @@ export default function CompanyAdminPage() {
 
     if ((count || 0) >= clientLimit) {
       setMessage(`Client limit reached (${clientLimit}). Contact CoachBoard to increase your limit.`)
+      setSaving(false)
+      return
+    }
+
+    // PT limit (lib/pt-limit.ts): the server and the database check it too
+    if ((dojo || newClient.client_type === 'pt') && ptLimitReached(ptLimit, ptCount)) {
+      setMessage(ptLimitMessage(ptLimit!))
       setSaving(false)
       return
     }

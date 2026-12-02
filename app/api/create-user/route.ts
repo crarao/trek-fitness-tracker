@@ -8,6 +8,7 @@ import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/usernam
 import { normalizeEmail, clientEmailProblem, clientEmailAllowed, passwordProblem, authErrorMessage } from '@/lib/login-rules'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
 import { isDojo } from '@/lib/labels'
+import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { checkPlacement } from '@/lib/placement-server'
 import { gradingOn, validIsoDate } from '@/lib/belts'
 import { checkBelt, addGradeHistory } from '@/lib/belts-server'
@@ -185,6 +186,18 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     }
   }
 
+  // PT limit (companies.pt_limit, empty = no limit; lib/pt-limit.ts): checked before the login is made. The database
+  // trigger enforce_pt_limit refuses it too, for everyone including super admin (raise the limit instead).
+  const finalClientType = role === 'client' && isDojo(companyRow?.business_type as string | null) ? 'pt' : client_type || 'member'
+  if (role === 'client' && finalClientType === 'pt' && companyRow?.pt_limit != null) {
+    const { count } = await supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
+      .eq('company_id', company_id).eq('role', 'client').eq('client_type', 'pt').is('archived_at', null)
+    const limit = Number(companyRow.pt_limit)
+    if (ptLimitReached(limit, count ?? 0)) {
+      return NextResponse.json({ error: ptLimitMessage(limit) }, { status: 400 })
+    }
+  }
+
   // Owner-level partner logins are capped per company (companies.partner_limit, default 2), for super admin too
   if (role === 'partner') {
     const [{ data: company }, { count }] = await Promise.all([
@@ -223,7 +236,7 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
   trainer_name: trainer_name || null,
   diet_plan: diet_plan || null,
   // Dojo (business type martial_arts): every student is a PT client, so senseis see them and progress can be shared
-  client_type: role === 'client' && isDojo(companyRow?.business_type as string | null) ? 'pt' : client_type || 'member',
+  client_type: finalClientType,
   ...clientPlace,
   ...guardian,
   ...clientBasics,
@@ -239,6 +252,8 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
   if (profileError) {
     await supabaseAdmin.auth.admin.deleteUser(authData.user.id)
     console.error('create-user profile error:', profileError.message)
+    // Refused by the PT limit trigger (two adds at once): its own message
+    if (isPtLimitError(profileError.message)) return NextResponse.json({ error: profileError.message }, { status: 400 })
     return NextResponse.json({ error: 'Couldn\'t save the profile. Check the details and try again' }, { status: 400 })
   }
 

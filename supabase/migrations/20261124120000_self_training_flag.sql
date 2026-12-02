@@ -111,4 +111,5 @@ commit;
 --
 -- Run log:
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 24 Nov 2026; all three Step 3 checks passed (column boolean / false / NO, function has p.self_training = true, trigger protect_self_training_flag 1 row).
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 2 Dec 2026 (the code had been live on main since 27 Nov). Before it: no gym had
+--   self_training_enabled (0), so Step 0 had no rows and Step 2 was skipped; Step 0b true. Step 3 checks passed (column, function, trigger all true).

@@ -30,6 +30,7 @@ import { workoutTimeLabel } from '@/lib/today-schedule'
 import { isCoachCompany } from '@/lib/company-type'
 import { memberWord, staffWord, isDojo } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, trainingTypeOf, type TrainingType } from '@/lib/clientSettings'
+import { isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions,
   type StudentGrade, gradeSourceLabel, visibleGradeHistory } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
@@ -1789,9 +1790,16 @@ const handleResetPassword = async () => {
       setEditMessage('Error: ' + result.error)
       return
     }
-    await supabase.from('profiles').update(dojo ? { client_type: 'pt' }
+    const { error: typeError } = await supabase.from('profiles').update(dojo ? { client_type: 'pt' }
       : selfTrainingChoice ? trainingFields(editClientForm.training, true)
       : { client_type: editClientForm.client_type }).eq('id', clientId)
+    if (typeError) {
+      // Name / phone are saved; the switch to PT was refused (PT limit, trigger enforce_pt_limit) or failed
+      setSavingEdit(false)
+      setEditMessage(isPtLimitError(typeError.message) ? typeError.message : 'Error: ' + typeError.message)
+      loadData(['client'])
+      return
+    }
     setSavingEdit(false)
     setEditMessage('Saved! ✓')
     showToast(`${memberWord((client as { companies?: { business_type?: string | null } } | null)?.companies?.business_type).one} updated ✓`)
@@ -1851,7 +1859,15 @@ const handleResetPassword = async () => {
       return
     }
     if (client?.archived_at) {
-      await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+      // A PT client can't be restored past the PT limit (trigger enforce_pt_limit): the renewal is saved, they stay archived
+      const { error: restoreError } = await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+      if (restoreError) {
+        setSavingMembership(false)
+        setShowEditClient(false)
+        showToast(`Membership renewed, but ${client.full_name} stays archived: ${restoreError.message}`, 'error')
+        loadData(['memberships', 'client'])
+        return
+      }
     }
     setMembershipMessage('')
     showToast(`Membership renewed ✓ ${formatDate(editClientForm.start_date, country, 'dayMonth')} → ${formatDate(editClientForm.end_date, country, 'medium')}`)
@@ -1922,7 +1938,9 @@ const handleResetPassword = async () => {
   }
 
   const handleUnarchiveClient = async () => {
-    await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+    // A PT client restored past the PT limit is refused by the database (trigger enforce_pt_limit): say so
+    const { error } = await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
+    if (error) showToast(isPtLimitError(error.message) ? error.message : 'Could not restore: ' + error.message, 'error')
     loadData(['client'])
   }
 

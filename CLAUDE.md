@@ -305,7 +305,7 @@ Sales, pricing, and product reference documents (HTML) — open in a browser, do
 
 ### Super admin controls per company
 - `client_limit` — max active (non-archived) clients
-- `pt_limit` — max PT clients (nullable = no limit)
+- `pt_limit` — max active PT clients (nullable = no limit). **Enforced** (2 Dec): trigger `enforce_pt_limit` refuses a NEW active PT client (Add member, Edit → PT, Restore, Renew that restores) at the limit, for everyone incl. super admin; existing PT clients are never blocked. `create-user` and the dashboard check first; messages from `lib/pt-limit.ts` (check: `scripts/check-pt-limit.ts`). SQL `supabase/migrations/20261202120000_pt_limit.sql`. Pricing is per PT clients (up to 100 on the PT plan), not per branch
 - `client_module_enabled` — gates entire Train module
 - `feedback_enabled`, `ai_insights_enabled`, `session_notes_enabled` — sub-feature toggles
 - `ai_reports_enabled` — gates Monthly AI Coach Reports (Manage Pro tier)
