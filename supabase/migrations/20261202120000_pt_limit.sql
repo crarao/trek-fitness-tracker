@@ -91,4 +91,6 @@ commit;
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 2 Dec 2026 (a first attempt didn't create the trigger; re-run, Step 2
 --   check 1 row). Tested on the PR #177 preview with a PT limit of 3 and 4 PT clients: Add PT member, Edit member -> PT
 --   and Restore an archived PT client were all refused with the PT limit message.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 2 Dec 2026, after the code shipped (PR #178). Step 0 before it: no gym
+--   at its limit; DSSKA (dojo, 50) to be cleared, Fitloft Gym 10 -> 100, Giga Gym set to 100 in Super Admin. Check: function
+--   and trigger both exist.
