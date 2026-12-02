@@ -18,6 +18,7 @@ import { gymAddress } from '@/lib/tenant'
 import { CLIENT_SETTING_ROWS, CLIENT_SETTING_GROUPS, getClientSettings, clientSettingsToStore, selfTrainingProblem } from '@/lib/clientSettings'
 import { type BrandingKind, uploadBranding } from '@/lib/branding-upload'
 import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding'
+import { isPlaceholderOwnerName } from '@/lib/owner-name'
 import { type UsagePlan, type UsageMembership, type Health, type CompanyUsage, companyUsage, actionsFor, sortActions, onePerGym, sortUsage } from '@/lib/platform-usage'
 
 type Company = {
@@ -192,6 +193,7 @@ export default function AdminPage() {
   name: '', 
   email: '', 
   adminPassword: '', 
+  ownerName: '',                   // owner's own name (2 Dec): the dashboard header reads "Anand · Owner"
   phone: '',
   country: 'IN' as Country,
   currency: 'INR' as string,       // base currency, pre-filled from the country
@@ -247,6 +249,9 @@ export default function AdminPage() {
   // Password reset for the company admin and partner logins
   const [companyAdmins, setCompanyAdmins] = useState<Partner[]>([])
   const [resetTarget, setResetTarget] = useState<{ id: string; name: string } | null>(null)
+  // Rename the owner login (2 Dec): older gyms were saved as "<Company> Admin"
+  const [renameAdmin, setRenameAdmin] = useState<{ id: string; name: string } | null>(null)
+  const [renamingAdmin, setRenamingAdmin] = useState(false)
   const [resetPasswordValue, setResetPasswordValue] = useState('')
   const [resettingPassword, setResettingPassword] = useState(false)
   // Logo / banner upload in the edit panel
@@ -261,6 +266,7 @@ export default function AdminPage() {
   useEffect(() => {
     setEditSlugError('')
     setBrandingError('')
+    setRenameAdmin(null)
     if (!editingCompany) { setCompanyPartners([]); setCompanyAdmins([]); setResetTarget(null); return }
     supabase.from('profiles').select('id, full_name, phone, email, archived_at')
       .eq('company_id', editingCompany.id).eq('role', 'partner')
@@ -473,7 +479,8 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
       body: JSON.stringify({
         email: resolvedEmail,
         password: newCompany.adminPassword,
-        full_name: newCompany.name + ' Admin',
+        // the owner's name when given; else the old placeholder "<Company> Admin" (the dashboard shows just "Owner" for it)
+        full_name: newCompany.ownerName.trim() || newCompany.name + ' Admin',
         company_id: company.id,
         role: 'company_admin'
       })
@@ -495,6 +502,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
   name: '', 
   email: '', 
   adminPassword: '', 
+  ownerName: '',                   // owner's own name (2 Dec): the dashboard header reads "Anand · Owner"
   phone: '',
   country: 'IN' as Country,
   currency: 'INR' as string,       // base currency, pre-filled from the country
@@ -742,6 +750,21 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
     setEditingCompany({ ...editingCompany, partner_limit: limit })
     setCompanies(prev => prev.map(c => c.id === editingCompany.id ? { ...c, partner_limit: limit } : c))
     showToast(`Partner limit set to ${limit} ✓`)
+  }
+
+  // Owner login's name (profiles.full_name). Super admin may update any profile (RLS); .select() so a
+  // blocked update (0 rows) shows as an error instead of looking saved
+  const handleRenameAdmin = async () => {
+    if (!renameAdmin) return
+    const name = renameAdmin.name.trim().replace(/\s+/g, ' ')
+    if (!name) return
+    setRenamingAdmin(true)
+    const { data, error } = await supabase.from('profiles').update({ full_name: name }).eq('id', renameAdmin.id).select('id')
+    setRenamingAdmin(false)
+    if (error || !data?.length) { showToast('Could not save the name. Try again.', 'error'); return }
+    setCompanyAdmins(list => list.map(a => (a.id === renameAdmin.id ? { ...a, full_name: name } : a)))
+    setRenameAdmin(null)
+    showToast('Owner name saved ✓')
   }
 
   const handleRemovePartner = (partnerId: string, partnerName: string) => {
@@ -1134,6 +1157,13 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                     if (!newCompany.slugEdited) setNewSlugError('')
                   }}
                   className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Owner&apos;s name <span className="normal-case text-gray-600">— shown on their dashboard, e.g. &quot;Anand · Owner&quot;</span></label>
+                  <input type="text" placeholder="e.g. Anand Rao" data-testid="new-company-owner-name"
+                    value={newCompany.ownerName}
+                    onChange={(e) => setNewCompany({ ...newCompany, ownerName: e.target.value })}
+                    className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                </div>
                 <div>
                   <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Slug <span className="normal-case text-gray-600">— short name in the login link, filled from the company name</span></label>
                   <input type="text" placeholder="e.g. syedfitness" autoCapitalize="none" autoCorrect="off" spellCheck={false}
@@ -1702,15 +1732,42 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                           ) : (
                             <div className="space-y-2 mb-3">
                               {companyAdmins.map(a => (
-                                <div key={a.id} className="flex justify-between items-center gap-3 bg-gray-800 rounded-xl px-3 py-2.5">
+                                <div key={a.id} className="space-y-2">
+                                <div className="flex justify-between items-center gap-3 bg-gray-800 rounded-xl px-3 py-2.5">
                                   <div className="min-w-0">
                                     <p className="text-sm text-white">{a.full_name}</p>
                                     <p className="text-xs text-gray-500 break-all">{editingCompany.email}</p>
                                   </div>
-                                  <button onClick={() => { setResetTarget({ id: a.id, name: a.full_name }); setResetPasswordValue('') }}
-                                    className="text-xs text-orange-400 hover:text-orange-300 border border-orange-900 px-3 py-1.5 rounded-lg shrink-0 transition">
-                                    Reset password
-                                  </button>
+                                  <div className="flex gap-2 shrink-0">
+                                    <button type="button" data-testid="rename-owner" onClick={() => setRenameAdmin({ id: a.id, name: isPlaceholderOwnerName(a.full_name) ? '' : a.full_name })}
+                                      className="text-xs text-gray-300 hover:text-white border border-gray-700 px-3 py-1.5 rounded-lg transition">
+                                      Rename
+                                    </button>
+                                    <button onClick={() => { setResetTarget({ id: a.id, name: a.full_name }); setResetPasswordValue('') }}
+                                      className="text-xs text-orange-400 hover:text-orange-300 border border-orange-900 px-3 py-1.5 rounded-lg shrink-0 transition">
+                                      Reset password
+                                    </button>
+                                  </div>
+                                </div>
+                                {renameAdmin?.id === a.id && (
+                                  <div className="bg-gray-800/60 border border-gray-700 rounded-xl p-3 space-y-2">
+                                    <p className="text-xs text-gray-400">Owner&apos;s name, shown on their dashboard as &quot;{(renameAdmin.name.trim().split(/\s+/)[0]) || 'Anand'} · Owner&quot;</p>
+                                    <input type="text" placeholder="e.g. Anand Rao" autoFocus data-testid="rename-owner-input"
+                                      value={renameAdmin.name}
+                                      onChange={e => setRenameAdmin({ ...renameAdmin, name: e.target.value })}
+                                      className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                                    <div className="flex gap-2">
+                                      <button type="button" disabled={renamingAdmin || !renameAdmin.name.trim()} onClick={handleRenameAdmin}
+                                        className="bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-medium px-4 py-2 rounded-lg transition">
+                                        {renamingAdmin ? 'Saving…' : 'Save name'}
+                                      </button>
+                                      <button type="button" onClick={() => setRenameAdmin(null)}
+                                        className="text-xs text-gray-400 hover:text-white px-3 py-2">
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                                 </div>
                               ))}
                             </div>
