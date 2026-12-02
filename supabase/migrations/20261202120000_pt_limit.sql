@@ -88,5 +88,7 @@ commit;
 -- Undo (only with Anand's approval): make the function a no-op with create or replace … begin return new; end.
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 2 Dec 2026 (a first attempt didn't create the trigger; re-run, Step 2
+--   check 1 row). Tested on the PR #177 preview with a PT limit of 3 and 4 PT clients: Add PT member, Edit member -> PT
+--   and Restore an archived PT client were all refused with the PT limit message.
 -- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
