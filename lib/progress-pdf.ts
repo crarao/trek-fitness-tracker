@@ -20,6 +20,9 @@ export type ProgressPdfInput = {
   weekStart: string                                  // 'YYYY-MM-DD'
   country: Country
   text: string                                       // the coach's (edited) message
+  // Reviewed monthly report (2 Dec): plain "This month" lines drawn instead of `text`, so the printed
+  // report doesn't read like a WhatsApp chat (lib/review-report.ts reportHighlights)
+  highlights?: string[] | null
   week?: WeekSummary                                 // weekly report (left out for a monthly one)
   fourWeeks?: { done: number; planned: number } | null // plan days done over the last 4 weeks
   totals?: { start: string; sessions: number; minutes: number }[] // per week, oldest first
@@ -241,7 +244,28 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
 
   // The coach's message, as edited (without the calorie estimate unless showCalories)
   const message = (input.showCalories ? input.text : withoutCalories(input.text)).trim()
-  if (message) {
+  if (input.highlights?.length) {
+    heading('This month')
+    for (const item of input.highlights) {
+      ctx.font = font(28)
+      const lines = wrap(ctx, item, W - 2 * M - 34)
+      ensure(lines.length * 42 + 10)
+      lines.forEach((line, i) => {
+        if (i === 0) {
+          ctx.fillStyle = ORANGE
+          ctx.beginPath()
+          ctx.arc(M + 8, y + 20, 7, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.fillStyle = DARK
+        ctx.font = font(28)
+        ctx.fillText(line, M + 34, y + 30)
+        y += 42
+      })
+      y += 10
+    }
+    y += 30
+  } else if (message) {
     heading('Message from your coach')
     ctx.font = font(28)
     const lines = wrap(ctx, message, W - 2 * M)

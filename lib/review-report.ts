@@ -57,3 +57,27 @@ export function plateauLine(gymName: string, stalled: string[]): string {
     ? `Want help breaking your plateau on ${listText(stalled.slice(0, 3))}? Talk to the ${gym} team on your next visit.`
     : `Want help setting your next goal? Talk to the ${gym} team on your next visit.`
 }
+
+// The printed "This month" lines at the top of the reviewed report (2 Dec): the month's numbers in plain
+// sentences, in place of the WhatsApp-style message (greeting, emoji, week lines, sign-off) that read
+// oddly on paper. The WhatsApp message itself is unchanged (buildMonthlyMessage).
+export function reportHighlights(opts: {
+  summary: Pick<MonthSummary, 'planned' | 'done' | 'sessions' | 'minutes' | 'activeDays' | 'current'>
+  gains: { name: string; from: number; to: number }[]
+  monthName: string // "November"
+}): string[] {
+  const { summary: s, gains, monthName } = opts
+  const plural = (n: number, word: string) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+  if (!s.sessions) return [`No sessions logged in ${monthName}${s.current ? ' yet' : ''}.`]
+  const out: string[] = []
+  const extra = s.planned && s.sessions > s.done ? `, plus ${plural(s.sessions - s.done, 'extra session')}` : ''
+  out.push(s.planned
+    ? `${s.done} of ${s.planned} planned sessions done${extra}.`
+    : `${plural(s.sessions, 'session')} logged.`)
+  out.push(s.minutes
+    ? `${plural(s.minutes, 'minute')} of training over ${plural(s.activeDays, 'day')}.`
+    : `Trained on ${plural(s.activeDays, 'day')}.`)
+  const kg = (n: number) => `${Math.round(n * 10) / 10}`
+  if (gains.length) out.push(`Stronger this month: ${listText(gains.map(g => `${g.name} ${kg(g.from)} → ${kg(g.to)} kg`))}.`)
+  return out
+}
