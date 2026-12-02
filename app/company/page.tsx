@@ -17,6 +17,7 @@ import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany } from '@/lib/company-type'
+import { signedInLabel } from '@/lib/owner-name'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
@@ -132,6 +133,8 @@ export default function CompanyAdminPage() {
   const [batchesChecked, setBatchesChecked] = useState(false)
   // profiles.role of the person logged in (company_admin = Owner, partner = Partner): shown on the dojo home
   const [myRole, setMyRole] = useState<string | null>(null)
+  // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
+  const [myName, setMyName] = useState('')
   // Belt grading (companies.grading_enabled, super admin; lib/belts.ts): the gym's belts. Empty = off (Belt fields hidden)
   const [beltRanks, setBeltRanks] = useState<BeltRank[]>([])
   const beltsOn = beltRanks.length > 0
@@ -247,7 +250,7 @@ export default function CompanyAdminPage() {
     const { data: profile } = await supabase
       .from('profiles')
       // companies(*) so the company_type column is read without breaking before its SQL runs
-      .select('company_id, role, companies:company_id(*)')
+      .select('company_id, role, full_name, companies:company_id(*)')
       .eq('id', user.id)
       .single()
 
@@ -255,6 +258,7 @@ export default function CompanyAdminPage() {
 
     setCompanyId(profile.company_id)
     setMyRole((profile as { role?: string | null }).role ?? null)
+    setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     // Start loading members straight away, in parallel with setting up the header
     fetchClients(profile.company_id)
     fetchLeadStats(profile.company_id)
@@ -602,6 +606,10 @@ export default function CompanyAdminPage() {
     if (error) showToast(isPtLimitError(error.message) ? error.message : 'Could not restore: ' + error.message, 'error')
     fetchClients(companyId!)
   }
+
+  // Header line under the gym name: "Anand · Owner" / "Suresh · Partner"; just "Owner" for the old
+  // "<Company> Admin" placeholder name (lib/owner-name.ts)
+  const signedInAs = signedInLabel(myRole, myName)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -1820,7 +1828,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={myRole === 'partner' ? 'Partner' : myRole === 'company_admin' ? 'Owner' : ''}
+          roleLabel={signedInAs}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}
@@ -1872,7 +1880,7 @@ export default function CompanyAdminPage() {
                 {clients.length}
               </span>
             </div>
-            <p className="text-xs text-gray-500">Company Admin</p>
+            <p className="text-xs text-gray-500" data-testid="signed-in-as">{signedInAs || 'Company Admin'}</p>
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
