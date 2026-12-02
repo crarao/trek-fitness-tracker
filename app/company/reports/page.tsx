@@ -23,7 +23,7 @@ import { type ExerciseLog, EXERCISE_LOG_COLUMNS } from '@/lib/exercise-logs'
 import { type Exercise, EXERCISE_COLUMNS } from '@/lib/exercises'
 import { type ProgressLog, strengthReport } from '@/lib/progress'
 import { expandOwnPlans, ownPlanOn } from '@/lib/self-training'
-import { monthReview, plateauLine } from '@/lib/review-report'
+import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
 
 type Company = { id: string; name: string; country?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string }
 type Member = ShareClient & { id: string; client_type?: string | null; self_training?: boolean | null; weight_kg?: number | null; created_at?: string }
@@ -138,12 +138,13 @@ function Reports() {
     const review = monthReview({ logs, library: lib, plan: planRow ? planJsonOf(planRow) : null, summary })
     const gains = strengthGains(logs, lib, summary.month, summary.upTo)
     const base = { client: m, companyName: company.name, businessType: company.business_type, coachName: viewerName, summary, gains, country }
-    const pdfText = buildMonthlyMessage(base).text
+    // Printed report: plain "This month" lines instead of the WhatsApp text (2 Dec)
+    const highlights = reportHighlights({ summary, gains, monthName: formatDate(summary.from, country, 'monthLong') })
     const message = buildMonthlyMessage({ ...base, note: coachNote })
     const { downloadProgressPdf } = await import('@/lib/progress-pdf')
     const safeName = m.full_name.trim().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'member'
     await downloadProgressPdf({
-      companyName: company.name, clientName: m.full_name, weekStart: summary.from, country, text: pdfText,
+      companyName: company.name, clientName: m.full_name, weekStart: summary.from, country, text: '', highlights,
       month: {
         rangeText: monthRangeText(summary, country),
         tiles: [

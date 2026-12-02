@@ -4,7 +4,7 @@
 import { expandOwnPlans, ownPlanOn, realPlanId, mondayOf, isPlanCopy } from '../lib/self-training'
 import { planAdherence } from '../lib/adherence'
 import { summarizeMonth } from '../lib/monthly-report'
-import { monthReview, plateauLine, listText } from '../lib/review-report'
+import { monthReview, plateauLine, listText, reportHighlights } from '../lib/review-report'
 import type { ProgressLog } from '../lib/progress'
 import type { PlanJson } from '../lib/plan-structure'
 import { isSelfTraining, isMembershipOnly, trainingTypeOf, trainingFields, selfTrainingProblem, GYM_DEFAULTS } from '../lib/clientSettings'
@@ -101,6 +101,18 @@ eq('review: stalled', rv.stalled, ['Curl'])
 eq('review: in the plan, not done 2+ weeks', rv.notDone, ['Deadlift'])
 eq('list text', [listText(['A']), listText(['A', 'B']), listText(['A', 'B', 'C'])], ['A', 'A and B', 'A, B and C'])
 eq('plateau line', plateauLine('FitLoft', ['Curl']), 'Want help breaking your plateau on Curl? Talk to the FitLoft team on your next visit.')
+
+// Printed "This month" lines (2 Dec)
+const hl = (sum: Partial<{ planned: number; done: number; sessions: number; minutes: number; activeDays: number; current: boolean }>, gains: { name: string; from: number; to: number }[] = []) =>
+  reportHighlights({ summary: { planned: 0, done: 0, sessions: 0, minutes: 0, activeDays: 0, current: false, ...sum }, gains, monthName: 'November' })
+eq('highlights: planned + extra + gains', hl({ planned: 17, done: 16, sessions: 17, minutes: 1045, activeDays: 16 },
+  [{ name: 'Bench Press', from: 67.5, to: 75 }, { name: 'Squat', from: 80, to: 85 }]), [
+  '16 of 17 planned sessions done, plus 1 extra session.',
+  '1,045 minutes of training over 16 days.',
+  'Stronger this month: Bench Press 67.5 → 75 kg and Squat 80 → 85 kg.',
+])
+eq('highlights: no plan', hl({ sessions: 1, minutes: 45, activeDays: 1 }), ['1 session logged.', '45 minutes of training over 1 day.'])
+eq('highlights: nothing yet', hl({ current: true }), ['No sessions logged in November yet.'])
 
 // Training type (24 Nov): profiles.self_training decides once the column exists
 const on = { ...GYM_DEFAULTS, self_training_enabled: true, client_login: true }
