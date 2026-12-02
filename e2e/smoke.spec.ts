@@ -53,6 +53,8 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-company')).toBeVisible()
     await expect(page.locator(member('QA Active'))).toBeVisible()
     await expect(page.getByTestId('coaches-section')).toBeVisible()
+    // Header names who is logged in: "<first name> · Owner"
+    await expect(page.getByTestId('signed-in-as')).toContainText(/\bOwner$/)
   })
 
   test('S8 owner pages @smoke', async ({ page }) => {
@@ -68,6 +70,7 @@ test.describe('@smoke', () => {
   test('S9 partner @smoke', async ({ page }) => {
     await loginAs(page, 'gymPartner')
     await expect(page.getByTestId('page-company')).toBeVisible()
+    await expect(page.getByTestId('signed-in-as')).toContainText(/\bPartner$/)
   })
 
   test('S10 coach home + role guard @smoke', async ({ page }) => {
@@ -106,6 +109,7 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-company')).toBeVisible()
     await expect(page.getByText(/\bStudents\b/).filter({ visible: true }).first()).toBeVisible()
     await expect(page.locator(member('QA Student'))).toBeVisible()
+    await expect(page.getByTestId('signed-in-as').filter({ visible: true })).toContainText(/\bOwner$/)
     await page.goto(gymUrl('qadojo', '/company/batches'))
     await expect(page.getByTestId('page-batches')).toContainText('QA Daily')
     await page.goto(gymUrl('qadojo', '/company/attendance/today'))
