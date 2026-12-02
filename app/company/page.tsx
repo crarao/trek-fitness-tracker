@@ -17,6 +17,7 @@ import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany } from '@/lib/company-type'
+import { signedInLabel } from '@/lib/owner-name'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
@@ -606,11 +607,9 @@ export default function CompanyAdminPage() {
     fetchClients(companyId!)
   }
 
-  // Header line under the gym name: "Anand · Owner" / "Suresh · Partner" (first name only, short on phones);
-  // just the role when the profile has no name, '' until the profile has loaded
-  const myRoleWord = myRole === 'partner' ? 'Partner' : myRole === 'company_admin' ? 'Owner' : ''
-  const myFirstName = myName.split(/\s+/)[0] || ''
-  const signedInAs = myRoleWord ? [myFirstName, myRoleWord].filter(Boolean).join(' · ') : ''
+  // Header line under the gym name: "Anand · Owner" / "Suresh · Partner"; just "Owner" for the old
+  // "<Company> Admin" placeholder name (lib/owner-name.ts)
+  const signedInAs = signedInLabel(myRole, myName)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
