@@ -10,7 +10,7 @@
 //  - monthly top weight and volume per exercise, and "+X% this month"
 
 import { type Exercise, normalizeName, findExercise, nameKey } from './exercises'
-import { type PlanExercise } from './plan-structure'
+import { type PlanExercise, setTargetsText } from './plan-structure'
 
 export type ExerciseLog = {
   id: string
@@ -185,13 +185,21 @@ export function lastLogFor(e: Pick<PlanExercise, 'name' | 'exercise_id'>, logs: 
 export function prefill(e: PlanExercise, last: Pick<ExerciseLog, 'sets' | 'reps' | 'weight' | 'set_details'> | null): LogDraft {
   const count = Math.min(MAX_SETS, parseSets(e.sets) ?? 3)
   if (isTimedOrDistance(e)) return { sets: Array.from({ length: count }, () => ({ kg: null, reps: null })) }
-  // The plan sets a weight / reps per set (17 Nov): the rows start from those, whatever last time was
-  if (e.set_targets?.length) return { sets: e.set_targets.slice(0, MAX_SETS).map(t => ({ kg: t.kg, reps: t.reps })) }
   const lastSets = last ? setsOf(last) : []
+  // The plan sets a weight / reps per set (17 Nov): the rows start from those only the first time. Once the
+  // client has a log, last time's sets win (4 Dec, Anand: "as planned" = what they did last time); the
+  // targets are shown as a hint over the rows (targetHint).
+  if (e.set_targets?.length && !lastSets.length) return { sets: e.set_targets.slice(0, MAX_SETS).map(t => ({ kg: t.kg, reps: t.reps })) }
   const plan: SetEntry = { kg: parseWeight(e.weight), reps: parseReps(e.reps) }
   return {
     sets: Array.from({ length: count }, (_, i) => ({ ...(lastSets.length ? lastSets[Math.min(i, lastSets.length - 1)] : plan) })),
   }
+}
+
+// "Target 20 kg × 10 · 25 kg × 8" over the set rows when the plan has per-set targets and the rows were
+// filled from the last log instead (4 Dec). '' when there is nothing to show.
+export function targetHint(e: Pick<PlanExercise, 'set_targets'>, fromLastLog: boolean): string {
+  return fromLastLog && e.set_targets?.length ? `Target ${setTargetsText(e.set_targets)}` : ''
 }
 
 // A draft kept on the phone, old or new: { sets: [{kg, reps}] }, or the old { sets, reps, weight } (17 Nov)

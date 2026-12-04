@@ -39,7 +39,7 @@ import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
-import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
+import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
 
 // Charts load only when the Progress view is shown (keeps Chart.js out of the first download)
@@ -337,6 +337,13 @@ export default function ClientDetailPage() {
     // A day saved earlier today: the form adds to that session instead of starting a second one
     const cur = markKey ? coachTicks[key] || [] : openMarkForm(key, todaysDaySession(planId, day))
     setDayTicks(key, cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i])
+  }
+  // "✓ All done as planned" (4 Dec): ticks every exercise of the day not yet ticked or saved, each with its
+  // pre-filled sets (last time's, lib/exercise-logs.ts prefill); the coach unticks what was skipped, then Save
+  const tickAllCoach = (planId: string, day: string, indices: number[]) => {
+    const key = `${planId}:${day}`
+    const cur = markKey ? coachTicks[key] || [] : openMarkForm(key, todaysDaySession(planId, day))
+    setDayTicks(key, [...new Set([...cur, ...indices])].sort((a, b) => a - b))
   }
   // Open day row on this week's plan ("Mon"), the open "Mark done" form ("planId:Mon", or "planId:" for a
   // text plan), and a day already done that the coach asked to log again (confirm step)
@@ -873,7 +880,8 @@ export default function ClientDetailPage() {
     // The rows themselves are app/set-rows.tsx (shared with a self-training member's own day, 19 Nov)
     return (
       <SetRows name={e.name} rows={draftFor(key, i, e).sets} onChange={rows => setDraftSets(key, i, rows)}
-        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'} />
+        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
+        hint={targetHint(e, !!last)} />
     )
   }
 
@@ -3581,6 +3589,16 @@ const handleResetPassword = async () => {
                           })()}
                         </div>
                         {d.rest && <p className="text-sm text-gray-400">Rest and recovery. Nothing to log.</p>}
+                        {canTick && (() => {
+                          // Exercises still to tick (saved ones of a half-way save stay as they are)
+                          const left = d.exercises.map((_, i) => i).filter(i => !ticks.includes(i) && !savedTicks.includes(i))
+                          return left.length > 0 && (
+                            <button type="button" data-testid="all-done" onClick={() => tickAllCoach(plan.id, d.day, left)}
+                              className="w-full min-h-[48px] bg-green-700 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition">
+                              ✓ All done as planned{left.length < d.exercises.length ? ` (${left.length} left)` : ''}
+                            </button>
+                          )
+                        })()}
                         {d.exercises.length > 0 && (
                           <ol className={`divide-y divide-gray-800 rounded-xl border border-gray-800 ${d.rest ? 'opacity-70' : 'bg-gray-950/40'}`}>
                             {d.rest && <li className="px-3 py-2 text-[11px] uppercase tracking-wider text-gray-500">Optional</li>}

@@ -17,7 +17,7 @@ import { dayKey, doneDayKeys, localToday } from '@/lib/plan-summary'
 import { type Country, formatDate } from '@/lib/locale'
 import { type Exercise } from '@/lib/exercises'
 import {
-  type LogDraft, type LogInsert, type SetEntry, lastLogFor, prefill, rowsToSave, isTimedOrDistance, logDetail, logLine, filledSets,
+  type LogDraft, type LogInsert, type SetEntry, lastLogFor, prefill, rowsToSave, isTimedOrDistance, logDetail, logLine, filledSets, targetHint,
 } from '@/lib/exercise-logs'
 import { type ProgressLog } from '@/lib/progress'
 import { ownPlanOn, expandOwnPlans, mondayOf } from '@/lib/self-training'
@@ -313,7 +313,8 @@ export default function MyPlan({
                         {on && !isTimedOrDistance(e) && (
                           <SetRows name={e.name} rows={exerciseDraft(day, i).sets}
                             onChange={rows => changeDraft({ ...draft, sets: { ...draft.sets, [i]: rows } })}
-                            last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'} />
+                            last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
+                            hint={targetHint(e, !!last)} />
                         )}
                       </li>
                     )

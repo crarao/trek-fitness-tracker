@@ -9,11 +9,12 @@ import { type SetEntry } from '@/lib/exercise-logs'
 
 const MAX_SETS = 20
 
-export default function SetRows({ name, rows: given, onChange, last }: {
+export default function SetRows({ name, rows: given, onChange, last, hint = '' }: {
   name: string
   rows: SetEntry[]
   onChange: (rows: SetEntry[]) => void
   last: ReactNode   // "Last: 3×10 @ 12 kg · 12 Nov" or "First time logging this exercise"
+  hint?: string     // "Target 20 kg × 10 · 25 kg × 8": the plan's per-set targets when the rows came from the last log
 }) {
   const rows: SetEntry[] = given.length ? given : [{ kg: null, reps: null }]
   const box = 'min-w-0 h-11 bg-gray-800 text-white text-center rounded-lg px-1 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm'
@@ -21,6 +22,7 @@ export default function SetRows({ name, rows: given, onChange, last }: {
   return (
     <div className="pl-11 pr-3 pb-2.5 -mt-1 space-y-1.5">
       <p className="text-[11px] text-gray-500">{last}</p>
+      {hint && <p data-testid="target-hint" className="text-[11px] text-orange-300/80">{hint}</p>}
       {rows.map((r, j) => (
         <div key={j} className="flex items-center gap-1.5">
           <span className="w-11 shrink-0 text-[11px] text-gray-500">Set {j + 1}</span>
