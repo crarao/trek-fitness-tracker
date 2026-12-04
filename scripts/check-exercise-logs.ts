@@ -5,7 +5,7 @@
 import { type Exercise } from '../lib/exercises'
 import {
   type DatedLog, parseSets, parseReps, parseWeight, isTimedOrDistance, matchExercise, resolveExerciseId,
-  lastLogFor, prefill, targetHint, stepWeight, numberFromInput, rowsToSave, logDetail, logLine, monthlyProgress,
+  lastLogFor, prefill, targetHint, flowDown, stepWeight, numberFromInput, rowsToSave, logDetail, logLine, monthlyProgress,
   changeThisMonth, changeText, lastMonths, topWeightSeries,
   weekOf, weeklyProgress, changeThisPeriod, lastWeeks, withWeightIn, strengthReport, changeSinceStart, fromFirstWeight,
 } from '../lib/exercise-logs'
@@ -121,6 +121,14 @@ check('old phone draft → set rows', asLogDraft({ sets: 2, reps: 10, weight: 20
 check('new phone draft kept', asLogDraft({ sets: [{ kg: 5, reps: 3 }, { kg: null, reps: null }] }), { sets: [S(5, 3), S(null, null)] })
 check('empty draft', asLogDraft({ sets: null, reps: null, weight: null }), null)
 
+console.log('— Set 1 changes flow down (4 Dec)')
+const three = [S(40, 10), S(40, 10), S(40, 10)]
+check('set 1 kg 40 → 42.5 moves all three', flowDown(three, 0, { kg: 42.5 }), [S(42.5, 10), S(42.5, 10), S(42.5, 10)])
+check('set 2 changed on its own stays', flowDown([S(40, 10), S(45, 10), S(40, 10)], 0, { kg: 42.5 }), [S(42.5, 10), S(45, 10), S(42.5, 10)])
+check('set 2 change touches only set 2', flowDown(three, 1, { kg: 45 }), [S(40, 10), S(45, 10), S(40, 10)])
+check('reps follow separately', flowDown([S(40, 10), S(50, 10), S(40, 8)], 0, { reps: 12 }), [S(40, 12), S(50, 12), S(40, 8)])
+check('empty rows fill from set 1 (first time)', flowDown([S(null, null), S(null, null)], 0, { kg: 5 }), [S(5, null), S(5, null)])
+check('clearing set 1 clears the followers', flowDown(three, 0, { kg: null }), [S(null, 10), S(null, 10), S(null, 10)])
 console.log('— −/+ on weight')
 check('12 +', stepWeight(12, 1), 14.5)
 check('12 −', stepWeight(12, -1), 9.5)

@@ -231,6 +231,21 @@ export function asDayDrafts(raw: unknown): Record<number, LogDraft> {
 // Sets counted in the Save bar and saved: rows with reps (kg is optional, for bodyweight)
 export const filledSets = (d: LogDraft | null | undefined) => (d?.sets || []).filter(s => s.reps != null)
 
+// One set row changed (4 Dec). A change to set 1 also goes to every set below whose value was still the same
+// as set 1's old one (so "40 → 42.5" on set 1 moves a straight 3 × 40 kg to 3 × 42.5 kg); a set edited on its
+// own keeps its value. Changes to other sets touch only that set. kg and reps are followed separately.
+export function flowDown(rows: SetEntry[], j: number, patch: Partial<SetEntry>): SetEntry[] {
+  const first = rows[0]
+  return rows.map((r, k) => {
+    if (k === j) return { ...r, ...patch }
+    if (j !== 0 || k === 0) return r
+    const next = { ...r }
+    if ('kg' in patch && r.kg === first.kg) next.kg = patch.kg ?? null
+    if ('reps' in patch && r.reps === first.reps) next.reps = patch.reps ?? null
+    return next
+  })
+}
+
 // −/+ on weight: 1 kg steps below 10 kg, 2.5 kg from 10 kg. Never below 0 (0 = bodyweight / empty).
 export function stepWeight(w: number | null, dir: 1 | -1): number | null {
   const cur = w ?? 0
