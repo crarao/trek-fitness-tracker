@@ -903,16 +903,20 @@ export default function ClientDetailPage() {
     if (!minutes || minutes <= 0) { setMarkError('Enter how many minutes they trained'); return false }
     if (!markForm.session_date) { setMarkError('Pick the date'); return false }
     setSavingMark(true)
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    // Offline / network trouble: keep the form and everything entered, never go to the login page
+    const offlineMsg = 'Could not save: no connection. Your entries are kept, try again.'
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSavingMark(false)
+      setMarkError(offlineMsg)
+      showToast(offlineMsg, 'error')
+      return false
+    }
+    // The saved login on this phone (4 Dec: getSession, no trip to Supabase Auth before every save; the proxy
+    // checked the login when the page opened and the database rules check it again on the insert)
+    const { data: { session: authSession } } = await supabase.auth.getSession()
+    const user = authSession?.user
     if (!user) {
       setSavingMark(false)
-      // Offline / network trouble: keep the form and everything entered, never go to the login page
-      if (userError && (userError.name === 'AuthRetryableFetchError' || (typeof navigator !== 'undefined' && !navigator.onLine))) {
-        const msg = 'Could not save: no connection. Your entries are kept, try again.'
-        setMarkError(msg)
-        showToast(msg, 'error')
-        return false
-      }
       router.push('/login')
       return false
     }
@@ -941,7 +945,7 @@ export default function ClientDetailPage() {
     }
     if (error || !session) {
       setSavingMark(false)
-      const msg = 'Could not save: ' + (error?.message || 'please try again')
+      const msg = /failed to fetch|network|load failed/i.test(error?.message || '') ? offlineMsg : 'Could not save: ' + (error?.message || 'please try again')
       setMarkError(msg)
       showToast(msg, 'error') // the form stays open with everything still filled in
       return false

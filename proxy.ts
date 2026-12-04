@@ -35,7 +35,7 @@ const HOME: Record<Role, string> = {
   coach: '/coach',
 }
 
-// Which roles may open each section. /dashboard is open to any logged-in user (it routes by role).
+// Which roles may open each section. /dashboard is open to any logged-in user (the proxy sends it to HOME[role]).
 // SECTIONS.find takes the first match, so /company/client must come before /company.
 // Pages that need a login. Everything else (/, /login, ...) is public; on a gym subdomain the proxy
 // still runs there to check the gym exists.
@@ -138,8 +138,10 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
     return NextResponse.redirect(url)
   }
 
+  // No section = /dashboard. It used to load a page that read the role again in the browser and then moved on;
+  // now the role read below sends the user straight to their home from here (4 Dec: one page load less on every
+  // app open, the installed app starts at /dashboard). app/dashboard/page.tsx stays as the fallback.
   const section = SECTIONS.find(s => path === s.prefix || path.startsWith(s.prefix + '/'))
-  if (!section) return supabaseResponse // e.g. /dashboard (it sends the user into a section, checked then)
 
   // Role lookup with the server key so it keeps working once RLS is switched on
   const { data: profile } = await adminClient().from('profiles').select('role, archived_at, company_id').eq('id', user.id).single()
@@ -173,6 +175,16 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
     url.pathname = '/login'
     url.search = '?off=gym'
     return NextResponse.redirect(url)
+  }
+
+  if (!section) {
+    const url = request.nextUrl.clone()
+    url.pathname = HOME[role]
+    url.search = ''
+    const res = NextResponse.redirect(url)
+    // Keep any refreshed login cookies the check above set
+    supabaseResponse.cookies.getAll().forEach(c => res.cookies.set(c))
+    return res
   }
 
   if (!section.roles.includes(role)) {
