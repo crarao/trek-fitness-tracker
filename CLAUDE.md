@@ -209,6 +209,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Per-exercise progress list (summary strip, one row per exercise, filters, detail sheet; `mode` coach / client / self) | `components/progress/ExerciseProgress.tsx` |
 | Progress list numbers: rows per exercise, range, new bests / stalled / not done, chart axis (re-exports the exercise-log helpers; the PDF imports from here; check: `scripts/check-progress.ts`) | `lib/progress.ts` |
 | Plan builder: editor, exercise picker sheet, copy-plan sheet | `app/plan-editor.tsx`, `app/exercise-picker.tsx`, `app/plan-copy-sheet.tsx` |
+| + New plan → "Copy one of <name>'s recent plans": last 5 started plans (one per week) with days done, ✓ / ✗ per day, exercises ticked / logged, top lifts (check: `scripts/check-recent-plans.ts`) | `lib/recent-plans.ts` (UI in the client page's New plan sheet) |
 | Manage the gym's exercises (owner / partner) | `app/company/exercises/page.tsx` |
 | Client app | `app/client/page.tsx` |
 | Client app switches per gym (defaults by company type, card rows, `CLIENT_APP_OFF_MESSAGE`; the database mirrors them in `client_setting()`) | `lib/clientSettings.ts` |
