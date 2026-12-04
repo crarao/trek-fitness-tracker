@@ -31,7 +31,9 @@ export default function NumBox({ value, kind, label, onValue, className, placeho
         setTyping(true)
         const el = ev.currentTarget
         el.select()
-        setTimeout(() => { try { if (document.activeElement === el) el.setSelectionRange(0, el.value.length) } catch { /* ignore */ } }, 0)
+        // Only while nothing has been typed yet: a late select must never swallow the first digit
+        const before = el.value
+        setTimeout(() => { try { if (document.activeElement === el && el.value === before) el.setSelectionRange(0, el.value.length) } catch { /* ignore */ } }, 0)
       }}
       onBlur={() => { setTyping(false); setText(fmt(value)); setShown(value) }}
       onChange={ev => {

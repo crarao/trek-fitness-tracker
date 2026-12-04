@@ -163,7 +163,9 @@ function TodaySchedule() {
 
   const row = (r: ScheduleRow, showTime: boolean, note?: string | null) => (
     <li key={r.client.id}>
-      <button type="button" data-nav onClick={() => router.push(`/company/client/${r.client.id}`)}
+      {/* Today: straight to the Plans tab on today's day, ready to log (4 Dec); other days: the Plans tab */}
+      <button type="button" data-nav onClick={() => router.push(`/company/client/${r.client.id}${date === today ? '?tab=plans&day=today' : '?tab=plans'}`)}
+        onTouchStart={() => router.prefetch(`/company/client/${r.client.id}`)}
         className={`w-full text-left bg-gray-900 border rounded-xl px-3 py-2.5 flex items-start gap-3 transition hover:border-gray-600 ${r.status === 'trained' ? 'border-green-900/60' : r.status === 'not-logged' ? 'border-red-900/50' : 'border-gray-800'}`}>
         {showTime && <span className="w-16 shrink-0 text-sm font-semibold text-white tabular-nums">{timeLabel(r.minutes!, country)}</span>}
         <span className="min-w-0 flex-1">

@@ -45,11 +45,11 @@ export default function SetRows({ name, rows: given, onChange, last, hint = '', 
         <div key={j} className="flex items-center gap-1.5">
           <span className="w-9 shrink-0 text-[11px] text-gray-500">Set {j + 1}</span>
           {/* − / + kg (4 Dec): 2.5 kg steps from 10 kg, 1 kg below (stepWeight); no keyboard */}
-          <button type="button" aria-label={`${name} set ${j + 1} kg down`} disabled={r.kg == null}
+          <button type="button" aria-label={`Lighter: ${name} set ${j + 1}`} disabled={r.kg == null}
             onClick={() => change(j, { kg: stepWeight(r.kg, -1) })} className={`${step} disabled:opacity-30`}>−</button>
           <NumBox kind="weight" label={`${name} set ${j + 1} kg`} placeholder="kg" className={`${box} w-14`}
             value={r.kg} onValue={kg => change(j, { kg })} />
-          <button type="button" aria-label={`${name} set ${j + 1} kg up`}
+          <button type="button" aria-label={`Heavier: ${name} set ${j + 1}`}
             onClick={() => change(j, { kg: stepWeight(r.kg, 1) })} className={step}>+</button>
           <span className="text-gray-500 text-xs">×</span>
           <NumBox kind="reps" label={`${name} set ${j + 1} reps`} placeholder="reps" className={`${box} w-14`}

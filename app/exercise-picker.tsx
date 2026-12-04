@@ -65,6 +65,9 @@ export default function ExercisePicker({
   // "Did you mean Barbell Squat?" before adding a typed name that is close to an existing one (17 Nov)
   const [suggest, setSuggest] = useState<{ typed: string; exercise: Exercise } | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  // Phones / tablets (4 Dec): the search box isn't focused on open, so the keyboard doesn't cover
+  // "Recently used"; tap the box to search. Computers keep the focus.
+  const [coarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Fresh state and data each time it opens
@@ -162,7 +165,7 @@ export default function ExercisePicker({
     }
     setNewName(null)
     setQuery('')
-    inputRef.current?.focus()
+    if (!coarse) inputRef.current?.focus()
   }
 
   const row = (e: Exercise) => {
@@ -200,7 +203,7 @@ export default function ExercisePicker({
               {single ? 'Cancel' : `Done${addedTotal ? ` (${addedTotal})` : ''}`}
             </button>
           </div>
-          <input ref={inputRef} autoFocus type="search" enterKeyHint="search" value={query}
+          <input ref={inputRef} autoFocus={!coarse} type="search" enterKeyHint="search" value={query}
             onChange={e => { setQuery(e.target.value); setNewName(null); setSuggest(null) }}
             onKeyDown={e => { if (e.key === 'Enter' && results[0] && query.trim()) { e.preventDefault(); pickLibrary(results[0]); setQuery('') } }}
             placeholder="Search, e.g. squat, lat pulldown, dand"

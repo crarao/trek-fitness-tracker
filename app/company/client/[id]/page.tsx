@@ -525,6 +525,19 @@ export default function ClientDetailPage() {
       return
     }
     if (linkTab === 'sessions') { setActiveTab('sessions'); return } // owner dashboard → Today's sessions
+    // No tab in the link (owner / partner member list, 4 Dec): a PT client with a workout today in this week's
+    // plan opens on Plans at today's day, ready to log; everyone else on Profile as before
+    if (!linkTab) {
+      const co = (client as { companies?: { client_module_enabled?: boolean | null } }).companies
+      const cur = client.client_type === 'pt' && co?.client_module_enabled ? currentPlan(plans) : null
+      const todayDay = cur ? planJsonOf(cur)?.days.find(d => d.day === todayWeekday()) : null
+      if (!cur || !todayDay || todayDay.rest) return
+      setActiveTab('plans')
+      setExpandedPlanId(cur.id)
+      setScrollToPlanId(cur.id)
+      setCoachOpenDay(todayDay.day)
+      return
+    }
     if (linkTab !== 'plans') return
     setActiveTab('plans')
     if (linkDay !== 'today') return
@@ -1354,12 +1367,16 @@ export default function ClientDetailPage() {
     setRecentOpenId(null)
     setNewPlanSheetOpen(true)
   }
+  // The client's latest plan's workout time ("18:30"), to start a new plan with (4 Dec); '' if none has one
+  const latestWorkoutTime = () =>
+    [...plans].sort((x, y) => y.week_start.localeCompare(x.week_start)).find(p => p.workout_time)?.workout_time || ''
   // The manual builder (day-by-day editor), for the week picked in the sheet
   const openManualBuilder = (week: string) => {
     setPlanError('')
     setAiError('')
     setShowGeneratedPlan(false)
-    setNewPlan(prev => ({ ...prev, week_start: week || prev.week_start || nextMonday() }))
+    // Workout time: the client's latest plan's, unless one is already typed (4 Dec)
+    setNewPlan(prev => ({ ...prev, week_start: week || prev.week_start || nextMonday(), workout_time: prev.workout_time || latestWorkoutTime() }))
     // Start from the client's available days as workout days
     setNewPlanJson(prev => prev ?? emptyPlan(client?.available_days))
     setNewPlanTextMode(false)
@@ -1682,7 +1699,7 @@ const handleGeneratePlan = async () => {
       setGeneratedPlan(data.plan)
       setGeneratedJson(data.plan_json ? planJsonOf({ plan_json: data.plan_json }) : null)
       setScheduleNotes(Array.isArray(data.scheduleNotes) ? data.scheduleNotes.filter(n => typeof n === 'string') : [])
-      setAiPlanMeta(prev => ({ ...prev, week_start: prev.week_start || nextMonday() }))
+      setAiPlanMeta(prev => ({ ...prev, week_start: prev.week_start || nextMonday(), workout_time: prev.workout_time || latestWorkoutTime() }))
       setShowGeneratedPlan(true)
     } else if (response.status === 429) {
       setAiError(data.error || 'All AI plans for this client are used this month. You can still write a plan by hand.')
@@ -3442,9 +3459,9 @@ const handleResetPassword = async () => {
               {coveringBadge()}
               {draftBanner()}
               <SessionForm mode="day" idPrefix={`mark-${plan.id}`} value={markForm} onChange={setMarkForm}
-                feelingEnabled={!isCoach && !markAddTo}
+                feelingEnabled={false /* client's own rating: staff don't enter it (4 Dec) */}
                 country={country} notesEnabled={(client as { companies?: { session_notes_enabled?: boolean | null } } | null)?.companies?.session_notes_enabled !== false}
-                notesLabel="Notes (optional)"
+                notesLabel="Notes (optional)" minuteChips notesCollapsed
                 error={markError} saving={savingMark} submitLabel={markAddTo ? 'Save session' : `Done ✓ for ${clientFirstName}`}
                 onSubmit={() => handleCoachLogDay(plan, day, label)} onCancel={requestCloseMark}
                 heading={
@@ -3763,9 +3780,9 @@ const handleResetPassword = async () => {
                 {coveringBadge()}
                 {draftBanner()}
                 <SessionForm mode="day" idPrefix="dojo-log" value={markForm} onChange={setMarkForm}
-                  feelingEnabled={!isCoach}
+                  feelingEnabled={false}
                   country={country} notesEnabled={(client as { companies?: { session_notes_enabled?: boolean | null } } | null)?.companies?.session_notes_enabled !== false}
-                  notesLabel="Notes (optional)"
+                  notesLabel="Notes (optional)" minuteChips notesCollapsed
                   error={markError} saving={savingMark} submitLabel={`Save session for ${clientFirstName}`}
                   onSubmit={() => handleCoachLogDay(null, null, null)} onCancel={requestCloseMark}
                   heading={<p className="text-xs font-semibold text-green-400">Session for {clientFirstName}</p>} />
