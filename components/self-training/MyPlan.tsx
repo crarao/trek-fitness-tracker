@@ -314,7 +314,7 @@ export default function MyPlan({
                           <SetRows name={e.name} rows={exerciseDraft(day, i).sets}
                             onChange={rows => changeDraft({ ...draft, sets: { ...draft.sets, [i]: rows } })}
                             last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
-                            hint={targetHint(e, !!last)} />
+                            hint={targetHint(e, !!last)} sameAsLast={!!last && !draft.sets[i]} />
                         )}
                       </li>
                     )

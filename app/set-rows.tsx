@@ -4,20 +4,35 @@
 // a self-training member's own day in the client app): "Set 1 [−][kg][+] × [reps] ✕", + Set copies the row above,
 // ✕ removes one (always at least one). kg is optional (bodyweight); a row without reps isn't saved.
 // Set 1's kg / reps flow down to the sets below that had the same value (4 Dec).
-import { type ReactNode } from 'react'
+// Same as last time and not opened yet (4 Dec): one line "3×10 @ 40 kg · same as last" with ✎ to open the rows.
+import { type ReactNode, useState } from 'react'
 import NumBox from '@/app/num-box'
-import { type SetEntry, stepWeight, flowDown } from '@/lib/exercise-logs'
+import { type SetEntry, stepWeight, flowDown, setsText } from '@/lib/exercise-logs'
 
 const MAX_SETS = 20
 
-export default function SetRows({ name, rows: given, onChange, last, hint = '' }: {
+export default function SetRows({ name, rows: given, onChange, last, hint = '', sameAsLast = false }: {
   name: string
   rows: SetEntry[]
   onChange: (rows: SetEntry[]) => void
   last: ReactNode   // "Last: 3×10 @ 12 kg · 12 Nov" or "First time logging this exercise"
   hint?: string     // "Target 20 kg × 10 · 25 kg × 8": the plan's per-set targets when the rows came from the last log
+  sameAsLast?: boolean // the rows are last time's, untouched: start as one line (✎ opens them)
 }) {
+  const [opened, setOpened] = useState(false)
   const rows: SetEntry[] = given.length ? given : [{ kg: null, reps: null }]
+  if (sameAsLast && !opened) return (
+    <div className="pl-3 sm:pl-11 pr-2 pb-2.5 -mt-1 space-y-1">
+      {hint && <p data-testid="target-hint" className="text-[11px] text-orange-300/80">{hint}</p>}
+      <div className="flex items-center gap-2">
+        <p data-testid="sets-line" className="flex-1 min-w-0 text-sm text-gray-200 truncate">
+          {setsText(rows)} <span className="text-[11px] text-gray-500">· same as last</span>
+        </p>
+        <button type="button" data-testid={`edit-sets-${name}`} aria-label={`Change sets of ${name}`} onClick={() => setOpened(true)}
+          className="h-11 px-4 shrink-0 rounded-lg border border-gray-700 text-sm text-orange-300 hover:border-orange-500">✎ Change</button>
+      </div>
+    </div>
+  )
   const box = 'min-w-0 h-11 bg-gray-800 text-white text-center rounded-lg px-1 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm'
   // A change to set 1 also goes to the sets below that still had set 1's old value (4 Dec, lib flowDown)
   const change = (j: number, patch: Partial<SetEntry>) => onChange(flowDown(rows, j, patch))

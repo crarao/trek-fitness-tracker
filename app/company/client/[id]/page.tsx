@@ -881,7 +881,7 @@ export default function ClientDetailPage() {
     return (
       <SetRows name={e.name} rows={draftFor(key, i, e).sets} onChange={rows => setDraftSets(key, i, rows)}
         last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
-        hint={targetHint(e, !!last)} />
+        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} />
     )
   }
 
