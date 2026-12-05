@@ -25,7 +25,16 @@ export default function NumBox({ value, kind, label, onValue, className, placeho
   return (
     <input type="text" inputMode={kind === 'weight' ? 'decimal' : 'numeric'} aria-label={label} placeholder={placeholder}
       className={className} value={text}
-      onFocus={() => setTyping(true)}
+      // Tapping a box selects its number, so typing replaces it (4 Dec: no backspacing "40" first).
+      // The second select is for iOS, which places the cursor after focus.
+      onFocus={ev => {
+        setTyping(true)
+        const el = ev.currentTarget
+        el.select()
+        // Only while nothing has been typed yet: a late select must never swallow the first digit
+        const before = el.value
+        setTimeout(() => { try { if (document.activeElement === el && el.value === before) el.setSelectionRange(0, el.value.length) } catch { /* ignore */ } }, 0)
+      }}
       onBlur={() => { setTyping(false); setText(fmt(value)); setShown(value) }}
       onChange={ev => {
         const n = numberFromInput(ev.target.value, kind)

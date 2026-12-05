@@ -30,6 +30,13 @@ function yogaDefaults(name: string): Pick<PlanExercise, 'sets' | 'reps'> {
   return YOGA_LONG.test(name) ? { sets: '1', reps: '5 min' } : { sets: '1', reps: '30 s' }
 }
 
+// Weight box (4 Dec): empty or a plain "20 kg" / "20" gets the number box; anything else stays free text
+const plainKg = (w: string | undefined) => !w || /^\s*\d+(?:[.,]\d+)?\s*(?:kg)?\s*$/i.test(w)
+const kgOf = (w: string | undefined) => {
+  const n = Number((w || '').replace(',', '.').match(/\d+(?:\.\d+)?/)?.[0])
+  return n > 0 ? n : null
+}
+
 const isBlank = (e: PlanExercise) => !e.name.trim() && !e.sets && !e.reps && !e.rest && !e.note && !e.weight
 
 // Plan builder: day chips across the top (in the order the plan's week runs), the chosen day below.
@@ -112,6 +119,13 @@ export default function PlanEditor({
     if (Number.isNaN(n)) return
     const next = Math.max(0, Math.min(20, n + by))
     updateExercise(day, i, { sets: next ? String(next) : '' })
+  }
+
+  // Reps stepper (4 Dec): plain numbers only, 1–200
+  const stepReps = (day: Weekday, i: number, e: PlanExercise, by: 1 | -1) => {
+    const n = parseInt(e.reps, 10)
+    if (Number.isNaN(n)) return
+    updateExercise(day, i, { reps: String(Math.max(1, Math.min(200, n + by))) })
   }
 
   const addPicked = (p: PickedExercise) => {
@@ -273,7 +287,7 @@ export default function PlanEditor({
                   </div>
                 )
               })() : (
-              <div className={`grid ${showWeight ? 'grid-cols-[auto_1fr_1fr_1fr]' : 'grid-cols-[auto_1fr_1fr]'} gap-1.5 pl-6 items-end`}>
+              <div className={`grid ${showWeight ? 'grid-cols-[auto_minmax(5.5rem,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(5.5rem,1.3fr)_minmax(0,1fr)]'} gap-1.5 pl-6 items-end`}>
                 <div>
                   <span className="block text-[10px] text-gray-500 mb-0.5">{yoga ? 'Rounds' : 'Sets'}</span>
                   {numericSets ? (
@@ -291,15 +305,36 @@ export default function PlanEditor({
                       onChange={ev => updateExercise(d.day, i, { sets: ev.target.value })} className={smallInput + ' w-20'} />
                   )}
                 </div>
-                <label className="block">
+                {/* Reps (4 Dec): − / + when it's a plain number (no keyboard for 10 → 12); ranges and times
+                    ("8-12", "30 s") are still typed in the box */}
+                <div className="min-w-0">
                   <span className="block text-[10px] text-gray-500 mb-0.5">{yoga ? 'Hold' : 'Reps'}</span>
-                  <input size={1} value={e.reps} maxLength={40} placeholder={yoga ? '30 s' : '10'} aria-label={yoga ? 'Hold time' : 'Reps or time'}
-                    onChange={ev => updateExercise(d.day, i, { reps: ev.target.value })} className={smallInput} />
-                </label>
+                  {!yoga && /^\d+$/.test(e.reps) ? (
+                    <div className="flex items-center rounded-lg border border-gray-700 bg-gray-800 overflow-hidden">
+                      <button type="button" aria-label="Fewer reps" onClick={() => stepReps(d.day, i, e, -1)}
+                        className="w-6 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">−</button>
+                      <input size={1} value={e.reps} maxLength={40} aria-label="Reps or time"
+                        onChange={ev => updateExercise(d.day, i, { reps: ev.target.value })}
+                        className="w-full min-w-0 bg-transparent text-center text-xs text-white outline-none" />
+                      <button type="button" aria-label="More reps" onClick={() => stepReps(d.day, i, e, 1)}
+                        className="w-6 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">+</button>
+                    </div>
+                  ) : (
+                    <input size={1} value={e.reps} maxLength={40} placeholder={yoga ? '30 s' : '10'} aria-label={yoga ? 'Hold time' : 'Reps or time'}
+                      onChange={ev => updateExercise(d.day, i, { reps: ev.target.value })} className={smallInput} />
+                  )}
+                </div>
+                {/* Weight (4 Dec): empty or "20 kg" = a number box with the number pad, saved as "<n> kg" as before;
+                    anything else ("bodyweight", "RPE 7", "20/25/30 kg") stays a text box */}
                 {showWeight && <label className="block">
-                  <span className="block text-[10px] text-gray-500 mb-0.5">Weight</span>
-                  <input size={1} value={e.weight || ''} maxLength={30} placeholder="20 kg" aria-label="Weight"
-                    onChange={ev => updateExercise(d.day, i, { weight: ev.target.value })} className={smallInput} />
+                  <span className="block text-[10px] text-gray-500 mb-0.5">Weight (kg)</span>
+                  {plainKg(e.weight) ? (
+                    <NumBox kind="weight" label="Weight" placeholder="kg" className={smallInput + ' text-center'}
+                      value={kgOf(e.weight)} onValue={n => updateExercise(d.day, i, { weight: n == null ? '' : `${n} kg` })} />
+                  ) : (
+                    <input size={1} value={e.weight || ''} maxLength={30} placeholder="20 kg" aria-label="Weight"
+                      onChange={ev => updateExercise(d.day, i, { weight: ev.target.value })} className={smallInput} />
+                  )}
                 </label>}
                 <label className="block">
                   <span className="block text-[10px] text-gray-500 mb-0.5">Rest</span>

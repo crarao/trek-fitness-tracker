@@ -4,7 +4,7 @@
 // whether they've trained; not a chase list (no "missed" or follow-up prompts here).
 // Coaches see PT clients only (all of them) and staff names; never memberships, payments, leads or settings.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso, daysUntil } from '@/lib/locale'
@@ -55,6 +55,14 @@ export default function CoachHomePage() {
   const today = localDateIso()
 
   useEffect(() => { load() }, [])
+  // Warm up the client page (its code is the same for every client) once the list is here, so the first
+  // tap opens it faster (4 Dec); each row also prefetches on touch, like the owner dashboard
+  const prefetched = useRef(false)
+  useEffect(() => {
+    if (loading || prefetched.current || !clients.length) return
+    prefetched.current = true
+    router.prefetch(`/company/client/${clients[0].id}`)
+  }, [loading, clients, router])
 
   const load = async () => {
     // getSession reads the saved login locally (the proxy already verified it with Supabase)
@@ -374,6 +382,7 @@ export default function CoachHomePage() {
                 {shown.map(r => (
                   <li key={r.client.id} data-testid="coach-row" data-name={r.client.full_name}>
                     <button type="button" data-nav onClick={() => openClient(r.client.id)}
+                      onTouchStart={() => router.prefetch(`/company/client/${r.client.id}`)}
                       className={`w-full text-left bg-gray-900 border rounded-2xl px-4 py-3 transition hover:border-gray-600 ${openingId === r.client.id ? 'border-orange-500' : r.doneToday ? 'border-green-900/60' : 'border-gray-800'}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">

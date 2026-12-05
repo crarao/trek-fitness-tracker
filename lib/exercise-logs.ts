@@ -10,7 +10,7 @@
 //  - monthly top weight and volume per exercise, and "+X% this month"
 
 import { type Exercise, normalizeName, findExercise, nameKey } from './exercises'
-import { type PlanExercise } from './plan-structure'
+import { type PlanExercise, setTargetsText } from './plan-structure'
 
 export type ExerciseLog = {
   id: string
@@ -185,13 +185,21 @@ export function lastLogFor(e: Pick<PlanExercise, 'name' | 'exercise_id'>, logs: 
 export function prefill(e: PlanExercise, last: Pick<ExerciseLog, 'sets' | 'reps' | 'weight' | 'set_details'> | null): LogDraft {
   const count = Math.min(MAX_SETS, parseSets(e.sets) ?? 3)
   if (isTimedOrDistance(e)) return { sets: Array.from({ length: count }, () => ({ kg: null, reps: null })) }
-  // The plan sets a weight / reps per set (17 Nov): the rows start from those, whatever last time was
-  if (e.set_targets?.length) return { sets: e.set_targets.slice(0, MAX_SETS).map(t => ({ kg: t.kg, reps: t.reps })) }
   const lastSets = last ? setsOf(last) : []
+  // The plan sets a weight / reps per set (17 Nov): the rows start from those only the first time. Once the
+  // client has a log, last time's sets win (4 Dec, Anand: "as planned" = what they did last time); the
+  // targets are shown as a hint over the rows (targetHint).
+  if (e.set_targets?.length && !lastSets.length) return { sets: e.set_targets.slice(0, MAX_SETS).map(t => ({ kg: t.kg, reps: t.reps })) }
   const plan: SetEntry = { kg: parseWeight(e.weight), reps: parseReps(e.reps) }
   return {
     sets: Array.from({ length: count }, (_, i) => ({ ...(lastSets.length ? lastSets[Math.min(i, lastSets.length - 1)] : plan) })),
   }
+}
+
+// "Target 20 kg × 10 · 25 kg × 8" over the set rows when the plan has per-set targets and the rows were
+// filled from the last log instead (4 Dec). '' when there is nothing to show.
+export function targetHint(e: Pick<PlanExercise, 'set_targets'>, fromLastLog: boolean): string {
+  return fromLastLog && e.set_targets?.length ? `Target ${setTargetsText(e.set_targets)}` : ''
 }
 
 // A draft kept on the phone, old or new: { sets: [{kg, reps}] }, or the old { sets, reps, weight } (17 Nov)
@@ -222,6 +230,21 @@ export function asDayDrafts(raw: unknown): Record<number, LogDraft> {
 
 // Sets counted in the Save bar and saved: rows with reps (kg is optional, for bodyweight)
 export const filledSets = (d: LogDraft | null | undefined) => (d?.sets || []).filter(s => s.reps != null)
+
+// One set row changed (4 Dec). A change to set 1 also goes to every set below whose value was still the same
+// as set 1's old one (so "40 → 42.5" on set 1 moves a straight 3 × 40 kg to 3 × 42.5 kg); a set edited on its
+// own keeps its value. Changes to other sets touch only that set. kg and reps are followed separately.
+export function flowDown(rows: SetEntry[], j: number, patch: Partial<SetEntry>): SetEntry[] {
+  const first = rows[0]
+  return rows.map((r, k) => {
+    if (k === j) return { ...r, ...patch }
+    if (j !== 0 || k === 0) return r
+    const next = { ...r }
+    if ('kg' in patch && r.kg === first.kg) next.kg = patch.kg ?? null
+    if ('reps' in patch && r.reps === first.reps) next.reps = patch.reps ?? null
+    return next
+  })
+}
 
 // −/+ on weight: 1 kg steps below 10 kg, 2.5 kg from 10 kg. Never below 0 (0 = bodyweight / empty).
 export function stepWeight(w: number | null, dir: 1 | -1): number | null {

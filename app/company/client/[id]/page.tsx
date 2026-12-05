@@ -18,6 +18,7 @@ import { weekStatus, dayKey, isRestDay, doneDayKeys, weekEnd, localToday } from 
 import { type PlanJson, type PlanDay, type ExercisesDone, planJsonOf, summarizeAny, planToText, cleanPlan, workoutDays, emptyPlan, textToPlan, tickedFromSaved, exercisesDoneFor, todayWeekday, daysInWeekOrder, exerciseDetail, dayLabel, remapPositions } from '@/lib/plan-structure'
 import PlanEditor from '@/app/plan-editor'
 import PlanCopySheet from '@/app/plan-copy-sheet'
+import { recentPlans, liftText } from '@/lib/recent-plans'
 import { estimateKcal, kcalText, thisWeekMonday, doneDayNotes } from '@/lib/calories'
 import { activityText } from '@/lib/activities'
 import { planAdherence, currentPlan, recentAdherence, pct, pctColor, withoutEarlyLinks, linkForDate } from '@/lib/adherence'
@@ -38,7 +39,7 @@ import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
-import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
+import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
 
 // Charts load only when the Progress view is shown (keeps Chart.js out of the first download)
@@ -199,6 +200,7 @@ export default function ClientDetailPage() {
   const [selDay, setSelDay] = useState<Record<string, string>>({})
   const [newPlanSheetOpen, setNewPlanSheetOpen] = useState(false)
   const [copyClientOpen, setCopyClientOpen] = useState(false) // New plan → Copy from a client
+  const [recentOpenId, setRecentOpenId] = useState<string | null>(null) // New plan → recent plan card opened (4 Dec)
   const [sheetWeek, setSheetWeek] = useState('')   // "Week starts" in the + New plan sheet
   const sheetDragY = useRef<number | null>(null)
   const manualFormRef = useRef<HTMLDivElement | null>(null)
@@ -335,6 +337,13 @@ export default function ClientDetailPage() {
     // A day saved earlier today: the form adds to that session instead of starting a second one
     const cur = markKey ? coachTicks[key] || [] : openMarkForm(key, todaysDaySession(planId, day))
     setDayTicks(key, cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i])
+  }
+  // "✓ All done as planned" (4 Dec): ticks every exercise of the day not yet ticked or saved, each with its
+  // pre-filled sets (last time's, lib/exercise-logs.ts prefill); the coach unticks what was skipped, then Save
+  const tickAllCoach = (planId: string, day: string, indices: number[]) => {
+    const key = `${planId}:${day}`
+    const cur = markKey ? coachTicks[key] || [] : openMarkForm(key, todaysDaySession(planId, day))
+    setDayTicks(key, [...new Set([...cur, ...indices])].sort((a, b) => a - b))
   }
   // Open day row on this week's plan ("Mon"), the open "Mark done" form ("planId:Mon", or "planId:" for a
   // text plan), and a day already done that the coach asked to log again (confirm step)
@@ -516,6 +525,19 @@ export default function ClientDetailPage() {
       return
     }
     if (linkTab === 'sessions') { setActiveTab('sessions'); return } // owner dashboard → Today's sessions
+    // No tab in the link (owner / partner member list, 4 Dec): a PT client with a workout today in this week's
+    // plan opens on Plans at today's day, ready to log; everyone else on Profile as before
+    if (!linkTab) {
+      const co = (client as { companies?: { client_module_enabled?: boolean | null } }).companies
+      const cur = client.client_type === 'pt' && co?.client_module_enabled ? currentPlan(plans) : null
+      const todayDay = cur ? planJsonOf(cur)?.days.find(d => d.day === todayWeekday()) : null
+      if (!cur || !todayDay || todayDay.rest) return
+      setActiveTab('plans')
+      setExpandedPlanId(cur.id)
+      setScrollToPlanId(cur.id)
+      setCoachOpenDay(todayDay.day)
+      return
+    }
     if (linkTab !== 'plans') return
     setActiveTab('plans')
     if (linkDay !== 'today') return
@@ -871,7 +893,8 @@ export default function ClientDetailPage() {
     // The rows themselves are app/set-rows.tsx (shared with a self-training member's own day, 19 Nov)
     return (
       <SetRows name={e.name} rows={draftFor(key, i, e).sets} onChange={rows => setDraftSets(key, i, rows)}
-        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'} />
+        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
+        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} />
     )
   }
 
@@ -893,16 +916,20 @@ export default function ClientDetailPage() {
     if (!minutes || minutes <= 0) { setMarkError('Enter how many minutes they trained'); return false }
     if (!markForm.session_date) { setMarkError('Pick the date'); return false }
     setSavingMark(true)
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    // Offline / network trouble: keep the form and everything entered, never go to the login page
+    const offlineMsg = 'Could not save: no connection. Your entries are kept, try again.'
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSavingMark(false)
+      setMarkError(offlineMsg)
+      showToast(offlineMsg, 'error')
+      return false
+    }
+    // The saved login on this phone (4 Dec: getSession, no trip to Supabase Auth before every save; the proxy
+    // checked the login when the page opened and the database rules check it again on the insert)
+    const { data: { session: authSession } } = await supabase.auth.getSession()
+    const user = authSession?.user
     if (!user) {
       setSavingMark(false)
-      // Offline / network trouble: keep the form and everything entered, never go to the login page
-      if (userError && (userError.name === 'AuthRetryableFetchError' || (typeof navigator !== 'undefined' && !navigator.onLine))) {
-        const msg = 'Could not save: no connection. Your entries are kept, try again.'
-        setMarkError(msg)
-        showToast(msg, 'error')
-        return false
-      }
       router.push('/login')
       return false
     }
@@ -931,7 +958,7 @@ export default function ClientDetailPage() {
     }
     if (error || !session) {
       setSavingMark(false)
-      const msg = 'Could not save: ' + (error?.message || 'please try again')
+      const msg = /failed to fetch|network|load failed/i.test(error?.message || '') ? offlineMsg : 'Could not save: ' + (error?.message || 'please try again')
       setMarkError(msg)
       showToast(msg, 'error') // the form stays open with everything still filled in
       return false
@@ -1337,14 +1364,19 @@ export default function ClientDetailPage() {
     setPlanError('')
     setAiError('')
     setPlanMenuId(null)
+    setRecentOpenId(null)
     setNewPlanSheetOpen(true)
   }
+  // The client's latest plan's workout time ("18:30"), to start a new plan with (4 Dec); '' if none has one
+  const latestWorkoutTime = () =>
+    [...plans].sort((x, y) => y.week_start.localeCompare(x.week_start)).find(p => p.workout_time)?.workout_time || ''
   // The manual builder (day-by-day editor), for the week picked in the sheet
   const openManualBuilder = (week: string) => {
     setPlanError('')
     setAiError('')
     setShowGeneratedPlan(false)
-    setNewPlan(prev => ({ ...prev, week_start: week || prev.week_start || nextMonday() }))
+    // Workout time: the client's latest plan's, unless one is already typed (4 Dec)
+    setNewPlan(prev => ({ ...prev, week_start: week || prev.week_start || nextMonday(), workout_time: prev.workout_time || latestWorkoutTime() }))
     // Start from the client's available days as workout days
     setNewPlanJson(prev => prev ?? emptyPlan(client?.available_days))
     setNewPlanTextMode(false)
@@ -1667,7 +1699,7 @@ const handleGeneratePlan = async () => {
       setGeneratedPlan(data.plan)
       setGeneratedJson(data.plan_json ? planJsonOf({ plan_json: data.plan_json }) : null)
       setScheduleNotes(Array.isArray(data.scheduleNotes) ? data.scheduleNotes.filter(n => typeof n === 'string') : [])
-      setAiPlanMeta(prev => ({ ...prev, week_start: prev.week_start || nextMonday() }))
+      setAiPlanMeta(prev => ({ ...prev, week_start: prev.week_start || nextMonday(), workout_time: prev.workout_time || latestWorkoutTime() }))
       setShowGeneratedPlan(true)
     } else if (response.status === 429) {
       setAiError(data.error || 'All AI plans for this client are used this month. You can still write a plan by hand.')
@@ -2386,10 +2418,21 @@ const handleResetPassword = async () => {
         const first = (client.full_name || '').trim().split(/\s+/)[0] || 'client'
         const aiOn = (client as { companies?: { ai_plans_enabled?: boolean | null } }).companies?.ai_plans_enabled !== false
         const left = aiPlans ? Math.max(0, aiPlans.limit - aiPlans.used) : null
-        // Latest plan that has started (else the newest), for "Copy last week's plan"
-        const started = plans.filter(p => p.week_start.slice(0, 10) <= localToday()).sort((x, y) => y.week_start.localeCompare(x.week_start))
-        const source = started[0] ?? [...plans].sort((x, y) => y.week_start.localeCompare(x.week_start))[0]
+        // The client's last few plans with what was done (lib/recent-plans.ts, 4 Dec); was "Copy last week's plan" (latest only)
+        const recent = recentPlans(plans, countSessions, exLogs, localToday())
+        // Only plans that haven't started yet: offer the newest, as before
+        const upcomingOnly = recent.length ? null : [...plans].sort((x, y) => y.week_start.localeCompare(x.week_start))[0] ?? null
         const close = () => setNewPlanSheetOpen(false)
+        // Edit first: the copy opens in the manual builder for the chosen week; nothing is saved until Assign
+        const editCopy = (r: (typeof recent)[number]) => {
+          const json = r.json ?? textToPlan(r.plan.plan_details, client.available_days)
+          if (!json) return
+          close()
+          openManualBuilder(sheetWeek)
+          setNewPlanJson({ ...json, days: json.days.map(d => ({ ...d, exercises: d.exercises.map(e => ({ ...e })) })) })
+          setNewPlan(prev => ({ ...prev, workout_time: r.plan.workout_time || prev.workout_time }))
+          showToast(`Copied the week of ${formatDate(r.weekStart, country, 'dayMonth')} ✓ Check it, then assign`)
+        }
         const option = 'w-full min-h-[64px] text-left rounded-2xl border px-4 py-3 transition disabled:opacity-50 disabled:cursor-not-allowed'
         return (
           <div className="fixed inset-0 z-[55] flex items-end justify-center" role="dialog" aria-modal="true" aria-labelledby="new-plan-title">
@@ -2450,12 +2493,105 @@ const handleResetPassword = async () => {
                   </button>
                 </div>
 
-                {source && (
+                {recent.length > 0 && (
+                  <div className="mt-6" data-testid="recent-plans">
+                    <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Or copy one of {first}&apos;s recent plans</p>
+                    <ul className="space-y-2">
+                      {recent.map(r => {
+                        const isOpen = recentOpenId === r.plan.id
+                        const p = pct(r.adherence)
+                        const canEdit = !!(r.json ?? textToPlan(r.plan.plan_details, client.available_days))
+                        return (
+                          <li key={r.plan.id} className={`rounded-2xl border ${isOpen ? 'border-orange-500/60 bg-gray-800/70' : 'border-gray-800 bg-gray-800/30'}`}>
+                            <button type="button" onClick={() => setRecentOpenId(isOpen ? null : r.plan.id)} aria-expanded={isOpen}
+                              data-testid="recent-plan" className="w-full text-left px-4 py-3">
+                              <span className="flex items-baseline justify-between gap-3">
+                                <span className="text-sm font-semibold text-white">
+                                  {formatDate(r.weekStart, country, 'dayMonth')} – {formatDate(r.weekEnd, country, 'dayMonth')}
+                                  {r.current && <span className="ml-2 text-[11px] font-normal text-orange-300">This week</span>}
+                                </span>
+                                {r.adherence && (
+                                  <span className={`text-xs shrink-0 ${r.current ? 'text-gray-400' : pctColor(p)}`}>
+                                    {r.adherence.done} of {r.adherence.planned} days done
+                                  </span>
+                                )}
+                              </span>
+                              <span className="flex flex-wrap gap-x-2.5 gap-y-1 mt-1.5 text-[11px]">
+                                {r.days.length > 0 ? r.days.map(d => (
+                                  <span key={d.day} className={d.state === 'done' ? 'text-green-400' : d.state === 'missed' ? 'text-red-400/80' : 'text-gray-500'}>
+                                    {d.day} {d.focus.length > 14 ? d.focus.slice(0, 13).trimEnd() + '…' : d.focus} {d.state === 'done' ? '✓' : d.state === 'missed' ? '✗' : ''}
+                                  </span>
+                                )) : r.labels.map(l => <span key={l} className="text-gray-400">{l}</span>)}
+                              </span>
+                              <span className="block text-[11px] text-gray-500 mt-1">
+                                {r.exerciseCount} exercise{r.exerciseCount === 1 ? '' : 's'}
+                                {r.top.length > 0 && <> · Top: {r.top.map(t => `${t.name} ${liftText(t)}`).join(', ')}</>}
+                                {!isOpen && <span className="text-orange-400"> · Details</span>}
+                              </span>
+                            </button>
+                            {isOpen && (
+                              <div className="px-4 pb-4 border-t border-gray-700/60">
+                                {r.days.length > 0 ? (
+                                  <div className="space-y-3 mt-3">
+                                    {r.days.map(d => (
+                                      <div key={d.day}>
+                                        <p className="text-xs font-semibold text-gray-300">
+                                          {formatDate(d.date, country, 'weekday')} · {d.focus}
+                                          <span className={`ml-2 font-normal ${d.state === 'done' ? 'text-green-400' : d.state === 'missed' ? 'text-red-400/80' : 'text-gray-500'}`}>
+                                            {d.state === 'done' ? 'Done' : d.state === 'missed' ? 'Missed' : 'Not yet'}
+                                          </span>
+                                        </p>
+                                        <ul className="mt-1 space-y-0.5">
+                                          {d.exercises.map((e, i) => (
+                                            <li key={i} className="text-[11px] flex gap-1.5">
+                                              <span className={`w-3 shrink-0 ${e.done ? 'text-green-400' : 'text-gray-600'}`} aria-label={e.done ? 'done' : 'not done'}>{e.done ? '✓' : '·'}</span>
+                                              <span className="min-w-0">
+                                                <span className={e.done ? 'text-gray-200' : 'text-gray-400'}>{e.name}</span>
+                                                {e.planned && <span className="text-gray-500"> · {e.planned}</span>}
+                                                {e.logged && <span className="block text-orange-300/80">Did {e.logged}</span>}
+                                              </span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-gray-400 whitespace-pre-line mt-3 line-clamp-[12]">{r.plan.plan_details}</p>
+                                )}
+                                <div className="flex gap-2 mt-4">
+                                  {canEdit && (
+                                    <button type="button" disabled={!sheetWeek || saving} onClick={() => editCopy(r)}
+                                      data-testid="recent-plan-edit"
+                                      className="flex-1 min-h-[44px] bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold rounded-xl disabled:opacity-50">
+                                      Edit first
+                                    </button>
+                                  )}
+                                  <button type="button" disabled={!sheetWeek || saving}
+                                    onClick={async () => { if (await copyPlanTo(r.plan, sheetWeek)) close() }}
+                                    data-testid="recent-plan-copy"
+                                    className="flex-1 min-h-[44px] bg-gray-800 hover:bg-gray-700 border border-gray-700 text-white text-sm rounded-xl disabled:opacity-50">
+                                    {saving ? 'Copying…' : 'Copy as is'}
+                                  </button>
+                                </div>
+                                <p className="text-[11px] text-gray-500 mt-1.5">
+                                  {sheetWeek ? `Copies to the week of ${formatDate(sheetWeek, country, 'dayMonth')}.` : 'Pick the week at the top first.'}
+                                  {canEdit ? ' Edit first opens it in the builder; nothing is saved until you assign.' : ''}
+                                </p>
+                              </div>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+                {upcomingOnly && (
                   <button type="button" disabled={!sheetWeek || saving}
-                    onClick={async () => { if (await copyPlanTo(source, sheetWeek)) close() }}
+                    onClick={async () => { if (await copyPlanTo(upcomingOnly, sheetWeek)) close() }}
                     className="w-full min-h-[44px] mt-3 text-sm text-orange-400 hover:text-orange-300 disabled:opacity-50">
-                    {saving ? 'Copying…' : 'Copy last week\'s plan instead'}
-                    <span className="block text-[11px] text-gray-500">From {formatDate(source.week_start.slice(0, 10), country, 'dayMonth')} – {formatDate(weekEnd(source.week_start), country, 'dayMonth')}</span>
+                    {saving ? 'Copying…' : 'Copy the latest plan instead'}
+                    <span className="block text-[11px] text-gray-500">From {formatDate(upcomingOnly.week_start.slice(0, 10), country, 'dayMonth')} – {formatDate(weekEnd(upcomingOnly.week_start), country, 'dayMonth')}</span>
                   </button>
                 )}
               </div>
@@ -3323,9 +3459,9 @@ const handleResetPassword = async () => {
               {coveringBadge()}
               {draftBanner()}
               <SessionForm mode="day" idPrefix={`mark-${plan.id}`} value={markForm} onChange={setMarkForm}
-                feelingEnabled={!isCoach && !markAddTo}
+                feelingEnabled={false /* client's own rating: staff don't enter it (4 Dec) */}
                 country={country} notesEnabled={(client as { companies?: { session_notes_enabled?: boolean | null } } | null)?.companies?.session_notes_enabled !== false}
-                notesLabel="Notes (optional)"
+                notesLabel="Notes (optional)" minuteChips notesCollapsed
                 error={markError} saving={savingMark} submitLabel={markAddTo ? 'Save session' : `Done ✓ for ${clientFirstName}`}
                 onSubmit={() => handleCoachLogDay(plan, day, label)} onCancel={requestCloseMark}
                 heading={
@@ -3474,6 +3610,16 @@ const handleResetPassword = async () => {
                           })()}
                         </div>
                         {d.rest && <p className="text-sm text-gray-400">Rest and recovery. Nothing to log.</p>}
+                        {canTick && (() => {
+                          // Exercises still to tick (saved ones of a half-way save stay as they are)
+                          const left = d.exercises.map((_, i) => i).filter(i => !ticks.includes(i) && !savedTicks.includes(i))
+                          return left.length > 0 && (
+                            <button type="button" data-testid="all-done" onClick={() => tickAllCoach(plan.id, d.day, left)}
+                              className="w-full min-h-[48px] bg-green-700 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition">
+                              ✓ All done as planned{left.length < d.exercises.length ? ` (${left.length} left)` : ''}
+                            </button>
+                          )
+                        })()}
                         {d.exercises.length > 0 && (
                           <ol className={`divide-y divide-gray-800 rounded-xl border border-gray-800 ${d.rest ? 'opacity-70' : 'bg-gray-950/40'}`}>
                             {d.rest && <li className="px-3 py-2 text-[11px] uppercase tracking-wider text-gray-500">Optional</li>}
@@ -3634,9 +3780,9 @@ const handleResetPassword = async () => {
                 {coveringBadge()}
                 {draftBanner()}
                 <SessionForm mode="day" idPrefix="dojo-log" value={markForm} onChange={setMarkForm}
-                  feelingEnabled={!isCoach}
+                  feelingEnabled={false}
                   country={country} notesEnabled={(client as { companies?: { session_notes_enabled?: boolean | null } } | null)?.companies?.session_notes_enabled !== false}
-                  notesLabel="Notes (optional)"
+                  notesLabel="Notes (optional)" minuteChips notesCollapsed
                   error={markError} saving={savingMark} submitLabel={`Save session for ${clientFirstName}`}
                   onSubmit={() => handleCoachLogDay(null, null, null)} onCancel={requestCloseMark}
                   heading={<p className="text-xs font-semibold text-green-400">Session for {clientFirstName}</p>} />

@@ -1,6 +1,6 @@
 'use client'
 
-import { type ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { ACTIVITIES } from '@/lib/activities'
 import { type Country, formatDate } from '@/lib/locale'
 import { localToday } from '@/lib/plan-summary'
@@ -26,6 +26,9 @@ export const emptyDraft = (weeklyPlanId = ''): SessionDraft => ({
   activity: '', activity_name: '', weekly_plan_id: weeklyPlanId,
 })
 
+// Session length chips for staff logging (4 Dec); anything else goes in the Minutes box
+const MINUTE_CHIPS = [30, 45, 60, 75, 90]
+
 const FEELINGS = [
   { rating: 1, emoji: '😓', label: 'Tough' },
   { rating: 2, emoji: '😐', label: 'Okay' },
@@ -39,7 +42,7 @@ const labelCls = 'text-[11px] text-gray-500 uppercase tracking-wider block mb-1.
 
 export default function SessionForm({
   mode, value, onChange, heading, idPrefix, country, notesEnabled, notesLabel = 'Notes for your coach (optional)', plans = [],
-  error, saving, submitLabel, onSubmit, onCancel, feelingEnabled = true,
+  error, saving, submitLabel, onSubmit, onCancel, feelingEnabled = true, minuteChips = false, notesCollapsed = false,
 }: {
   mode: 'log' | 'day'
   value: SessionDraft
@@ -56,8 +59,12 @@ export default function SessionForm({
   onSubmit: () => void
   onCancel?: () => void
   feelingEnabled?: boolean   // "How did it feel?" is saved as feedback, which a coach login can't give
+  minuteChips?: boolean      // 30 · 45 · 60 · 75 · 90 chips above Minutes (staff logging, 4 Dec); the box is "other"
+  notesCollapsed?: boolean   // Notes start as "+ Note" until tapped or filled (staff logging, 4 Dec)
 }) {
   const set = (patch: Partial<SessionDraft>) => onChange({ ...value, ...patch })
+  const [noteOpen, setNoteOpen] = useState(false)
+  const showNotes = !notesCollapsed || noteOpen || !!value.notes.trim()
   const chosen = ACTIVITIES.find(a => a.key === value.activity)
 
   return (
@@ -85,9 +92,26 @@ export default function SessionForm({
         </div>
       )}
 
+      {minuteChips && (
+        <div>
+          <p className={labelCls} aria-hidden="true">How long</p>
+          <div className="flex gap-1.5" role="group" aria-label="Session length">
+            {MINUTE_CHIPS.map(m => {
+              const on = value.duration_minutes.trim() === String(m)
+              return (
+                <button key={m} type="button" aria-pressed={on} onClick={() => set({ duration_minutes: String(m) })}
+                  className={`flex-1 min-h-[44px] rounded-xl border text-sm ${on ? 'border-orange-500 bg-orange-950 text-white font-semibold' : 'border-gray-700 bg-gray-800 text-gray-300'}`}>
+                  {m}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label htmlFor={`${idPrefix}-minutes`} className={labelCls}>Minutes</label>
+          <label htmlFor={`${idPrefix}-minutes`} className={labelCls}>{minuteChips ? 'Minutes (other)' : 'Minutes'}</label>
           <input id={`${idPrefix}-minutes`} type="number" inputMode="numeric" min={1} placeholder="e.g. 45"
             value={value.duration_minutes} onChange={e => set({ duration_minutes: e.target.value })}
             className={inputCls} />
@@ -117,10 +141,14 @@ export default function SessionForm({
         </div>
       </div>}
 
-      {notesEnabled && (
+      {notesEnabled && !showNotes && (
+        <button type="button" onClick={() => setNoteOpen(true)}
+          className="text-sm text-orange-300 hover:text-orange-200 min-h-[44px]">+ Note</button>
+      )}
+      {notesEnabled && showNotes && (
         <div>
           <label htmlFor={`${idPrefix}-notes`} className={labelCls}>{notesLabel}</label>
-          <textarea id={`${idPrefix}-notes`} rows={2} placeholder="How did it go? Anything to share…"
+          <textarea id={`${idPrefix}-notes`} rows={2} placeholder="How did it go? Anything to share…" autoFocus={noteOpen && !value.notes}
             value={value.notes} onChange={e => set({ notes: e.target.value })}
             className={inputCls + ' resize-none'} />
         </div>
