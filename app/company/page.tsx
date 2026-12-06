@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import { formatMoney, formatMoneyCompact, currencySymbol, groupByCurrency, formatMoneyByCurrency, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, loginMethod, phonePlaceholder, daysUntil, localDateIso, parseDate } from '@/lib/locale'
+import { paymentBanner } from '@/lib/subscription-payments'
 import { type PhoneCountry, validLocalDigits, clientPhoneValue, displayPhone, splitE164, staffLogin, isPhoneLogin, phoneHint, shownEmail, normalizeUsername, usernameProblem, usernameEmail, usernameOf } from '@/lib/phone'
 import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import CountryCodePicker from '@/app/country-code-picker'
@@ -1163,8 +1164,9 @@ export default function CompanyAdminPage() {
   )
   const subscriptionBanners = (
     <>
-      {/* Subscription banners */}
-      {trialInfo?.is_active && (trialDaysLeft() ?? 0) > 0 && (trialDaysLeft() ?? 0) <= 20 && (
+      {/* Subscription banners. Once a CoachBoard payment exists, the paid period's banner below replaces the 20-day
+          "Subscription renews" one (trials keep theirs) */}
+      {trialInfo?.is_active && (trialDaysLeft() ?? 0) > 0 && (trialDaysLeft() ?? 0) <= 20 && (trialInfo.is_trial || !paidUntilDate) && (
         <div className="mx-4 sm:mx-8 mt-4 bg-amber-950 border border-amber-800 rounded-xl px-5 py-3">
           <p className="text-amber-400 text-sm">
             {trialInfo.is_trial
@@ -1181,6 +1183,26 @@ export default function CompanyAdminPage() {
           </p>
         </div>
       )}
+      {/* Paid period (CoachBoard payments): amber from 7 days before its last day, red once it has ended
+          (not when the red "expired" banner above already shows). Tap = /company/billing */}
+      {(() => {
+        const b = trialInfo?.is_active === false ? null : paymentBanner(paidUntilDate, localDateIso())
+        if (!b || !paidUntilDate) return null
+        if (b.kind === 'ended' && trialDaysLeft() !== null && (trialDaysLeft() as number) <= 0) return null
+        const until = formatDate(paidUntilDate, country, 'medium')
+        const due = b.kind === 'due'
+        return (
+          <button type="button" onClick={() => router.push('/company/billing')} data-testid="payment-banner"
+            className={`block w-[calc(100%-2rem)] sm:w-[calc(100%-4rem)] text-left mx-4 sm:mx-8 mt-4 rounded-xl px-5 py-3 border ${due ? 'bg-amber-950 border-amber-800' : 'bg-red-950 border-red-800'}`}>
+            <p className={`text-sm ${due ? 'text-amber-400' : 'text-red-400'}`}>
+              {due
+                ? `📅 Your CoachBoard plan is paid until ${until} (${b.daysLeft === 1 ? 'last day today' : `${b.daysLeft} days left`}). Contact CoachBoard to renew.`
+                : `🔒 Your CoachBoard payment period ended on ${until}. Contact CoachBoard to renew.`}
+              <span className="text-orange-300"> Payments →</span>
+            </p>
+          </button>
+        )
+      })()}
 
     </>
   )

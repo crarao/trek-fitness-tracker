@@ -3,7 +3,7 @@
 
 import {
   addMonths, periodEndFor, durationText, durationMonths, visiblePayments, paidUntil, nextPeriodStart,
-  paymentProblem, paymentFields, type SubscriptionPayment, type PaymentDraft,
+  paymentProblem, paymentFields, paymentBanner, type SubscriptionPayment, type PaymentDraft,
 } from '../lib/subscription-payments'
 
 let failed = 0
@@ -62,6 +62,13 @@ eq('fields tidied', paymentFields({ ...d, amount: '4000.555' }), {
   amount: 4000.56, currency: 'INR', paid_on: '2026-12-06', period_start: '2026-12-06', period_end: '2027-01-05',
   method: 'upi', reference: 'UTR 1234', note: null,
 })
+
+eq('banner: no payments', paymentBanner(null, '2026-12-06'), null)
+eq('banner: 8 days left = none', paymentBanner('2026-12-13', '2026-12-06'), null)
+eq('banner: 7 days left', paymentBanner('2026-12-12', '2026-12-06'), { kind: 'due', daysLeft: 7 })
+eq('banner: last day', paymentBanner('2026-12-06', '2026-12-06'), { kind: 'due', daysLeft: 1 })
+eq('banner: ended yesterday', paymentBanner('2026-12-05', '2026-12-06'), { kind: 'ended' })
+eq('banner: across the year', paymentBanner('2027-01-02', '2026-12-30'), { kind: 'due', daysLeft: 4 })
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall passed')
