@@ -223,7 +223,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Set rows under a ticked exercise (coach plan day + self-training day) | `app/set-rows.tsx` |
 | Monthly reports (owner / partner, super admin `?company=`): month, Generate / Generate all, coach note, PDF + WhatsApp to the member | `app/company/reports/page.tsx` |
 | Reviewed monthly report numbers (weeks, new bests, stalled, not done, plateau line) | `lib/review-report.ts` |
-| CoachBoard payments: super admin editor (Companies → Edit) / the gym's read-only page (from the CoachBoard Plan card) / rules (`durationText`, `periodEndFor`, `paidUntil`, `paymentProblem`; check: `scripts/check-subscription-payments.ts`) | `app/subscription-payments-editor.tsx` / `app/company/billing/page.tsx` / `lib/subscription-payments.ts` |
+| CoachBoard payments: super admin editor (Companies → Edit) / the gym's read-only page (from the CoachBoard Plan card) / rules (`durationText`, `periodEndFor`, `paidUntil`, `paymentProblem`, `paymentBanner` = home page banner 7 days before the paid period ends (amber) and after it (red), replaces the 20-day "Subscription renews" banner once a payment exists; check: `scripts/check-subscription-payments.ts`) | `app/subscription-payments-editor.tsx` / `app/company/billing/page.tsx` / `lib/subscription-payments.ts` |
 | Coach home (today's training list) | `app/coach/page.tsx` |
 | Coach rules (today's rows, Before you start, covering) | `lib/coach-today.ts` (check: `scripts/check-coach-today.ts`) |
 | Today's schedule (owner / partners, gyms + individual coaches; read-only, PT sessions by workout time) | `app/company/today/page.tsx` |

@@ -143,3 +143,16 @@ export function draftFrom(p: SubscriptionPayment): PaymentDraft {
     period_end: p.period_end, method: p.method || '', reference: p.reference || '', note: p.note || '',
   }
 }
+
+// Home page banner (owner / partner dashboard, gyms, dojos, solo coaches): warn from PAYMENT_WARN_DAYS before the
+// paid period ends; 'ended' once it has. daysLeft counts today (1 = today is the last paid day).
+export const PAYMENT_WARN_DAYS = 7
+
+export type PaymentBanner = { kind: 'due'; daysLeft: number } | { kind: 'ended' } | null
+
+export function paymentBanner(paidUntilDate: string | null, today: string): PaymentBanner {
+  if (!paidUntilDate) return null
+  if (paidUntilDate < today) return { kind: 'ended' }
+  const daysLeft = Math.round((parseDate(paidUntilDate).getTime() - parseDate(today).getTime()) / 86400000) + 1
+  return daysLeft <= PAYMENT_WARN_DAYS ? { kind: 'due', daysLeft } : null
+}
