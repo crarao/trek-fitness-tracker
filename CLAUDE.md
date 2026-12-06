@@ -153,6 +153,11 @@ grading_exam_candidates (who sits an exam; supabase/migrations/20261111120000_be
   └── removed_at (untick = removed, never erased), cancel_sent_at (Tell parent: cancelled)
       Trigger grading_candidate_checks: one SCHEDULED exam per student; a completed / cancelled exam's list + results locked
 
+subscription_payments (what a gym paid CoachBoard, #118; db/2026-12-06-subscription-payments.md; never deleted: voided)
+  ├── company_id → companies, amount, currency, paid_on, period_start, period_end (inclusive), method, reference, note (the gym sees it)
+  ├── created_by, created_at, voided_at / voided_by (void = hidden from the gym, super admin sees it struck through)
+  └── RLS: super admin reads / adds / edits; owner + partners read their gym's; nobody deletes
+
 exercise_logs (weight / reps per exercise per session, #80)
   ├── session_id → logged_sessions, client_id → profiles, company_id → companies (copies, checked by RLS)
   ├── exercise_id → exercises (null = name not in the library), exercise_name (copy), name_key (generated)
@@ -218,6 +223,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Set rows under a ticked exercise (coach plan day + self-training day) | `app/set-rows.tsx` |
 | Monthly reports (owner / partner, super admin `?company=`): month, Generate / Generate all, coach note, PDF + WhatsApp to the member | `app/company/reports/page.tsx` |
 | Reviewed monthly report numbers (weeks, new bests, stalled, not done, plateau line) | `lib/review-report.ts` |
+| CoachBoard payments: super admin editor (Companies → Edit) / the gym's read-only page (from the CoachBoard Plan card) / rules (`durationText`, `periodEndFor`, `paidUntil`, `paymentProblem`; check: `scripts/check-subscription-payments.ts`) | `app/subscription-payments-editor.tsx` / `app/company/billing/page.tsx` / `lib/subscription-payments.ts` |
 | Coach home (today's training list) | `app/coach/page.tsx` |
 | Coach rules (today's rows, Before you start, covering) | `lib/coach-today.ts` (check: `scripts/check-coach-today.ts`) |
 | Today's schedule (owner / partners, gyms + individual coaches; read-only, PT sessions by workout time) | `app/company/today/page.tsx` |
@@ -449,7 +455,7 @@ Playwright regression suite (`e2e-regression/`, config `playwright.regression.co
 
 ## Conventions
 
-**Routing by role:** `proxy.ts` sends `/dashboard` straight to the role's home (`HOME[role]`, after the archived / other-gym checks; 4 Dec, one page load less on every app open); `/dashboard/page.tsx` still reads the role and redirects as the fallback. `partner` → `/company`, `coach` → `/coach`. `proxy.ts` enforces which roles may open each section (`/admin` super_admin; `/coach` coach; `/company/client` company_admin + partner + coach, listed before `/company` because the first match wins; `/company/attendance` and `/company/grading` company_admin + partner + coach (also before `/company`; grading is read-only for coaches by RLS); `/company` incl. `/company/leads`, `/company/exercises`, `/company/batches`, `/company/activities`, `/company/holidays` and `/company/absentees` company_admin + partner; `/client` client) and sends anyone else to their own home. A turned-off coach is sent to `/login?off=coach`. Keep that table in `proxy.ts` up to date when adding sections.
+**Routing by role:** `proxy.ts` sends `/dashboard` straight to the role's home (`HOME[role]`, after the archived / other-gym checks; 4 Dec, one page load less on every app open); `/dashboard/page.tsx` still reads the role and redirects as the fallback. `partner` → `/company`, `coach` → `/coach`. `proxy.ts` enforces which roles may open each section (`/admin` super_admin; `/coach` coach; `/company/client` company_admin + partner + coach, listed before `/company` because the first match wins; `/company/attendance` and `/company/grading` company_admin + partner + coach (also before `/company`; grading is read-only for coaches by RLS); `/company` incl. `/company/leads`, `/company/billing`, `/company/exercises`, `/company/batches`, `/company/activities`, `/company/holidays` and `/company/absentees` company_admin + partner; `/client` client) and sends anyone else to their own home. A turned-off coach is sent to `/login?off=coach`. Keep that table in `proxy.ts` up to date when adding sections.
 
 **Gym subdomains:** `<slug>.getcoachboard.com` runs the whole app for that company (Vercel wildcard domain `*.getcoachboard.com`). `proxy.ts` runs on every page (not `/api` or static files): only `PROTECTED` pages need a login; on a subdomain it also sends an unknown gym to the main site, `/` to `/dashboard`, and a login from another gym (not super admin) to `/login?off=gym`. The login page reads the gym from the address (`lib/tenant.ts`), else `?company=<slug>`, else the gym of the last login on that device (`localStorage` key `coachboard-gym`, saved after a successful non-super-admin login, kept after logout, so apps installed from getcoachboard.com stay branded), and refuses another gym's login on a gym's address. On phones the gym's banner, logo (or first letter), name and tagline sit across the top. Logins are per address (cookies aren't shared between the subdomain and getcoachboard.com). Keep redirects relative (same address); a redirect to another host needs an explicit `Location` header. Local dev: `syedfitness.localhost:3000`. Next.js 16 uses `proxy.ts` (the old `middleware.ts` name is deprecated).
 

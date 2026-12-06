@@ -12,6 +12,7 @@ import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTy
 import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
 import BranchesEditor from '@/app/branches-editor'
 import BeltsEditor from '@/app/belts-editor'
+import SubscriptionPaymentsEditor from '@/app/subscription-payments-editor'
 import { cleanUpiId, upiProblem } from '@/lib/guardian'
 import { slugFromName, cleanSlugInput, slugProblem, slugTaken, slugTakenMessage, isSlugConflict, loginLinkPreview } from '@/lib/company-slug'
 import { gymAddress } from '@/lib/tenant'
@@ -1563,6 +1564,20 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                           className="text-xs text-yellow-500 hover:text-yellow-400 border border-yellow-900 hover:border-yellow-500 px-3 py-1.5 rounded-lg transition">
                           Remove Trial (Paid Customer)
                         </button>
+
+                        {/* CoachBoard payments (6 Dec): what this gym paid and for which period; the gym sees it read-only
+                            on /company/billing. Saves straight away (not with Save Changes) */}
+                        <div>
+                          <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">CoachBoard payments <span className="normal-case text-gray-600">— save straight away, the gym sees them</span></label>
+                          <SubscriptionPaymentsEditor
+                            company={editingCompany}
+                            country={normalizeCountry(editingCompany.country)}
+                            onCompanyChange={sub => {
+                              setEditingCompany(c => (c && c.id === editingCompany.id ? { ...c, ...sub } : c))
+                              setCompanies(cs => cs.map(c => (c.id === editingCompany.id ? { ...c, ...sub } : c)))
+                            }}
+                            onSaved={(text, kind) => showToast(text, kind)} />
+                        </div>
 
                         <div className="grid grid-cols-2 gap-3">
                           <div>
