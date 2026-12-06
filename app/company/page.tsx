@@ -157,6 +157,8 @@ export default function CompanyAdminPage() {
   const [clientLimit, setClientLimit] = useState<number>(50)
   const [ptLimit, setPtLimit] = useState<number | null>(null)
   const [trialInfo, setTrialInfo] = useState<{ trial_end: string; is_active: boolean; is_trial: boolean } | null>(null)
+  // Last day covered by a CoachBoard payment (db/2026-12-06-subscription-payments.md); null = none / table not there yet
+  const [paidUntilDate, setPaidUntilDate] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [newClient, setNewClient] = useState({
     full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
@@ -263,6 +265,10 @@ export default function CompanyAdminPage() {
     fetchClients(profile.company_id)
     fetchLeadStats(profile.company_id)
     fetchCoaches(profile.company_id)
+    // CoachBoard payments: only the latest period end, for the Plan card. An error = table not there yet: no line
+    supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
+      .is('voided_at', null).order('period_end', { ascending: false }).limit(1)
+      .then(({ data, error }) => { if (!error) setPaidUntilDate((data?.[0] as { period_end?: string } | undefined)?.period_end ?? null) })
     // Do the guardian columns exist yet? A column error before db/2026-11-03-guardian.md runs (then the fields stay hidden)
     const guardianProbe = supabase.from('profiles').select('guardian_phone').limit(1)
       .then(({ error }) => { setGuardianColumns(!error); return !error })
@@ -1428,6 +1434,7 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   ) : null
+  // Tap = /company/billing (plan + CoachBoard payments, read-only). Also shown with no end date once a payment exists
   const subscriptionStatus = trialInfo?.trial_end ? (
         <div className="px-4 sm:px-8 pt-3">
           {(() => {
@@ -1438,20 +1445,33 @@ export default function CompanyAdminPage() {
             const color = overdue ? 'text-red-400' : days <= 20 ? 'text-amber-400' : 'text-green-400'
             const borderColor = overdue ? 'border-red-900/50' : days <= 20 ? 'border-amber-900/50' : 'border-gray-800'
             return (
-              <div className={`bg-gray-900 border ${borderColor} rounded-2xl px-5 py-3.5 flex items-center justify-between`}>
+              <button type="button" onClick={() => router.push('/company/billing')} data-testid="plan-card"
+                className={`w-full text-left bg-gray-900 border ${borderColor} hover:border-gray-600 rounded-2xl px-5 py-3.5 flex items-center justify-between`}>
                 <div>
                   <p className="text-xs text-gray-500 uppercase tracking-wider">CoachBoard Plan</p>
                   <p className="text-sm text-white mt-0.5">
                     {trialInfo.is_trial ? 'Trial' : 'Subscription'} · expires {expiry}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {paidUntilDate ? `Paid until ${formatDate(paidUntilDate, country, 'medium')} · ` : ''}<span className="text-orange-400">Payments →</span>
                   </p>
                 </div>
                 <div className="text-right">
                   <p className={`text-2xl font-bold ${color}`}>{overdue ? 1 - days : days}</p>
                   <p className="text-xs text-gray-500">{overdue ? (1 - days === 1 ? 'day overdue' : 'days overdue') : days === 1 ? 'day left (last day)' : 'days left'}</p>
                 </div>
-              </div>
+              </button>
             )
           })()}
+        </div>
+  ) : paidUntilDate ? (
+        <div className="px-4 sm:px-8 pt-3">
+          <button type="button" onClick={() => router.push('/company/billing')} data-testid="plan-card"
+            className="w-full text-left bg-gray-900 border border-gray-800 hover:border-gray-600 rounded-2xl px-5 py-3.5">
+            <p className="text-xs text-gray-500 uppercase tracking-wider">CoachBoard Plan</p>
+            <p className="text-sm text-white mt-0.5">Paid until {formatDate(paidUntilDate, country, 'medium')}</p>
+            <p className="text-xs text-orange-400 mt-0.5">Payments →</p>
+          </button>
         </div>
   ) : null
   const planBreakdown = (

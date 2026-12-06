@@ -65,6 +65,9 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-leads')).toContainText('QA Lead')
     await page.goto(gymUrl('qagym', '/company/today'))
     await expect(page.getByTestId('page-today')).toBeVisible()
+    // CoachBoard plan & payments (read-only; before db/2026-12-06-subscription-payments.md it says "not set up yet")
+    await page.goto(gymUrl('qagym', '/company/billing'))
+    await expect(page.getByTestId('page-billing')).toBeVisible()
   })
 
   test('S9 partner @smoke', async ({ page }) => {
