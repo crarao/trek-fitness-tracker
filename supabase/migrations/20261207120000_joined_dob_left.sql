@@ -76,5 +76,5 @@ commit;
 -- The columns stay (Rule #1).
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 7 Dec 2026.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 7 Dec 2026 (before the code reached main; the pages probe the columns).
