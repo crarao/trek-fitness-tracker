@@ -216,9 +216,10 @@ export async function callApi(page: Page, route: string, body: object): Promise<
 }
 
 // Add a member through the app's own API, as the given (logged-in) staff page. No login, no membership.
+// A date of birth is sent by default: dojos require one once profiles.date_of_birth exists (ignored before that).
 export async function createMember(page: Page, companyId: string, fullName: string, extra: object = {}): Promise<string> {
   const { status, json } = await callApi(page, '/api/create-user', {
-    no_login: true, full_name: fullName, company_id: companyId, role: 'client', phone: null, ...extra,
+    no_login: true, full_name: fullName, company_id: companyId, role: 'client', phone: null, date_of_birth: '2015-01-01', ...extra,
   })
   if (status !== 200 || !json.userId) throw new Error(`create-user failed (${status}): ${JSON.stringify(json)}`)
   return json.userId as string

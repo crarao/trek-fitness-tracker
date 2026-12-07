@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { getCaller, PLAN_ROLES, forbidden, checkCanManageClient } from '@/lib/auth-server'
 import { normalizePlan, planToText, workoutDays, parseAvailableDays, daysPerWeekMentioned, WEEKDAYS, type PlanJson, type Weekday } from '@/lib/plan-structure'
 import { recordAiUsage } from '@/lib/ai-usage'
+import { ageOf } from '@/lib/member-dates'
 import { getAiPlanUsage, type AiPlanUsage } from '@/lib/ai-plan-limit'
 import { normalizeCountry, formatDate } from '@/lib/locale'
 
@@ -188,7 +189,7 @@ Coaching approach: ${style}
 
 CLIENT PROFILE:
 Name: ${profile.full_name}
-Age: ${profile.age} | Gender: ${profile.gender}
+Age: ${ageOf(profile, new Date().toISOString().slice(0, 10)) ?? 'unknown'} | Gender: ${profile.gender}
 Height: ${profile.height_cm}cm | Weight: ${profile.weight_kg}kg
 Fitness Level: ${profile.fitness_level}
 Available Days: ${trainDays.length ? trainDays.join(', ') : 'Not set'}

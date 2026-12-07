@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, checkCanManageClient } from '@/lib/auth-server'
 import { recordAiUsage } from '@/lib/ai-usage'
+import { ageOf } from '@/lib/member-dates'
 
 export const maxDuration = 60
 
@@ -29,7 +30,8 @@ export async function POST(request: Request) {
     )
     const { data: p, error: pError } = await admin
       .from('profiles')
-      .select('company_id, full_name, goal, age, gender, height_cm, weight_kg, fitness_level, food_preference, meals_per_day, medical_conditions, available_days, companies:company_id(*)')
+      // * so date_of_birth is read once supabase/migrations/20261207120000_joined_dob_left.sql has run (age via ageOf)
+      .select('*, companies:company_id(*)')
       .eq('id', clientId)
       .single()
     if (pError || !p) return NextResponse.json({ error: 'Client not found' }, { status: 404 })
@@ -50,7 +52,7 @@ export async function POST(request: Request) {
 
 CLIENT PROFILE:
 Goal: ${p.goal || 'general fitness'}
-Age: ${p.age ?? 'unknown'} | Gender: ${p.gender || 'unknown'}
+Age: ${ageOf(p, new Date().toISOString().slice(0, 10)) ?? 'unknown'} | Gender: ${p.gender || 'unknown'}
 Height: ${p.height_cm ? p.height_cm + ' cm' : 'unknown'} | Weight: ${p.weight_kg ? p.weight_kg + ' kg' : 'unknown'}
 Fitness level: ${p.fitness_level || 'unknown'}
 Training days: ${p.available_days || 'not set'}

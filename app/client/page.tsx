@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import { formatMoney } from '@/lib/currency'
 import { type Country, normalizeCountry, formatDate, daysUntil, localDateIso } from '@/lib/locale'
+import { ageOf, ageText } from '@/lib/member-dates'
 import { weekStatus, dayKey, isRestDay, doneDayKeys, weekEnd } from '@/lib/plan-summary'
 import { withoutEarlyLinks, linkForDate } from '@/lib/adherence'
 import { planJsonOf, summarizeAny, dayLabel, todayWeekday, exercisesDoneFor, tickedFromSaved } from '@/lib/plan-structure'
@@ -275,7 +276,8 @@ if (prof) {
   const { data: savedRows, error } = await supabase
     .from('profiles')
     .update({
-      age: profileForm.age ? parseInt(profileForm.age) : null,
+      // With a date of birth (set by the gym) the age is worked out from it: the typed age isn't sent
+      ...(profile?.date_of_birth ? {} : { age: profileForm.age ? parseInt(profileForm.age) : null }),
       gender: profileForm.gender || null,
       height_cm: profileForm.height_cm ? parseFloat(profileForm.height_cm) : null,
       weight_kg: profileForm.weight_kg ? parseFloat(profileForm.weight_kg) : null,
@@ -1116,6 +1118,16 @@ const handleChangePassword = async () => {
 
       {/* Row 1 - Age and Gender */}
       <div className="grid grid-cols-2 gap-3">
+        {profile?.date_of_birth ? (
+          // Date of birth (set by the gym): read-only, with the age worked out from it (lib/member-dates.ts)
+          <div>
+            <p className="text-xs text-gray-500 mb-1.5 uppercase tracking-wider">Date of birth</p>
+            <p className="text-sm text-white py-2.5" data-testid="client-dob">
+              {formatDate(profile.date_of_birth, country, 'medium')}
+              {ageOf(profile, localDateIso()) !== null && <span className="text-gray-400"> · {ageText(ageOf(profile, localDateIso()))}</span>}
+            </p>
+          </div>
+        ) : (
         <div>
           <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Age</label>
           <input type="number" placeholder="e.g. 28"
@@ -1123,6 +1135,7 @@ const handleChangePassword = async () => {
             onChange={e => setProfileForm({ ...profileForm, age: e.target.value })}
             className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
         </div>
+        )}
         <div>
           <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Gender</label>
           <select value={profileForm.gender}
