@@ -263,7 +263,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Gym subdomains: read the gym from the host (`tenantSlugFromHost`, `rootHost`, `gymAddress`) | `lib/tenant.ts` |
 | Gym logo / banner upload (super admin edit panel → public Storage bucket `branding/<company id>/`, shrunk in the browser; rule in `db/2026-10-31-branding-upload.md`) | `lib/branding-upload.ts` |
 | Login stock banner + tagline per business type (login page and the admin preview) | `lib/login-branding.ts` |
-| Owner / partner header line "Anand · Owner" (`signedInLabel`) and the old "<Company> Admin" placeholder name (`isPlaceholderOwnerName`; owner's name on Create company, Rename in Companies → Edit → Admin Login; check: `scripts/check-owner-name.ts`) | `lib/owner-name.ts` |
+| Owner / partner header: full name big ("Grand Master"), "DSSKA · Owner" below (`staffHeader`, 7 Dec; old `signedInLabel` kept) and the old "<Company> Admin" placeholder name (`isPlaceholderOwnerName`; owner's name on Create company, Rename in Companies → Edit → Admin Login; check: `scripts/check-owner-name.ts`) | `lib/owner-name.ts` |
 | API: create user | `app/api/create-user/route.ts` |
 | API: delete user | `app/api/delete-user/route.ts` |
 | API: delete company | `app/api/delete-company/route.ts` |

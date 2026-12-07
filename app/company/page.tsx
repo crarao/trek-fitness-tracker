@@ -635,7 +635,7 @@ export default function CompanyAdminPage() {
     fetchClients(companyId!)
   }
 
-  // Header like the sensei's: gym name small, "Hi Grand Master" big, "Owner" below; no real name = the gym name big
+  // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big
   const staffHead = staffHeader(myRole, myName)
 
   const handleLogout = async () => {
@@ -1999,15 +1999,14 @@ export default function CompanyAdminPage() {
               />
             )}
           <div>
-            {staffHead.name && <p className="text-xs text-gray-500">{companyName || 'CoachBoard'}</p>}
             <div className="flex items-center gap-2 mb-1">
-              <h1 className="text-xl sm:text-2xl font-bold text-white">{staffHead.name ? `Hi ${staffHead.name}` : (companyName || 'CoachBoard')}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-white">{staffHead.name || companyName || 'CoachBoard'}</h1>
               <span className="text-xs text-gray-400 bg-gray-800 border border-gray-700 rounded-full px-2.5 py-1 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 bg-green-500 rounded-full inline-block" />
                 {clients.length}
               </span>
             </div>
-            <p className="text-xs text-gray-400" data-testid="signed-in-as">{staffHead.role || 'Company Admin'}</p>
+            <p className="text-xs text-gray-400" data-testid="signed-in-as">{staffHead.name ? `${companyName || 'CoachBoard'} · ${staffHead.role}` : (staffHead.role || 'Company Admin')}</p>
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
