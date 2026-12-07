@@ -208,23 +208,28 @@ commit;
 -- rollback;
 --
 -- Step 4 — RLS: the owner of dojo A can't read dojo B (rolls back on purpose; the message is the result).
---   On dev there is one dojo, so this makes a throwaway dojo B inside the block; nothing is saved.
+--   Dojo A = QA Dojo. Dojo B = QA Gym, given a subscription row inside the block only (no new company needed).
+--   The block always ends in an error, so nothing is saved.
 -- do $$
--- declare a uuid; owner_a uuid; b uuid; subs int; snaps int; own int; fn_ok boolean := false;
+-- declare a uuid; owner_a uuid; b uuid; subs int; snaps int; view_b int; own int; fn_ok boolean := false;
 -- begin
 --   select id into a from public.companies where slug = 'qadojo';
+--   select id into b from public.companies where slug = 'qagym';
+--   if a is null or b is null then raise exception 'qadojo or qagym not found in this project'; end if;
 --   select id into owner_a from public.profiles where company_id = a and role = 'company_admin' and archived_at is null limit 1;
---   insert into public.companies (name, business_type) values ('RLS test dojo B', 'martial_arts') returning id into b;
---   insert into public.dojo_subscriptions (company_id, plan_id) values (b, (select id from public.plans where code = 'small'));
+--   if owner_a is null then raise exception 'QA Dojo has no active owner login'; end if;
+--   insert into public.dojo_subscriptions (company_id, plan_id)
+--     values (b, (select id from public.plans where code = 'small')) on conflict (company_id) do nothing;
 --   perform public.take_student_count_snapshots();
---   perform set_config('role', 'authenticated', true);
 --   perform set_config('request.jwt.claims', json_build_object('sub', owner_a, 'role', 'authenticated')::text, true);
---   select count(*) into subs  from public.dojo_subscriptions      where company_id = b;
---   select count(*) into snaps from public.student_count_snapshots where company_id = b;
---   select count(*) into own   from public.dojo_subscriptions      where company_id = a;
+--   perform set_config('role', 'authenticated', true);
+--   select count(*) into subs   from public.dojo_subscriptions      where company_id = b;
+--   select count(*) into snaps  from public.student_count_snapshots where company_id = b;
+--   select count(*) into view_b from public.dojo_billable_counts    where company_id = b;
+--   select count(*) into own    from public.dojo_subscriptions      where company_id = a;
 --   begin perform public.take_student_count_snapshots(); fn_ok := true; exception when insufficient_privilege then null; end;
---   raise exception 'RESULT (rolled back): dojo B subscriptions % (want 0), dojo B snapshots % (want 0), own subscription % (want 1), owner can run snapshot fn: % (want false)',
---     subs, snaps, own, fn_ok;
+--   raise exception 'RESULT (rolled back): dojo B subscriptions % (want 0), dojo B snapshots % (want 0), dojo B counts % (want 0), own subscription % (want 1), owner can run snapshot fn: % (want false)',
+--     subs, snaps, view_b, own, fn_ok;
 -- end $$;
 --
 -- Optional — pg_cron instead of the Vercel Cron (only if `select extname from pg_extension where extname = 'pg_cron'`
