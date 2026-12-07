@@ -4,6 +4,7 @@
 // whether they've trained; not a chase list (no "missed" or follow-up prompts here).
 // Coaches see PT clients only (all of them) and staff names; never memberships, payments, leads or settings.
 
+import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -53,6 +54,9 @@ export default function CoachHomePage() {
   const [openingId, setOpeningId] = useState<string | null>(null)
   // Change password (the owner sets the first one: for phone logins it's the phone number)
   const [showPassword, setShowPassword] = useState(false)
+  // Own photo (lib/staff-photo.ts). photosOn = the photo_url column exists (probe in load)
+  const [myPhoto, setMyPhoto] = useState<string | null>(null)
+  const [photosOn, setPhotosOn] = useState(false)
   const [pwForm, setPwForm] = useState({ next: '', confirm: '', saving: false, message: '', ok: false })
   const today = localDateIso()
 
@@ -103,6 +107,12 @@ export default function CoachHomePage() {
 
     const profile = profileRes.data as { id: string; full_name: string | null; company_id: string | null; companies: { name?: string | null; logo_url?: string | null; country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null } | null
     setMe({ id: user.id, full_name: profile?.full_name || '' })
+    // Staff photos: an error = the photo_url column isn't there yet, photos stay hidden
+    supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle().then(({ data, error }) => {
+      if (error) return
+      setPhotosOn(true)
+      setMyPhoto((data as { photo_url?: string | null } | null)?.photo_url ?? null)
+    })
     setCompany({
       name: profile?.companies?.name || '',
       logo_url: profile?.companies?.logo_url || null,
@@ -259,7 +269,9 @@ export default function CoachHomePage() {
       <div className="bg-gray-900 border-b border-gray-800 px-4 py-4">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            {company?.logo_url ? (
+            {myPhoto ? (
+              <StaffAvatar url={myPhoto} name={me?.full_name || ''} />
+            ) : company?.logo_url ? (
               <img src={company.logo_url} alt={company.name} className="w-10 h-10 rounded-xl object-cover border border-gray-700 shrink-0" />
             ) : (
               <div className="w-10 h-10 bg-orange-500 rounded-xl flex items-center justify-center shrink-0">
@@ -275,7 +287,7 @@ export default function CoachHomePage() {
           <div className="flex items-center gap-2 shrink-0">
             <button type="button" onClick={() => setShowPassword(!showPassword)} aria-expanded={showPassword}
               className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
-              Password
+              {photosOn ? 'Settings' : 'Password'}
             </button>
             <button data-nav onClick={handleLogout}
               className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
@@ -285,6 +297,12 @@ export default function CoachHomePage() {
         </div>
         {showPassword && (
           <div className="max-w-2xl mx-auto mt-4 space-y-2">
+            {photosOn && me && (
+              <div className="pb-3">
+                <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Your photo</p>
+                <PhotoPicker profileId={me.id} url={myPhoto} name={me.full_name} onChange={setMyPhoto} testId="my-photo" />
+              </div>
+            )}
             <p className="text-xs text-gray-500 uppercase tracking-wider">Change password</p>
             <input type="password" placeholder="New password (min 6)" autoComplete="new-password" aria-label="New password"
               value={pwForm.next} onChange={e => setPwForm({ ...pwForm, next: e.target.value, message: '' })}

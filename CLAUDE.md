@@ -71,6 +71,7 @@ profiles (one per user, linked to a company)
   ├── client_type (member | pt)       ← PT = personal training client
   ├── archived_at (timestamptz null)  ← null = active, set = archived (for a coach: login turned off)
   ├── primary_coach_id → profiles     ← client's coach, picked from a dropdown (PT: primary coach; regular member: optional trainer). Soft link, never limits access; owner/partner set it. trainer_name = old free-text field, read-only now
+  ├── photo_url (text, null)          ← owner / partner / sensei photo only, never clients (db/2026-12-07-staff-photos.md; set via /api/staff-photo)
   ├── full_name, email, phone          ← clients: international format +919876543210 (db/2026-11-01-multi-country.md); staff: India 10 digits, others +<code><digits>
   ├── country, currency (clients)      ← client's own country / default payment currency (= the gym's unless multi-country); clients can't change them
   ├── branch_id → branches, batch_id → batches (clients, nullable) ← a dojo student's branch and home batch (#77, db/2026-11-03-branches-batches.md); they can attend any batch. Clients / coaches can't change them (protect_profile_columns); must be in the same gym, batch at that branch
@@ -289,6 +290,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Owner / partner home card "Students counted" (count, active / on hold, 30-day sparkline; never the plan or price; dojos only) / the trend chart (sparkline + 90-day; limit lines only on super admin pages) | `app/plan-meter-card.tsx` / `app/billable-trend.tsx` |
 | Super Admin → Dojo plans (table, totals, Take snapshot now) / one dojo (trend, snapshots, edit plan) | `app/admin/dojos/page.tsx` / `app/admin/dojos/[id]/page.tsx` |
 | API: daily snapshot (Vercel Cron, `CRON_SECRET`) / snapshot now (super admin) / save a dojo's plan (super admin) | `app/api/cron/snapshots/route.ts` / `app/api/admin/snapshots/route.ts` / `app/api/admin/dojo-subscription/route.ts` |
+| Owner / partner / sensei photos (no member photos): shrink on the phone to a 320 px JPEG + upload (`uploadStaffPhoto`, `initials`; check: `scripts/check-staff-photo.ts`) / round photo + Add / Change / Remove (`StaffAvatar`, `PhotoPicker`; Settings → Your photo, Senseis → Edit, sensei home Settings; the photo replaces the logo in the header) / API (own photo; owner / partner their senseis'; super admin any staff; public `branding` bucket, server key) | `lib/staff-photo.ts` / `app/staff-photo.tsx` / `app/api/staff-photo/route.ts` |
 | Dojo home rules (batch state, today summary, who marked, fees to collect, not seen, parent line; latestMembership / daysLeft / membershipStatus moved here from the dashboard; check: `scripts/check-dojo-home.ts`) | `lib/dojo-home.ts` |
 
 All active code is in `/app`. `/src` was deleted — it was a legacy directory.
