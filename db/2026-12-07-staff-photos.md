@@ -58,4 +58,4 @@ the app writes it only through `/api/staff-photo`, which checks who may set whos
 4. Remove on the owner: the header goes back to the dojo logo.
 5. Turn Staff photos off for QA Dojo: no photos or photo buttons anywhere for its owner and senseis; headers show the logo.
 
-**Result:** not run yet (dev or Mumbai).
+**Result:** run on **dev** 7 Dec (tested on the dev link) and on **Mumbai** 7 Dec (Step 1; the `branding` bucket was already there from the logo uploads, `db/2026-10-31-branding-upload.md`).
