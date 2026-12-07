@@ -1185,7 +1185,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                   }}
                   className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
                 <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Owner&apos;s name <span className="normal-case text-gray-600">— shown on their dashboard, e.g. &quot;Anand · Owner&quot;</span></label>
+                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Owner&apos;s name <span className="normal-case text-gray-600">— shown big at the top of their dashboard, e.g. &quot;Anand Rao&quot;</span></label>
                   <input type="text" placeholder="e.g. Anand Rao" data-testid="new-company-owner-name"
                     value={newCompany.ownerName}
                     onChange={(e) => setNewCompany({ ...newCompany, ownerName: e.target.value })}
@@ -1797,7 +1797,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                                 </div>
                                 {renameAdmin?.id === a.id && (
                                   <div className="bg-gray-800/60 border border-gray-700 rounded-xl p-3 space-y-2">
-                                    <p className="text-xs text-gray-400">Owner&apos;s name, shown on their dashboard as &quot;{(renameAdmin.name.trim().split(/\s+/)[0]) || 'Anand'} · Owner&quot;</p>
+                                    <p className="text-xs text-gray-400">Owner&apos;s name, shown big at the top of their dashboard as &quot;{renameAdmin.name.trim().replace(/\s+/g, ' ') || 'Anand Rao'}&quot;</p>
                                     <input type="text" placeholder="e.g. Anand Rao" autoFocus data-testid="rename-owner-input"
                                       value={renameAdmin.name}
                                       onChange={e => setRenameAdmin({ ...renameAdmin, name: e.target.value })}
