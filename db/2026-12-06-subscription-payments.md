@@ -107,4 +107,4 @@ No undo SQL is written here (CLAUDE.md Rule #1). Removing the table needs Anand'
 ## Run log
 
 - Dev: ✅ Step 1 run by Anand 6 Dec
-- Mumbai: not run yet
+- Mumbai: ✅ Step 1 run by Anand 7 Dec; check b) 5 rules confirmed
