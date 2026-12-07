@@ -245,5 +245,5 @@ commit;
 -- card / page when they're missing. The tables stay (Rule #1).
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run 7 Dec 2026 (first snapshot: 2 dojos, Dojo Grade Test + QA Dojo, both on Small). Steps 2–4: pending.
 -- - Mumbai (nptxjfvkqjuekgkspemu): not run yet (needs member_holds first).
