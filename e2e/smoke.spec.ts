@@ -153,6 +153,9 @@ test.describe('@smoke', () => {
     await submitLogin(page, id!, password!)
     await page.waitForURL(url => url.pathname === '/admin', { timeout: 30_000 })
     await expect(page.getByTestId('page-admin')).toBeVisible()
+    // Money tab (CoachBoard income per month, read-only)
+    await page.getByRole('button', { name: 'Money', exact: true }).click()
+    await expect(page.getByTestId('money-tab')).toBeVisible()
     await page.getByRole('button', { name: /^Companies/ }).click()
     // The three QA companies (QA Gym, the solo coach, the dojo): each marked as a test account
     const qaRows = page.locator('[id^="company-"]').filter({ hasText: /\bQA\b/ })
