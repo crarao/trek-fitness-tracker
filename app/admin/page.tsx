@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { type Country, COUNTRIES, normalizeCountry, currencyForCountry, formatDate, localDateIso, daysUntil } from '@/lib/locale'
 import { CURRENCIES, normalizeCurrency } from '@/lib/currency'
 import { type PhoneCountry, validLocalDigits, loginEmailFor, staffLogin, isPhoneLogin, displayPhone, phoneHint, shownEmail, isGeneratedLogin, usernameOf } from '@/lib/phone'
@@ -907,6 +908,12 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
             <p className="text-4xl font-bold text-orange-500">{clients.filter(c => !c.archived_at && !companies.find(co => co.id === c.company_id)?.is_test).length}</p>
           </div>
         </div>
+
+        {/* Dojo plans: billable students, plan meter, snapshots (ROADMAP #122, app/admin/dojos) */}
+        <Link href="/admin/dojos" data-testid="admin-dojos-link"
+          className="mb-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl border border-gray-700 text-sm text-gray-200 hover:border-orange-500 hover:text-white">
+          Dojo plans · billable students →
+        </Link>
 
         {/* Tabs */}
         <div className="flex flex-wrap gap-1 bg-gray-900 p-1 rounded-xl border border-gray-800 mb-6 w-fit max-w-full">

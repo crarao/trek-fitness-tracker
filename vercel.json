@@ -1,3 +1,6 @@
 {
-  "regions": ["bom1"]
+  "regions": ["bom1"],
+  "crons": [
+    { "path": "/api/cron/snapshots", "schedule": "35 18 * * *" }
+  ]
 }

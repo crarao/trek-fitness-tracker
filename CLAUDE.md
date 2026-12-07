@@ -158,6 +158,21 @@ member_holds (On hold periods, #121; supabase/migrations/20261207150000_member_h
   ├── reason (Exams | Travel | Health | Fees | Other), note, plan_extended_days (chosen on Back from hold; 0 = not extended)
   └── created_by, ended_by, created_at. RLS: owner / partner / coach read their gym's; owner / partner add + edit; nobody deletes; clients nothing
 
+plans (CoachBoard plans by student count, #122; supabase/migrations/20261207180000_billable_counts.sql)
+  ├── code (small | medium | large, unique), name, max_students, price_paise (int, paise), sort_order, is_active
+  └── RLS: super admin reads; only the server / SQL writes; nobody deletes. Owners never see plans or prices
+
+dojo_subscriptions (one per dojo, #122)
+  ├── company_id (unique) → companies, plan_id → plans, discount_paise (int, default 0), grace_students (default 5)
+  ├── due_day (1–28, default 10), started_on, notes, created_at, updated_at (trigger)
+  └── RLS: super admin only (read / add / edit; Super Admin → Dojo plans → a dojo); owners / partners can't read it; nobody deletes
+
+student_count_snapshots (one row per dojo per IST day, #122; upserted on (company_id, snapshot_date), never deleted)
+  ├── company_id, snapshot_date, active_count, on_hold_count, archived_count, billable_count, plan_id (plan that day)
+  └── written only by take_student_count_snapshots() (service role); super admin reads all, owner / partner their own dojo
+
+dojo_billable_counts (VIEW, security_invoker: live counts per dojo (business_type martial_arts); billable = active + on hold, archived free)
+
 subscription_payments (what a gym paid CoachBoard, #118; db/2026-12-06-subscription-payments.md; never deleted: voided)
   ├── company_id → companies, amount, currency, paid_on, period_start, period_end (inclusive), method, reference, note (the gym sees it)
   ├── created_by, created_at, voided_at / voided_by (void = hidden from the gym, super admin sees it struck through)
@@ -270,6 +285,10 @@ exercises (exercise library, #74; never deleted: archived)
 | Dojo owner / partner home (only in attendanceMode; gets the dashboard's state, handlers and existing sections as props / slots) | `app/company/dojo-home.tsx` |
 | Monthly progress report: month picker (change of year), month / week counts, WhatsApp text, per-month chart totals, strength gains (check: `scripts/check-monthly-report.ts`) | `lib/monthly-report.ts` |
 | On hold rules (`holdLength`, `holdDaysBetween`, `beltEligibleOn`, `memberStatus`, `notOnHold`, `holdsAsLeaves`; check: `scripts/check-holds.ts`) | `lib/holds.ts` |
+| Plans + billable students (#122): meter state (`meterState`: normal / approaching / grace / over), `nextPlan`, `monthlyPaise`, `formatPaise`, `rupeesToPaise`, `planLine`, `stateMessage`, `istToday`; check: `scripts/check-billing-plans.ts` | `lib/billing-plans.ts` |
+| Owner / partner home card "Students counted" (count, active / on hold, 30-day sparkline; never the plan or price; dojos only) / the trend chart (sparkline + 90-day; limit lines only on super admin pages) | `app/plan-meter-card.tsx` / `app/billable-trend.tsx` |
+| Super Admin → Dojo plans (table, totals, Take snapshot now) / one dojo (trend, snapshots, edit plan) | `app/admin/dojos/page.tsx` / `app/admin/dojos/[id]/page.tsx` |
+| API: daily snapshot (Vercel Cron, `CRON_SECRET`) / snapshot now (super admin) / save a dojo's plan (super admin) | `app/api/cron/snapshots/route.ts` / `app/api/admin/snapshots/route.ts` / `app/api/admin/dojo-subscription/route.ts` |
 | Dojo home rules (batch state, today summary, who marked, fees to collect, not seen, parent line; latestMembership / daysLeft / membershipStatus moved here from the dashboard; check: `scripts/check-dojo-home.ts`) | `lib/dojo-home.ts` |
 
 All active code is in `/app`. `/src` was deleted — it was a legacy directory.
@@ -543,6 +562,8 @@ The old Tokyo project `rzndxzhmgxkxihnwqnoy` was deleted on 10 Nov; never refer 
 
 **Joined on, date of birth, past members (7 Dec, ROADMAP #120, `supabase/migrations/20261207120000_joined_dob_left.sql`):** Joined on (`joined_on`) is for display; tracking uses `created_at`. Read them with `joinedOn(p)` (falls back to `created_at`) and `trackingSince(p)` from `lib/member-dates.ts`; never switch `monthStats` `since`, `notSeen`, the progress-report month list or Month by month to `joined_on`. Age is read via `ageOf(p, today)` (from `date_of_birth`, else `age`; `age` is still saved from the DOB for older readers); dojos require DOB on Add and Edit (`dobProblem`, also enforced by `create-user`). **Past member** (Add form toggle, `past: true` to `create-user`): Joined on + Left on required, no membership, created archived, skips the client / PT limit checks. Archive (client page) asks an optional Left on; Restore keeps `left_on`. Clients / coaches can't change `joined_on` / `left_on` (trigger `protect_member_dates`); `date_of_birth` follows the `age` rule (the client app shows it read-only). Pages probe the columns (`select('date_of_birth')` / `'date_of_birth' in client`) and work as before until the SQL runs. Check: `scripts/check-member-dates.ts`; regression R45–R47.
 
+**Billable students + plans (#122, phase 1, `supabase/migrations/20261207180000_billable_counts.sql`, `lib/billing-plans.ts`):** billable = active + on hold (every non-archived client); archived never counts. Count only through the `dojo_billable_counts` view or `take_student_count_snapshots()`, never by hand in a page. Money for CoachBoard plans is **integer paise** (`price_paise`, `discount_paise`), shown with `formatPaise`; never floats (the older `subscription_payments.amount` is numeric rupees, untouched). Meter states from `meterState(billable, limit, grace)` only. Snapshots are dated in IST and taken by Vercel Cron (`vercel.json`, 18:35 UTC = 00:05 IST; runs on Production deployments only, so dev uses Take snapshot now) calling `/api/cron/snapshots` with `Authorization: Bearer <CRON_SECRET>`; pg_cron is an optional step in the SQL file (use one or the other). **Owners and partners see only the count** ("Students counted": billable, active · on hold, sparkline), never the plan, limit, price or meter state (Anand, 7 Dec: plans and prices are agreed per dojo); `plans` and `dojo_subscriptions` are super admin only in RLS, so never read them from an owner page. Phase 1 only counts and shows: no invoices, payments, billing cron or plan changes (#123, #124). Pages probe the tables: an error = hidden / "not set up yet".
+
 **Membership latest record:** Always sort by `start_date DESC`, take index `[0]`. This is the active plan.
 
 **Archived clients:** Always filter `archived_at IS NULL` when fetching active clients. Both `fetchClients` in `company/page.tsx` and the `client_limit` count check do this. Do not forget this filter if adding new queries over `profiles`.
@@ -555,3 +576,4 @@ The old Tokyo project `rzndxzhmgxkxihnwqnoy` was deleted on 10 Nov; never refer 
 - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — browser client
 - `SUPABASE_SECRET_KEY` — server/admin client (API routes only, never expose to browser)
 - `ANTHROPIC_API_KEY` — AI features (API routes only)
+- `CRON_SECRET` — Vercel Cron calls `/api/cron/snapshots` with `Authorization: Bearer <CRON_SECRET>` (#122); unset = the route refuses every call

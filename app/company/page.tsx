@@ -30,6 +30,7 @@ import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn }
 import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
 import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
+import PlanMeterCard from '@/app/plan-meter-card'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
 type Membership = {
@@ -1226,6 +1227,8 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   )
+  // Students on your plan (ROADMAP #122, owner / partner; hides itself without a dojo_subscriptions row or the SQL)
+  const planMeter = <PlanMeterCard className="px-4 sm:px-8 pt-3" companyId={companyId} role={myRole} businessType={businessType} country={country} />
   const subscriptionBanners = (
     <>
       {/* Subscription banners. Once a CoachBoard payment exists, the paid period's banner below replaces the 20-day
@@ -1965,7 +1968,7 @@ export default function CompanyAdminPage() {
           onOpenClient={id => openClient(id)}
           onShowTab={tab => setActiveFilter(tab)}
           onLogout={handleLogout}
-          banners={subscriptionBanners}
+          banners={<>{subscriptionBanners}{planMeter}</>}
           studentList={membersTable}
           manage={{
             senseis: coachesSection,
@@ -2030,6 +2033,7 @@ export default function CompanyAdminPage() {
       {showSettings && settingsPanel}
 
       {subscriptionBanners}
+      {planMeter}
 
       {/* Expired members alert */}
       {expiredClients.length > 0 && (
