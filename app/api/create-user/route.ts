@@ -12,6 +12,7 @@ import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { checkPlacement } from '@/lib/placement-server'
 import { gradingOn, validIsoDate } from '@/lib/belts'
 import { checkBelt, addGradeHistory } from '@/lib/belts-server'
+import { dobProblem, joinedProblem, leftProblem, latestTodayIso, yearsBetween } from '@/lib/member-dates'
 import { randomUUID, randomBytes } from 'crypto'
 
 export async function POST(request: Request) {
@@ -134,6 +135,33 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
       clientBasics.medical_conditions = typeof body.medical_conditions === 'string' && body.medical_conditions.trim() ? body.medical_conditions.trim() : null
     }
   }
+  // Joined on / date of birth / past member (supabase/migrations/20261207120000_joined_dob_left.sql, lib/member-dates.ts).
+  // Only once the columns exist (probe); before that these fields are ignored and nothing is required, as before.
+  // Dojos: date of birth required. Past member: Joined on + Left on required, created archived, no limit checks.
+  const dates: { joined_on?: string | null; date_of_birth?: string | null; left_on?: string | null; archived_at?: string } = {}
+  let past = false
+  if (role === 'client') {
+    const { error: datesProbe } = await supabaseAdmin.from('profiles').select('date_of_birth').limit(1)
+    if (!datesProbe) {
+      // Not in the future anywhere in the world (the server runs in UTC); the form checks with the device's date
+      const today = latestTodayIso()
+      const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+      const dob = str(body.date_of_birth), joined = str(body.joined_on), left = str(body.left_on)
+      past = body.past === true
+      const problem = dobProblem(dob, today, isDojo(companyRow?.business_type as string | null))
+        || (past && !joined ? 'Enter the date they joined' : null)
+        || joinedProblem(joined, today)
+        || leftProblem(left, joined, today, past)
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 })
+      dates.joined_on = joined
+      dates.date_of_birth = dob
+      if (past) { dates.left_on = left; dates.archived_at = new Date().toISOString() }
+      // Age saved from the date of birth too, so older code paths still have a value (always read through ageOf)
+      if (dob) clientBasics.age = yearsBetween(dob, new Date().toISOString().slice(0, 10))
+    } else if (body.past === true) {
+      return NextResponse.json({ error: 'Past members can be added once the database update has run' }, { status: 400 })
+    }
+  }
   // Branch and home batch (dojos, db/2026-11-03-branches-batches.md; sent only once those tables exist).
   // Both must belong to this gym, and the batch to the branch; a batch alone sets its branch.
   const placement: { branch_id?: string | null; batch_id?: string | null } = {}
@@ -173,8 +201,8 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   if (badCoach) return badCoach
 
   // Client limit (companies.client_limit, set by super admin; 50 if empty, same as the dashboard): active clients only.
-  // Checked here too so a direct API call can't go past it.
-  if (role === 'client' && caller.role !== 'super_admin') {
+  // Checked here too so a direct API call can't go past it. A past member is created archived: not counted.
+  if (role === 'client' && caller.role !== 'super_admin' && !past) {
     const [{ data: company }, { count }] = await Promise.all([
       supabaseAdmin.from('companies').select('client_limit').eq('id', company_id).single(),
       supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
@@ -189,7 +217,7 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   // PT limit (companies.pt_limit, empty = no limit; lib/pt-limit.ts): checked before the login is made. The database
   // trigger enforce_pt_limit refuses it too, for everyone including super admin (raise the limit instead).
   const finalClientType = role === 'client' && isDojo(companyRow?.business_type as string | null) ? 'pt' : client_type || 'member'
-  if (role === 'client' && finalClientType === 'pt' && companyRow?.pt_limit != null) {
+  if (role === 'client' && finalClientType === 'pt' && companyRow?.pt_limit != null && !past) {
     const { count } = await supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
       .eq('company_id', company_id).eq('role', 'client').eq('client_type', 'pt').is('archived_at', null)
     const limit = Number(companyRow.pt_limit)
@@ -240,6 +268,7 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
   ...clientPlace,
   ...guardian,
   ...clientBasics,
+  ...dates,
   ...placement,
   ...belt,
   ...(primaryCoachId ? { primary_coach_id: primaryCoachId } : {}),

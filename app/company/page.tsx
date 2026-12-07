@@ -29,6 +29,7 @@ import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, 
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
 import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
 import DojoHome from './dojo-home'
+import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
 type Membership = {
   id: string
@@ -62,6 +63,11 @@ type Client = {
   batch_id?: string | null
   // Current belt (belt grading, lib/belts.ts)
   current_rank_id?: string | null
+  // Joined on / date of birth / left on (supabase/migrations/20261207120000_joined_dob_left.sql, lib/member-dates.ts)
+  joined_on?: string | null
+  date_of_birth?: string | null
+  age?: number | null
+  left_on?: string | null
 }
 
 // Coach logins (ROADMAP #40): PT clients and plans only. Off = archived_at set (never deleted).
@@ -123,6 +129,8 @@ export default function CompanyAdminPage() {
   // exists (supabase/migrations/20261124120000_self_training_flag.sql). Then Add member asks PT / Self-training / Membership only.
   const [selfTrainingGym, setSelfTrainingGym] = useState(false)
   const [selfColumn, setSelfColumn] = useState(false)
+  // profiles.joined_on / date_of_birth / left_on exist (probe below); false = the form as before
+  const [datesColumns, setDatesColumns] = useState(false)
   // Branches & batches (dojos, db/2026-11-03-branches-batches.md): on once the tables exist. 'all' | branch id | 'none'
   const [batchesOn, setBatchesOn] = useState(false)
   const [branchList, setBranchList] = useState<Branch[]>([])
@@ -178,6 +186,8 @@ export default function CompanyAdminPage() {
     branch_id: '', batch_id: '',
     // Belt grading on: belt ('' = the first belt, White) and since when (null = the membership start date)
     rank_id: '', belt_since: null as string | null,
+    // Joined on / date of birth / past member (once db 20261207120000 has run). joined_on null = the start date
+    joined_on: null as string | null, date_of_birth: '', past: false, left_on: '',
   })
   // "Convert to member" from the Leads page (/company?fromLead=<id>): the enquiry the Add Member form was prefilled from
   const [fromLead, setFromLead] = useState<{ id: string; name: string; source: string | null } | null>(null)
@@ -274,6 +284,8 @@ export default function CompanyAdminPage() {
     const guardianProbe = supabase.from('profiles').select('guardian_phone').limit(1)
       .then(({ error }) => { setGuardianColumns(!error); return !error })
     supabase.from('profiles').select('self_training').limit(1).then(({ error }) => setSelfColumn(!error))
+    // Joined on / date of birth / left on columns (supabase/migrations/20261207120000_joined_dob_left.sql)
+    supabase.from('profiles').select('date_of_birth').limit(1).then(({ error }) => setDatesColumns(!error))
 
     type CompanyRow = {
       name: string | null; logo_url: string | null; trial_end: string | null; is_active: boolean | null
@@ -693,34 +705,57 @@ export default function CompanyAdminPage() {
   // Child with parent details (only once the guardian columns exist): ticked by default for a dojo
   const newClientChild = () => guardianColumns && (newClient.child ?? isDojo(businessType))
   const newClientParentCountry = (): PhoneCountry => (newClient.guardian_phone_country || newClientPlace().phoneCountry) as PhoneCountry
+  // Past member (already left): no membership, created archived, not counted in the limits
+  const newClientPast = () => datesColumns && newClient.past
+  // Joined on: the membership start date until changed; a past member has no membership, so it's typed
+  const newClientJoined = () => newClient.joined_on ?? (newClientPast() ? '' : newClient.start_date)
+  // Belt since: the membership start date until changed (a past member: the joined date)
+  const newClientBeltSince = () => newClient.belt_since ?? (newClientPast() ? newClientJoined() : newClient.start_date)
 
   const handleCreateClient = async () => {
     setSaving(true)
     setMessage('')
 
-    // Child: the parent's phone is required (the student's own phone is optional)
+    // Joined on, date of birth (required for dojos), left on (past members): lib/member-dates.ts, checked on the server too
+    const past = newClientPast()
+    if (datesColumns) {
+      const today = localDateIso()
+      const joined = newClientJoined()
+      const problem = dobProblem(newClient.date_of_birth || null, today, dojo)
+        || (past && !joined ? 'Enter the date they joined' : null)
+        || joinedProblem(joined || null, today)
+        || leftProblem(newClient.left_on || null, joined || null, today, past)
+      if (problem) {
+        setMessage('Error: ' + problem)
+        setSaving(false)
+        return
+      }
+    }
+
+    // Child: the parent's phone is required (the student's own phone is optional); a past member's only if typed
     const child = newClientChild()
-    if (child && !validLocalDigits(newClientParentCountry(), newClient.guardian_phone)) {
+    if (child && (!past || newClient.guardian_phone.trim()) && !validLocalDigits(newClientParentCountry(), newClient.guardian_phone)) {
       setMessage(`Error: Enter the parent's phone (${phoneHint(newClientParentCountry())})`)
       setSaving(false)
       return
     }
 
-    const { count } = await supabase
+    // Limits count active members only: a past member (created archived) doesn't need a free place
+    const { count } = past ? { count: 0 } : await supabase
       .from('profiles')
       .select('*', { count: 'exact', head: true })
       .eq('company_id', companyId!)
       .eq('role', 'client')
       .is('archived_at', null)
 
-    if ((count || 0) >= clientLimit) {
+    if (!past && (count || 0) >= clientLimit) {
       setMessage(`Client limit reached (${clientLimit}). Contact CoachBoard to increase your limit.`)
       setSaving(false)
       return
     }
 
     // PT limit (lib/pt-limit.ts): the server and the database check it too
-    if ((dojo || newClient.client_type === 'pt') && ptLimitReached(ptLimit, ptCount)) {
+    if (!past && (dojo || newClient.client_type === 'pt') && ptLimitReached(ptLimit, ptCount)) {
       setMessage(ptLimitMessage(ptLimit!))
       setSaving(false)
       return
@@ -746,7 +781,7 @@ export default function CompanyAdminPage() {
       setSaving(false)
       return
     }
-    if (selfTrainingGym && selfColumn && !dojo && !newClient.training) {
+    if (selfTrainingGym && selfColumn && !dojo && !newClient.training && !past) {
       setMessage('Error: Pick PT, Self-training or Membership only')
       setSaving(false)
       return
@@ -771,11 +806,19 @@ export default function CompanyAdminPage() {
         phone: clientPhoneValue(place.phoneCountry, newClient.phone),
         trainer_name: newClient.trainer_name,
         diet_plan: dojo ? '' : newClient.diet_plan,
-        // Dojo: age, gender and medical conditions are entered here (one screen), not later on the Profile tab
+        // Dojo: date of birth (age before the dates SQL), gender and medical conditions are entered here (one screen)
         ...(dojo ? {
-          age: newClient.age ? parseInt(newClient.age) : null,
+          ...(datesColumns ? {} : { age: newClient.age ? parseInt(newClient.age) : null }),
           gender: newClient.gender || null,
           medical_conditions: newClient.medical_conditions.trim() || null,
+        } : {}),
+        // Gyms / coaches: optional age, or a date of birth (the server works the age out from it)
+        ...(!dojo && datesColumns && !newClient.date_of_birth && newClient.age ? { age: parseInt(newClient.age) } : {}),
+        // Joined on / date of birth / past member (lib/member-dates.ts; checked again on the server)
+        ...(datesColumns ? {
+          joined_on: newClientJoined() || null,
+          date_of_birth: newClient.date_of_birth || null,
+          ...(past ? { past: true, left_on: newClient.left_on } : {}),
         } : {}),
         ...(dojo ? { client_type: 'pt' }
           : selfTrainingGym && selfColumn && newClient.training ? trainingFields(newClient.training, true)
@@ -786,7 +829,7 @@ export default function CompanyAdminPage() {
         // Belt grading on: the belt they join with (default White) and since when (default the start date)
         ...(beltsOn ? {
           current_rank_id: newClient.rank_id || defaultBeltId(beltRanks),
-          rank_achieved_on: (newClient.belt_since ?? newClient.start_date) || null,
+          rank_achieved_on: newClientBeltSince() || null,
         } : {}),
         // Parent details (Child ticked, guardian columns only); stored like phone (+<code><digits>)
         ...(child ? {
@@ -807,7 +850,9 @@ export default function CompanyAdminPage() {
     }
 
     let membershipSaved = true
-    if (newClient.plan_type && newClient.start_date && newClient.end_date) {
+    if (past) {
+      // Past member: no fee plan
+    } else if (newClient.plan_type && newClient.start_date && newClient.end_date) {
       const { error: mError } = await supabase.from('memberships').insert({
         profile_id: result.userId,
         company_id: companyId,
@@ -835,6 +880,8 @@ export default function CompanyAdminPage() {
       if (leadError || !updated?.length) showToast(`${mw.one} added, but the enquiry wasn't updated`, 'error')
       else { showToast(`${mw.one} added ✓ · enquiry marked Joined`); fetchLeadStats(companyId!) }
       setFromLead(null)
+    } else if (past) {
+      showToast(`Past ${mw.one.toLowerCase()} added ✓ · in Archived`)
     } else if (!membershipSaved) {
       // Added, but no membership: the list shows "No plan" until one is added (open them → Add membership)
       showToast(`${mw.one} added, but the membership wasn't saved. Open them → ⋯ → Edit → Add membership`, 'error')
@@ -852,6 +899,7 @@ export default function CompanyAdminPage() {
       age: '', gender: '', medical_conditions: '',
       branch_id: '', batch_id: '',
       rank_id: '', belt_since: null,
+      joined_on: null, date_of_birth: '', past: false, left_on: '',
     })
     setShowForm(false)
     setSaving(false)
@@ -1739,14 +1787,25 @@ export default function CompanyAdminPage() {
                               </p>
                             ) : (
                               <>
-                              {beltsOn && attendanceMode ? (
-                                // Dojo home: the belt in words (text, not colour alone), then the parent
-                                <p className="text-xs text-gray-400">
-                                  {beltById[client.current_rank_id || ''] ? beltLabel(beltById[client.current_rank_id || '']) : activeFilter !== 'archived' ? <span className="text-gray-600">No belt</span> : null}
-                                  {client.guardian_name && <>{beltById[client.current_rank_id || ''] || activeFilter !== 'archived' ? ' · ' : ''}Parent: {client.guardian_name}</>}
-                                </p>
-                              ) : client.guardian_name && (
-                                <p className="text-xs text-gray-400">Parent: {client.guardian_name}</p>
+                              {(() => {
+                                // Dojos: the student's age (from the date of birth, lib/member-dates.ts) on the second line
+                                const age = dojo ? ageText(ageOf(client, localDateIso())) : ''
+                                if (beltsOn && attendanceMode) {
+                                  // Dojo home: the belt in words (text, not colour alone), then the age and the parent
+                                  const belt = beltById[client.current_rank_id || '']
+                                  const lead = belt ? beltLabel(belt) : activeFilter !== 'archived' ? <span className="text-gray-600">No belt</span> : null
+                                  const rest = [age, client.guardian_name ? `Parent: ${client.guardian_name}` : ''].filter(Boolean).join(' · ')
+                                  return (
+                                    <p className="text-xs text-gray-400">
+                                      {lead}{lead && rest ? ' · ' : ''}{rest}
+                                    </p>
+                                  )
+                                }
+                                const line = [age, client.guardian_name ? `Parent: ${client.guardian_name}` : ''].filter(Boolean).join(' · ')
+                                return line ? <p className="text-xs text-gray-400">{line}</p> : null
+                              })()}
+                              {activeFilter === 'archived' && client.left_on && (
+                                <p className="text-xs text-gray-500" data-testid="member-left">Left {formatDate(client.left_on, country, 'monthYear')}</p>
                               )}
                               {dojo && batchesOn && (client.branch_id || client.batch_id) && (
                                 <p className="text-xs text-gray-500">{homeBatchLine(branchById[client.branch_id || ''] || (client.batch_id ? branchById[batchById[client.batch_id]?.branch_id || ''] : null), batchById[client.batch_id || ''], country)}</p>
@@ -2544,13 +2603,27 @@ export default function CompanyAdminPage() {
                 {dojo && (
                   // Dojo: the whole student profile on one screen (Age, Gender, Medical); editable later on the Profile tab
                   <>
-                    <input type="number" placeholder="Age" min={1} max={120} aria-label="Age"
-                      value={newClient.age}
-                      onChange={e => setNewClient({ ...newClient, age: e.target.value })}
-                      className="bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600" />
+                    {datesColumns ? (
+                      // Date of birth (required for dojos); the age is worked out from it, never typed (lib/member-dates.ts)
+                      <div>
+                        <label className="text-xs text-gray-500 mb-1 block">
+                          Date of birth{newClient.date_of_birth && ageOf({ date_of_birth: newClient.date_of_birth }, localDateIso()) !== null
+                            ? <span className="text-gray-300"> · {ageText(ageOf({ date_of_birth: newClient.date_of_birth }, localDateIso()))}</span> : null}
+                        </label>
+                        <input type="date" aria-label="Date of birth" data-testid="add-dob" max={localDateIso()}
+                          value={newClient.date_of_birth}
+                          onChange={e => setNewClient({ ...newClient, date_of_birth: e.target.value })}
+                          className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm" />
+                      </div>
+                    ) : (
+                      <input type="number" placeholder="Age" min={1} max={120} aria-label="Age"
+                        value={newClient.age}
+                        onChange={e => setNewClient({ ...newClient, age: e.target.value })}
+                        className="bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600" />
+                    )}
                     <select value={newClient.gender} aria-label="Gender"
                       onChange={e => setNewClient({ ...newClient, gender: e.target.value })}
-                      className="bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm">
+                      className={`${datesColumns ? 'self-end ' : ''}bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm`}>
                       <option value="">Gender</option>
                       <option>Male</option>
                       <option>Female</option>
@@ -2588,6 +2661,27 @@ export default function CompanyAdminPage() {
                     )}
                   </>
                 )}
+                {!dojo && datesColumns && (
+                  // Gyms / coaches: optional date of birth; when filled the age is worked out and the Age box hides
+                  <>
+                    <div>
+                      <label className="text-xs text-gray-500 mb-1 block">
+                        Date of birth (optional){newClient.date_of_birth && ageOf({ date_of_birth: newClient.date_of_birth }, localDateIso()) !== null
+                          ? <span className="text-gray-300"> · {ageText(ageOf({ date_of_birth: newClient.date_of_birth }, localDateIso()))}</span> : null}
+                      </label>
+                      <input type="date" aria-label="Date of birth" data-testid="add-dob" max={localDateIso()}
+                        value={newClient.date_of_birth}
+                        onChange={e => setNewClient({ ...newClient, date_of_birth: e.target.value })}
+                        className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm" />
+                    </div>
+                    {!newClient.date_of_birth ? (
+                      <input type="number" placeholder="Age (optional)" min={1} max={120} aria-label="Age"
+                        value={newClient.age}
+                        onChange={e => setNewClient({ ...newClient, age: e.target.value })}
+                        className="self-end bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600" />
+                    ) : <div />}
+                  </>
+                )}
                 {beltsOn && (
                   // Belt grading: the belt they join with (White for a beginner) and since when (default the start date below)
                   <>
@@ -2602,10 +2696,14 @@ export default function CompanyAdminPage() {
                     <div>
                       <label className="text-xs text-gray-500 mb-1 block">Belt since</label>
                       <input type="date" aria-label="Belt since"
-                        value={newClient.belt_since ?? newClient.start_date}
+                        value={newClientBeltSince()}
                         onChange={e => setNewClient({ ...newClient, belt_since: e.target.value })}
                         className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm" />
                     </div>
+                    {/* Belt since before Joined on: a soft note only (a transfer from another dojo), saving isn't blocked */}
+                    {datesColumns && beltBeforeJoining(newClientBeltSince(), newClientJoined()) && (
+                      <p data-testid="belt-before-joining" className="col-span-2 -mt-1 text-xs text-amber-400">{BELT_BEFORE_JOINING_NOTE}</p>
+                    )}
                   </>
                 )}
                 <div className="col-span-2">
@@ -2637,6 +2735,39 @@ export default function CompanyAdminPage() {
                     return `No login: you enter their sessions and share progress. Give them a login any time from their page → ⋯ → Create login.`
                   })()}
                 </p>
+                {datesColumns && (
+                  // Past member (already left): Left on instead of a fee plan; saved archived, outside the limits
+                  <label className="col-span-2 flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={newClient.past} data-testid="add-past"
+                      onChange={e => setNewClient({ ...newClient, past: e.target.checked })}
+                      className="w-4 h-4 accent-orange-500" />
+                    <span className="text-sm text-gray-300">Past {mw.one.toLowerCase()} (already left)</span>
+                  </label>
+                )}
+                {datesColumns && (
+                  <div className={newClientPast() ? '' : 'col-span-2'}>
+                    <label className="text-xs text-gray-500 mb-1 block">Joined on</label>
+                    <input type="date" aria-label="Joined on" data-testid="add-joined" max={localDateIso()}
+                      value={newClientJoined()}
+                      onChange={e => setNewClient({ ...newClient, joined_on: e.target.value })}
+                      className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm" />
+                  </div>
+                )}
+                {newClientPast() && (
+                  <div>
+                    <label className="text-xs text-gray-500 mb-1 block">Left on</label>
+                    <input type="date" aria-label="Left on" data-testid="add-left" max={localDateIso()}
+                      value={newClient.left_on}
+                      onChange={e => setNewClient({ ...newClient, left_on: e.target.value })}
+                      className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm" />
+                  </div>
+                )}
+                {newClientPast() && (
+                  <p className="col-span-2 -mt-1 text-xs text-gray-500">
+                    Saved in Archived, with no fee plan. Doesn&apos;t use one of your {clientLimit} places.
+                  </p>
+                )}
+                {!newClientPast() && (<>
                 <select
                   value={newClient.plan_type}
                   onChange={e => setNewClient({ ...newClient, plan_type: e.target.value })}
@@ -2685,6 +2816,7 @@ export default function CompanyAdminPage() {
                     {newClient.end_date ? ` → ${formatDate(newClient.end_date, country, 'medium')}` : ''}
                   </p>
                 )}
+                </>)}
                 {/* Dojo: no diet plan, and every student is a PT client (saved as 'pt' below and in create-user) */}
                 {!dojo && <textarea placeholder="Diet plan (optional)"
                   value={newClient.diet_plan}
