@@ -15,3 +15,14 @@ export function signedInLabel(role: string | null | undefined, fullName: string 
   const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
   return name ? `${name} · ${word}` : word
 }
+
+// The owner / partner header, laid out like the sensei's (7 Dec, DSSKA: the owner's name sat small and grey under the
+// dojo name while senseis got a big white "Hi Dhanvanthi"): name = the full saved name, spaces and titles kept
+// ("Grand Master"), shown big as "Hi Grand Master" under the dojo name; '' for the old "<Company> Admin" placeholder
+// (the header then keeps the gym name big). role = "Owner" / "Partner" ('' for other roles or before loading)
+export function staffHeader(role: string | null | undefined, fullName: string | null | undefined): { name: string; role: string } {
+  const word = role === 'partner' ? 'Partner' : role === 'company_admin' ? 'Owner' : ''
+  if (!word) return { name: '', role: '' }
+  const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
+  return { name, role: word }
+}

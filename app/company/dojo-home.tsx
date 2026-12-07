@@ -39,7 +39,8 @@ type Props<S extends DojoStudent> = {
   companyId: string | null
   companyName: string
   logoUrl: string
-  roleLabel: string                  // "Anand · Owner" / "Partner" ('' until known)
+  roleLabel: string                  // "Owner" / "Partner" ('' until known)
+  ownerName?: string                 // full name ("Grand Master"): shown big as "Hi Grand Master"; '' = the dojo name big
   businessType: string | null
   country: Country | null
   currency: string | null
@@ -331,8 +332,9 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <img src={p.logoUrl} alt={p.companyName} className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border border-gray-700" />
           )}
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-white truncate">{p.companyName || 'CoachBoard'}</h1>
-            {p.roleLabel && <p className="text-sm text-gray-300 truncate" data-testid="signed-in-as">{p.roleLabel}</p>}
+            {p.ownerName && <p className="text-xs text-gray-500 truncate">{p.companyName || 'CoachBoard'}</p>}
+            <h1 className="text-xl sm:text-2xl font-bold text-white truncate">{p.ownerName ? `Hi ${p.ownerName}` : (p.companyName || 'CoachBoard')}</h1>
+            {p.roleLabel && <p className="text-xs text-gray-400 truncate" data-testid="signed-in-as">{p.roleLabel}</p>}
           </div>
           <button type="button" aria-label="Manage menu" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}
             className="w-11 h-11 flex-shrink-0 rounded-xl border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-white flex items-center justify-center text-xl leading-none">
