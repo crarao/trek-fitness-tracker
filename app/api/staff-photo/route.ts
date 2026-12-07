@@ -4,7 +4,8 @@
 // Never a client (no member photos). The phone has already shrunk the photo (lib/staff-photo.ts); this route only
 // accepts a small JPEG / PNG / WebP. Saved with the server key in the public `branding` bucket, so no Storage rule
 // is needed for staff; every upload gets a new name (nothing overwritten). Remove clears photo_url, the file stays.
-// SQL: db/2026-12-07-staff-photos.md (profiles.photo_url).
+// Only when the gym's Staff photos switch is on (companies.staff_photos_enabled, super admin sets it).
+// SQL: db/2026-12-07-staff-photos.md (profiles.photo_url, companies.staff_photos_enabled).
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, forbidden } from '@/lib/auth-server'
@@ -41,6 +42,12 @@ export async function POST(request: Request) {
     || caller.role === 'super_admin'
     || ((caller.role === 'company_admin' || caller.role === 'partner') && target.role === 'coach' && target.company_id === caller.companyId)
   if (!allowed) return forbidden()
+
+  // The gym's Staff photos switch (super admin, Companies → Edit → Staff tools). Off = no new photos; Remove still works
+  if (!remove && caller.role !== 'super_admin') {
+    const { data: company } = await supabaseAdmin.from('companies').select('staff_photos_enabled').eq('id', target.company_id).maybeSingle()
+    if (!company?.staff_photos_enabled) return NextResponse.json({ error: 'Photos are not turned on for this gym' }, { status: 403 })
+  }
 
   let url: string | null = null
   if (!remove) {

@@ -148,7 +148,7 @@ export default function CompanyAdminPage() {
   const [myRole, setMyRole] = useState<string | null>(null)
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
-  // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the photo_url column exists (probe below)
+  // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
   const [myId, setMyId] = useState('')
   const [myPhoto, setMyPhoto] = useState<string | null>(null)
   const [photosOn, setPhotosOn] = useState(false)
@@ -284,8 +284,8 @@ export default function CompanyAdminPage() {
     setMyRole((profile as { role?: string | null }).role ?? null)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     setMyId(user.id)
-    // Staff photos: an error = the photo_url column isn't there yet, photos stay hidden
-    supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle().then(({ data, error }) => {
+    // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there (an error = not yet)
+    if ((profile.companies as { staff_photos_enabled?: boolean | null } | null)?.staff_photos_enabled) supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle().then(({ data, error }) => {
       if (error) return
       setPhotosOn(true)
       setMyPhoto((data as { photo_url?: string | null } | null)?.photo_url ?? null)

@@ -54,7 +54,7 @@ export default function CoachHomePage() {
   const [openingId, setOpeningId] = useState<string | null>(null)
   // Change password (the owner sets the first one: for phone logins it's the phone number)
   const [showPassword, setShowPassword] = useState(false)
-  // Own photo (lib/staff-photo.ts). photosOn = the photo_url column exists (probe in load)
+  // Own photo (lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists (read in load)
   const [myPhoto, setMyPhoto] = useState<string | null>(null)
   const [photosOn, setPhotosOn] = useState(false)
   const [pwForm, setPwForm] = useState({ next: '', confirm: '', saving: false, message: '', ok: false })
@@ -107,12 +107,18 @@ export default function CoachHomePage() {
 
     const profile = profileRes.data as { id: string; full_name: string | null; company_id: string | null; companies: { name?: string | null; logo_url?: string | null; country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null } | null
     setMe({ id: user.id, full_name: profile?.full_name || '' })
-    // Staff photos: an error = the photo_url column isn't there yet, photos stay hidden
-    supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle().then(({ data, error }) => {
-      if (error) return
-      setPhotosOn(true)
-      setMyPhoto((data as { photo_url?: string | null } | null)?.photo_url ?? null)
-    })
+    // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there.
+    // Both read on their own so the page works before the SQL (an error = not yet = no photos)
+    if (profile?.company_id) {
+      Promise.all([
+        supabase.from('companies').select('staff_photos_enabled').eq('id', profile.company_id).maybeSingle(),
+        supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle(),
+      ]).then(([co, me]) => {
+        if (co.error || me.error || !(co.data as { staff_photos_enabled?: boolean | null } | null)?.staff_photos_enabled) return
+        setPhotosOn(true)
+        setMyPhoto((me.data as { photo_url?: string | null } | null)?.photo_url ?? null)
+      })
+    }
     setCompany({
       name: profile?.companies?.name || '',
       logo_url: profile?.companies?.logo_url || null,

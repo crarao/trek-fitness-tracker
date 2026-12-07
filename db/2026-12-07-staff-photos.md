@@ -16,7 +16,8 @@ it, **no new Storage rule is needed**. Remove only clears `photo_url`; nothing i
 Who sets whose photo: everyone their own (owner / partner: Settings → Your photo; sensei: Settings on their
 home); owner / partner: their senseis' (Senseis → Edit); super admin: any staff login. Never clients.
 
-Until Step 1 runs, the app shows no photo controls (pages ask for `photo_url` once; an error = not yet).
+Photos show only for gyms where super admin turned on **Staff photos** (Companies → Edit → Staff tools). Until Step 1
+runs the switch is greyed out and the app shows no photo controls.
 
 ## Step 0: check (read-only)
 
@@ -33,21 +34,28 @@ values ('branding', 'branding', true, 5242880, array['image/png', 'image/jpeg', 
 on conflict (id) do nothing;
 ```
 
-## Step 1: the column
+## Step 1: the columns
 
 ```sql
 alter table public.profiles add column if not exists photo_url text;
+-- Per-gym switch, super admin only (Companies → Edit → Staff tools → Staff photos). Off for every gym to start.
+alter table public.companies add column if not exists staff_photos_enabled boolean not null default false;
 ```
+
+Owners can't turn the switch on themselves: trigger `protect_company_columns` already limits an owner's
+company update to `logo_url` / `banner_url`.
 
 No new RLS rule: the column follows the existing `profiles` rules (everyone may update their own row), and
 the app writes it only through `/api/staff-photo`, which checks who may set whose photo.
 
 ## Test (dev link)
 
+0. Super admin → Companies → QA Dojo → Edit → Staff tools → **Staff photos** on → Save.
 1. Log in as the QA Dojo owner → ⋯ → Settings → **Your photo** → Add photo → pick a big phone photo.
    The header shows the round photo instead of the dojo logo.
 2. ⋯ → Senseis → Edit on a sensei → Add photo. The sensei's row shows it.
 3. Log in as that sensei: the home header shows the photo. Settings → Your photo → Change / Remove works.
 4. Remove on the owner: the header goes back to the dojo logo.
+5. Turn Staff photos off for QA Dojo: no photos or photo buttons anywhere for its owner and senseis; headers show the logo.
 
 **Result:** not run yet (dev or Mumbai).
