@@ -19,6 +19,7 @@ import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type Lead
 import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany } from '@/lib/company-type'
 import { staffHeader } from '@/lib/owner-name'
+import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
@@ -79,6 +80,7 @@ type Coach = {
   phone: string | null
   email: string | null
   archived_at: string | null
+  photo_url?: string | null   // sensei / coach photo (db/2026-12-07-staff-photos.md; read with * so it works before the SQL)
 }
 
 const AVATAR_COLORS = [
@@ -146,6 +148,10 @@ export default function CompanyAdminPage() {
   const [myRole, setMyRole] = useState<string | null>(null)
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
+  // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
+  const [myId, setMyId] = useState('')
+  const [myPhoto, setMyPhoto] = useState<string | null>(null)
+  const [photosOn, setPhotosOn] = useState(false)
   // Belt grading (companies.grading_enabled, super admin; lib/belts.ts): the gym's belts. Empty = off (Belt fields hidden)
   const [beltRanks, setBeltRanks] = useState<BeltRank[]>([])
   const beltsOn = beltRanks.length > 0
@@ -277,6 +283,13 @@ export default function CompanyAdminPage() {
     setCompanyId(profile.company_id)
     setMyRole((profile as { role?: string | null }).role ?? null)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
+    setMyId(user.id)
+    // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there (an error = not yet)
+    if ((profile.companies as { staff_photos_enabled?: boolean | null } | null)?.staff_photos_enabled) supabase.from('profiles').select('photo_url').eq('id', user.id).maybeSingle().then(({ data, error }) => {
+      if (error) return
+      setPhotosOn(true)
+      setMyPhoto((data as { photo_url?: string | null } | null)?.photo_url ?? null)
+    })
     // Start loading members straight away, in parallel with setting up the header
     fetchClients(profile.company_id)
     fetchLeadStats(profile.company_id)
@@ -492,7 +505,8 @@ export default function CompanyAdminPage() {
   const fetchCoaches = async (cId: string) => {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, phone, email, archived_at')
+      // * so photo_url is read once its column exists
+      .select('*')
       .eq('company_id', cId)
       .eq('role', 'coach')
       .order('full_name')
@@ -1181,6 +1195,13 @@ export default function CompanyAdminPage() {
   // Sections shared by the gym dashboard and the dojo home (app/company/dojo-home.tsx): the same JSX, shown unchanged
   const settingsPanel = (
         <div className="mx-4 sm:mx-8 mt-4 mb-0 bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-5">
+          {photosOn && myId && (
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Your photo</p>
+              <PhotoPicker profileId={myId} url={myPhoto} name={staffHead.name || myName || 'You'} onChange={setMyPhoto} testId="my-photo" />
+              <p className="text-xs text-gray-500 mt-2">Shown at the top of your dashboard. Any phone photo is fine: it&apos;s made small before saving.</p>
+            </div>
+          )}
           {/* Logo is set by the super admin only (admin edit panel → upload). The raw Supabase Storage
               link isn't shown to the gym; the logo itself still shows in the header above. */}
           {SHOW_LOGO_URL_SETTING && (
@@ -1405,6 +1426,10 @@ export default function CompanyAdminPage() {
                           {phoneLogin && editCoach.phone.trim() !== (c.phone || '') && !!splitE164(editCoach.phone, country) && splitE164(editCoach.phone, country)?.local !== splitE164(c.phone, country)?.local && (
                             <p className="text-[11px] text-amber-300">They log in with their phone: the new number becomes their login. Their password doesn&apos;t change.</p>
                           )}
+                          {photosOn && (
+                            <PhotoPicker profileId={c.id} url={c.photo_url} name={c.full_name} testId={`coach-photo-${c.id}`}
+                              onChange={url => setCoaches(list => list.map(x => x.id === c.id ? { ...x, photo_url: url } : x))} />
+                          )}
                           {editCoachError && <p className="text-xs text-red-400">{editCoachError}</p>}
                           <div className="flex gap-2">
                             <button type="button" onClick={handleSaveCoach} disabled={savingEditCoach}
@@ -1443,6 +1468,8 @@ export default function CompanyAdminPage() {
                       )
                       return (
                         <li key={c.id} className="flex items-center justify-between gap-3 bg-gray-800 rounded-xl px-3 py-2.5">
+                          <div className="min-w-0 flex items-center gap-3">
+                          {photosOn && <StaffAvatar url={c.photo_url} name={c.full_name} size="sm" />}
                           <div className="min-w-0">
                             <p className={`text-sm truncate ${c.archived_at ? 'text-gray-500' : 'text-white'}`}>{c.full_name}</p>
                             <p className="text-xs text-gray-500 truncate">
@@ -1450,6 +1477,7 @@ export default function CompanyAdminPage() {
                               {/* Not for dojos: senseis tap attendance, nothing to tally */}
                               {!c.archived_at && !dojo && ` · ${today} session${today === 1 ? '' : 's'} today`}
                             </p>
+                          </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <button type="button" onClick={() => { setEditCoachError(''); setResetCoach(null); setEditCoach({ id: c.id, full_name: c.full_name, phone: c.phone || '', phoneLogin }) }}
@@ -1952,7 +1980,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={staffHead.role} ownerName={staffHead.name}
+          roleLabel={staffHead.role} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}
@@ -1991,7 +2019,9 @@ export default function CompanyAdminPage() {
       <div className="bg-gray-900 border-b border-gray-800 px-4 sm:px-8 py-4">
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div className="flex items-center gap-3">
-            {logoUrl && (
+            {myPhoto ? (
+              <StaffAvatar url={myPhoto} name={staffHead.name || myName} />
+            ) : logoUrl && (
               <img
                 src={logoUrl}
                 alt={companyName}
