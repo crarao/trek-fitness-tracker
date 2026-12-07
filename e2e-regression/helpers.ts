@@ -28,6 +28,15 @@ export async function openMember(page: Page, name: string) {
 export async function memberAction(page: Page, item: 'Edit' | 'Archive' | 'Restore') {
   await page.getByRole('button', { name: 'Member actions' }).click()
   await page.getByRole('menuitem', { name: item, exact: true }).click()
+  // Archive: once profiles.left_on exists a sheet asks "Left on" (default today) → confirm it; before that, a
+  // confirm() the fixture accepts and the page goes straight to the dashboard
+  if (item === 'Archive') {
+    const confirm = page.getByTestId('archive-confirm')
+    await Promise.race([
+      confirm.waitFor({ timeout: 15_000 }).then(() => confirm.click()),
+      page.waitForURL(u => u.pathname === '/company', { timeout: 15_000 }),
+    ]).catch(() => { /* the caller's own waitForURL reports a real failure */ })
+  }
 }
 
 // Today in India (the QA companies are Indian; the browser runs in Asia/Kolkata)

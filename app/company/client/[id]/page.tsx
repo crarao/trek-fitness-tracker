@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase'
 import { useRouter, useParams, useSearchParams } from 'next/navigation'
 import { formatMoney, currencySymbol, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, localDateIso, parseDate } from '@/lib/locale'
+import { joinedOn, ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 import { type PhoneCountry, splitE164, toE164, clientPhoneValue, displayPhone, phoneCountry, shownEmail, isNoLogin, waDigits, phoneHint, usernameOf, isPhoneLogin } from '@/lib/phone'
 import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
@@ -74,7 +75,11 @@ type ClientProfile = {
   self_training?: boolean | null // supabase/migrations/20261124120000_self_training_flag.sql
   archived_at: string | null
   primary_coach_id?: string | null   // usual coach (#40); a soft link, never limits who can train the client
-  created_at?: string                // joined date (header "Joined Oct 2026")
+  created_at?: string                // record date: tracking only (attendance, month lists). Shown "Joined" = joinedOn()
+  // Joined on / date of birth / left on (supabase/migrations/20261207120000_joined_dob_left.sql): undefined before it runs
+  joined_on?: string | null
+  date_of_birth?: string | null
+  left_on?: string | null
   country?: string | null    // client's own country / default currency (multi-country gyms, db/2026-11-01-multi-country.md)
   currency?: string | null
   // Parent / guardian (db/2026-11-03-guardian.md): undefined before that SQL runs
@@ -259,7 +264,8 @@ export default function ClientDetailPage() {
     medical_conditions: '', emergency_contact_name: '', emergency_contact_phone: '',
     guardian_name: '', guardian_phone: '', guardian_relation: '',
     branch_id: '', batch_id: '',
-    rank_id: '', belt_since: ''
+    rank_id: '', belt_since: '',
+    joined_on: '', date_of_birth: '', left_on: ''
   })
   // Belt grading (companies.grading_enabled; lib/belts.ts): the gym's belts. Empty = off (Belt fields hidden)
   const [beltRanks, setBeltRanks] = useState<BeltRank[]>([])
@@ -449,6 +455,10 @@ export default function ClientDetailPage() {
   // Who is looking (#40). A coach never queries memberships (no access) and gets no member admin controls.
   const [viewerId, setViewerId] = useState<string | null>(null)
   const [isCoach, setIsCoach] = useState(false)
+  // Archive sheet (Left on, default today); only once profiles.left_on exists
+  const [archiveAsk, setArchiveAsk] = useState(false)
+  const [archiveLeftOn, setArchiveLeftOn] = useState('')
+  const [archiving, setArchiving] = useState(false)
   const viewerPromise = useRef<Promise<{ id: string; full_name: string; role: string; company_id: string | null } | null> | null>(null)
   const getViewer = () => {
     viewerPromise.current ??= (async () => {
@@ -777,6 +787,8 @@ export default function ClientDetailPage() {
   // Dojo with the attendance table: attendance replaces Log session (Sessions tab = Attendance, Progress counts classes)
   const attendanceMode = dojo && attendanceOn
   const sw = staffWord(dojoType)
+  // Joined on / date of birth / left on columns exist (client is read with *); false = the page as before
+  const datesOn = !!client && 'date_of_birth' in client
   // Shown near Mark done when a coach trains someone else's client (or a client with no primary coach)
   const coveringBadge = () => {
     if (coachCompany || !isCoach || !viewerId || !isCovering(viewerId, { id: clientId, primary_coach_id: client?.primary_coach_id })) return null
@@ -1560,6 +1572,17 @@ const handleSaveDiet = async () => {
 }
 
 const handleSaveClientProfile = async () => {
+  // Joined on, date of birth (required for dojos), left on (archived only): lib/member-dates.ts
+  if (datesOn && client) {
+    const today = localDateIso()
+    const problem = dobProblem(clientProfileForm.date_of_birth || null, today, dojo)
+      || joinedProblem(clientProfileForm.joined_on || null, today)
+      || (client.archived_at ? leftProblem(clientProfileForm.left_on || null, clientProfileForm.joined_on || joinedOn(client), today, false) : null)
+    if (problem) {
+      showToast(problem, 'error')
+      return
+    }
+  }
   setSavingClientProfile(true)
   // Dojo branch / home batch: through update-client (checks gym and branch on the server), only when changed
   if (dojo && batchesOn && client && 'batch_id' in client
@@ -1634,7 +1657,15 @@ const handleSaveClientProfile = async () => {
       trainer_name: clientProfileForm.trainer_name || null,
       diet_plan: clientProfileForm.diet_plan || null,
       goal: clientProfileForm.goal || null,
-      age: clientProfileForm.age ? parseInt(clientProfileForm.age) : null,
+      // Age: worked out from the date of birth when there is one (saved too, so older readers have it; read via ageOf)
+      age: datesOn && clientProfileForm.date_of_birth
+        ? ageOf({ date_of_birth: clientProfileForm.date_of_birth }, localDateIso())
+        : clientProfileForm.age ? parseInt(clientProfileForm.age) : null,
+      ...(datesOn ? {
+        date_of_birth: clientProfileForm.date_of_birth || null,
+        joined_on: clientProfileForm.joined_on || null,
+        ...(client?.archived_at ? { left_on: clientProfileForm.left_on || null } : {}),
+      } : {}),
       gender: clientProfileForm.gender || null,
       height_cm: clientProfileForm.height_cm ? parseFloat(clientProfileForm.height_cm) : null,
       weight_kg: clientProfileForm.weight_kg ? parseFloat(clientProfileForm.weight_kg) : null,
@@ -1948,8 +1979,21 @@ const handleResetPassword = async () => {
   }
 
   const handleArchiveClient = async () => {
+    // Once the dates SQL has run: a sheet that also asks when they left (default today); else the old confirm
+    if (datesOn) { setArchiveLeftOn(localDateIso()); setArchiveAsk(true); return }
     if (!confirm(`Archive ${client?.full_name}? They will be hidden from the dashboard but all data is kept.`)) return
     await supabase.from('profiles').update({ archived_at: new Date().toISOString() }).eq('id', clientId)
+    router.push('/company')
+  }
+  const confirmArchiveClient = async () => {
+    const problem = leftProblem(archiveLeftOn || null, joinedOn(client), localDateIso(), false)
+    if (problem) { showToast(problem, 'error'); return }
+    setArchiving(true)
+    const { data, error } = await supabase.from('profiles')
+      .update({ archived_at: new Date().toISOString(), left_on: archiveLeftOn || null }).eq('id', clientId).select('id')
+    setArchiving(false)
+    if (error || !data?.length) { showToast("Couldn't archive" + (error ? ': ' + error.message : ''), 'error'); return }
+    setArchiveAsk(false)
     router.push('/company')
   }
 
@@ -2616,15 +2660,44 @@ const handleResetPassword = async () => {
           </div>
         </div>
       )}
+      {/* Archive sheet (once profiles.left_on exists): when did they leave? Default today; Restore keeps it as history */}
+      {archiveAsk && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Archive">
+          <div className="w-full max-w-sm bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-semibold text-white">Archive {client?.full_name}?</h3>
+            <p className="text-sm text-gray-400">They will be hidden from the dashboard but all data is kept.</p>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Left on (optional)</label>
+              <input type="date" aria-label="Left on" data-testid="archive-left" max={localDateIso()}
+                value={archiveLeftOn}
+                onChange={e => setArchiveLeftOn(e.target.value)}
+                className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button type="button" data-testid="archive-confirm" onClick={confirmArchiveClient} disabled={archiving}
+                className="flex-1 bg-red-600 hover:bg-red-500 text-white font-semibold py-2.5 rounded-lg text-sm transition disabled:opacity-50">
+                {archiving ? 'Archiving…' : 'Archive'}
+              </button>
+              <button type="button" onClick={() => setArchiveAsk(false)}
+                className="px-4 py-2.5 border border-gray-700 rounded-lg text-gray-400 hover:bg-gray-800 text-sm transition">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Header: back, name, coach · joined, ⋯ member actions, goal + membership chips */}
       {(() => {
         const coachLabel = client?.primary_coach_id
           ? (client.primary_coach_id === viewerId ? 'You' : staff.find(x => x.id === client.primary_coach_id)?.full_name || client?.trainer_name || sw.one)
           : client?.trainer_name || ''
-        const joined = client?.created_at ? formatDate(client.created_at, country, 'monthYear') : ''
+        // Joined on (shown) falls back to the record date; a past member also shows when they left
+        const joined = formatDate(joinedOn(client), country, 'monthYear')
+        const left = client?.archived_at && client?.left_on ? formatDate(client.left_on, country, 'monthYear') : ''
         const metaLine = [
           !coachCompany && (coachLabel ? `${sw.one}: ${coachLabel}` : `No ${sw.one.toLowerCase()}`),
           joined && `Joined ${joined}`,
+          left && `Left ${left}`,
         ].filter(Boolean).join(' · ')
         const m = memberships[0]
         const mDays = m ? daysLeftFromDate(m.end_date) : null
@@ -2662,7 +2735,7 @@ const handleResetPassword = async () => {
                       <span className="text-xs bg-gray-800 text-gray-400 border border-gray-700 px-2 py-0.5 rounded-full">Archived</span>
                     )}
                   </div>
-                  {metaLine && <p className="text-xs text-gray-500 mt-0.5">{metaLine}</p>}
+                  {metaLine && <p data-testid="client-meta" className="text-xs text-gray-500 mt-0.5">{metaLine}</p>}
                   {/* How they log in, next to Reset password (moved up from Profile → Contact; the coach is asked "what was my username?") */}
                   {loginText && <p className="text-xs text-gray-500 mt-0.5" data-testid="client-login">{loginText}</p>}
                 </div>
@@ -4040,6 +4113,9 @@ const handleResetPassword = async () => {
                 batch_id: client?.batch_id || '',
                 rank_id: client?.current_rank_id || '',
                 belt_since: client?.rank_achieved_on || '',
+                joined_on: client?.joined_on || '',
+                date_of_birth: client?.date_of_birth || '',
+                left_on: client?.left_on || '',
               })
               setEditingClientProfile(true)
             }
@@ -4085,15 +4161,57 @@ const handleResetPassword = async () => {
             </div>
           )}
 
-          {/* Age + Gender */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Joined on (shown date; tracking keeps the record date) + Left on (archived only) */}
+          {datesOn && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Joined on</label>
+                <input type="date" aria-label="Joined on" data-testid="edit-joined" max={localDateIso()}
+                  value={clientProfileForm.joined_on}
+                  onChange={e => setClientProfileForm({ ...clientProfileForm, joined_on: e.target.value })}
+                  className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                {!clientProfileForm.joined_on && client?.created_at && (
+                  <p className="text-[11px] text-gray-500 mt-1">Empty: shows {formatDate(client.created_at, country, 'medium')} (added on)</p>
+                )}
+              </div>
+              {client?.archived_at && (
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Left on</label>
+                  <input type="date" aria-label="Left on" data-testid="edit-left" max={localDateIso()}
+                    value={clientProfileForm.left_on}
+                    onChange={e => setClientProfileForm({ ...clientProfileForm, left_on: e.target.value })}
+                    className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                </div>
+              )}
+              {beltsOn && beltBeforeJoining(clientProfileForm.belt_since, clientProfileForm.joined_on || joinedOn(client)) && (
+                <p className="col-span-2 -mt-1 text-xs text-amber-400">{BELT_BEFORE_JOINING_NOTE}</p>
+              )}
+            </div>
+          )}
+
+          {/* Date of birth (dojos: required, replaces Age) + Age (no date of birth) + Gender */}
+          {datesOn && (
             <div>
+              <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">
+                Date of birth{dojo ? '' : ' (optional)'}
+                {clientProfileForm.date_of_birth && ageOf({ date_of_birth: clientProfileForm.date_of_birth }, localDateIso()) !== null && (
+                  <span className="normal-case tracking-normal text-gray-300"> · {ageText(ageOf({ date_of_birth: clientProfileForm.date_of_birth }, localDateIso()))}</span>
+                )}
+              </label>
+              <input type="date" aria-label="Date of birth" data-testid="edit-dob" max={localDateIso()}
+                value={clientProfileForm.date_of_birth}
+                onChange={e => setClientProfileForm({ ...clientProfileForm, date_of_birth: e.target.value })}
+                className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            {!(datesOn && (dojo || clientProfileForm.date_of_birth)) && <div>
               <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Age</label>
               <input type="number" placeholder="e.g. 30"
                 value={clientProfileForm.age}
                 onChange={e => setClientProfileForm({ ...clientProfileForm, age: e.target.value })}
                 className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
-            </div>
+            </div>}
             <div>
               <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Gender</label>
               <select
@@ -4367,12 +4485,28 @@ const handleResetPassword = async () => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Age</p>
-              <p className="text-sm text-white">{client?.age || '—'}</p>
+              <p className="text-sm text-white" data-testid="profile-age">{ageText(ageOf(client, localDateIso())) || '—'}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Gender</p>
               <p className="text-sm text-white">{client?.gender || '—'}</p>
             </div>
+            {datesOn && <>
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Date of birth</p>
+              <p className="text-sm text-white" data-testid="profile-dob">{client?.date_of_birth ? formatDate(client.date_of_birth, country, 'medium') : '—'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Joined on</p>
+              <p className="text-sm text-white" data-testid="profile-joined">{formatDate(joinedOn(client), country, 'medium') || '—'}</p>
+            </div>
+            {client?.archived_at && (
+              <div>
+                <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Left on</p>
+                <p className="text-sm text-white">{client?.left_on ? formatDate(client.left_on, country, 'medium') : '—'}</p>
+              </div>
+            )}
+            </>}
             {!dojo && <>
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Height</p>
