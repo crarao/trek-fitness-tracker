@@ -8,6 +8,7 @@ import { formatMoney } from './currency'
 import { pickRecipient, type GuardianFields } from './guardian'
 import { waDigits } from './phone'
 import { timeLabel } from './batches'
+import { beltEligibleOn, type HoldDates } from './holds'
 
 export type BeltRank = {
   id: string
@@ -189,20 +190,24 @@ export type Eligibility =
 
 // Can this student sit the exam? The wait is counted to the EXAM date (decision 11 Nov) and can't be overridden.
 // Belt date unknown: eligible, with a "belt date missing" warning (decision D3).
+// On hold (lib/holds.ts, 7 Dec): days on hold since the belt date are added to the wait (beltEligibleOn); `holds` are the
+// student's member_holds rows (open and past; [] or missing = none). `today` is where an open hold runs to.
 export function eligibility(opts: {
   ranks: BeltRank[]
   currentRankId: string | null | undefined
   achievedOn: string | null | undefined
   examDate: string
+  holds?: HoldDates[]
+  today?: string
 }): Eligibility {
   const from = opts.ranks.find(r => r.id === opts.currentRankId)
   if (!from) return { kind: 'no-belt' }
   const to = nextBelt(opts.ranks, from.id)
   if (!to) return { kind: 'top', from }
   if (!opts.achievedOn) return { kind: 'eligible', from, to, dateMissing: true }
-  const need = Math.max(0, to.min_months_from_previous || 0) * DAYS_PER_MONTH
-  const have = daysBetween(opts.achievedOn, opts.examDate)
-  return have >= need ? { kind: 'eligible', from, to, dateMissing: false } : { kind: 'not-yet', from, to, daysToGo: need - have }
+  const on = beltEligibleOn({ rank_achieved_on: opts.achievedOn }, opts.holds || [], to.min_months_from_previous, opts.today || opts.examDate)
+  const toGo = on ? daysBetween(opts.examDate, on.date) : 0
+  return toGo <= 0 ? { kind: 'eligible', from, to, dateMissing: false } : { kind: 'not-yet', from, to, daysToGo: toGo }
 }
 
 // "2 mo to go" (30-day months, rounded up), "12 days to go", "1 day to go"

@@ -19,6 +19,7 @@ import { addDays } from '@/lib/attendance'
 import { loadGymStaff, type GymStaff } from '@/lib/gym-staff'
 import { type CoachClient, type CoachPlan, type CoachSession } from '@/lib/coach-today'
 import { type ScheduleRow, type ScheduleMembership, buildDaySchedule, forCoach, timeLabel, hourLabel } from '@/lib/today-schedule'
+import { loadHolds, notOnHold } from '@/lib/holds'
 
 export default function TodaySchedulePage() {
   return (
@@ -78,7 +79,7 @@ function TodaySchedule() {
         companyId.current = profile.company_id as string
       }
       const cId = companyId.current
-      const [clientsRes, memRes, plansRes, sessionsRes, staffList] = await Promise.all([
+      const [clientsRes, memRes, plansRes, sessionsRes, staffList, holdRes] = await Promise.all([
         supabase.from('profiles').select('id, full_name, phone, primary_coach_id, archived_at, client_type')
           .eq('company_id', cId).eq('role', 'client').eq('client_type', 'pt').is('archived_at', null).order('full_name'),
         supabase.from('memberships').select('profile_id, start_date, end_date').eq('company_id', cId),
@@ -89,12 +90,14 @@ function TodaySchedule() {
           .select('id, client_id, session_date, duration_minutes, weekly_plan_id, plan_day, activity, logged_by, created_at')
           .eq('session_date', date),
         loadGymStaff(cId),
+        // On hold that day (lib/holds.ts): not expected
+        loadHolds(supabase, cId),
       ])
       if (!live) return
       const failed = [clientsRes, memRes, plansRes, sessionsRes].find(r => r.error)
       if (failed?.error) { console.error('Today schedule load error:', failed.error); setProblem("Couldn't load the schedule. Refresh the page to try again.") }
       else setProblem('')
-      setClients((clientsRes.data || []) as CoachClient[])
+      setClients(notOnHold((clientsRes.data || []) as CoachClient[], holdRes, date))
       setMemberships((memRes.data || []) as ScheduleMembership[])
       setPlans((plansRes.data || []) as CoachPlan[])
       setSessions((sessionsRes.data || []) as CoachSession[])

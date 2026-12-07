@@ -23,6 +23,7 @@ import { type ExerciseLog, EXERCISE_LOG_COLUMNS } from '@/lib/exercise-logs'
 import { type Exercise, EXERCISE_COLUMNS } from '@/lib/exercises'
 import { type ProgressLog, strengthReport } from '@/lib/progress'
 import { expandOwnPlans, ownPlanOn } from '@/lib/self-training'
+import { loadHolds } from '@/lib/holds'
 import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
 
 type Company = { id: string; name: string; country?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string }
@@ -44,6 +45,7 @@ function Reports() {
   const [members, setMembers] = useState<Member[]>([])
   const [monthSessions, setMonthSessions] = useState<Record<string, number>>({})
   const [month, setMonth] = useState('')
+  const [heldInMonth, setHeldInMonth] = useState<number | null>(null)   // members on hold some time in the month (lib/holds.ts)
   const [viewerName, setViewerName] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -104,6 +106,14 @@ function Reports() {
       })
     return () => { live = false }
   }, [month, members])
+
+  // "On hold this month: N": holds that touch the picked month (an error = no table yet: line hidden)
+  useEffect(() => {
+    if (!month || !company?.id) return
+    let live = true
+    loadHolds(supabase, company.id, monthBounds(month)).then(h => { if (live) setHeldInMonth(h ? Object.keys(h).length : null) })
+    return () => { live = false }
+  }, [month, company?.id])
 
   const country: Country = normalizeCountry(company?.country)
   const mw = memberWord(company?.business_type)
@@ -222,6 +232,9 @@ function Reports() {
                 className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:ring-2 focus:ring-orange-500">
                 {options.map(o => <option key={o.month} value={o.month}>{o.label}{o.current ? ' (so far)' : ''}</option>)}
               </select>
+              {heldInMonth !== null && heldInMonth > 0 && (
+                <p className="text-xs text-orange-300" data-testid="report-on-hold">On hold this month: {heldInMonth} {heldInMonth === 1 ? mw.one.toLowerCase() : mw.many.toLowerCase()}</p>
+              )}
               {members.length > 1 && (
                 <div className="space-y-2 border-t border-gray-800 pt-3">
                   <p className="text-xs text-gray-400">Generate all: one note for everyone, then a PDF each.</p>

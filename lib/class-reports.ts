@@ -11,6 +11,7 @@ import { type AttendanceRow, batchesOn, weekdayOf, addDays } from './attendance'
 import { type StudentLeave, leaveOn, expectedDays } from './leave'
 import { type Holiday, holidayFor } from './holidays'
 import { type DojoActivity, sortActivities } from './dojo-activities'
+import { type HoldDates } from './holds'
 import { type BeltRank, type Eligibility, eligibility } from './belts'
 
 export type ReportClass = { id: string; batch_id: string; class_date: string; logged_at: string | null }
@@ -168,9 +169,10 @@ export function readiness<S extends ReportStudent & { current_rank_id?: string |
   attendance: AttendanceRow[]
   index: ClassIndex
   asOf: string
+  holds?: Record<string, HoldDates[]>   // member_holds by student: hold days push the belt date out (lib/holds.ts)
 }): ReadinessRow<S>[] {
   return opts.students.filter(s => s.current_rank_id).map(s => {
-    const e = eligibility({ ranks: opts.ranks, currentRankId: s.current_rank_id, achievedOn: s.rank_achieved_on, examDate: opts.asOf })
+    const e = eligibility({ ranks: opts.ranks, currentRankId: s.current_rank_id, achievedOn: s.rank_achieved_on, examDate: opts.asOf, holds: opts.holds?.[s.id], today: opts.asOf })
     const since = (s.rank_achieved_on || s.created_at || '').slice(0, 10) || null
     const rows = opts.attendance.filter(r => r.present && r.profile_id === s.id && (!since || r.class_date >= since) && r.class_date <= opts.asOf)
     const activities: Record<string, number> = {}

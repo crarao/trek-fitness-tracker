@@ -222,6 +222,7 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   baseCurrency: string | null
   country: Country | null
   lapsedDays?: number
+  onHold?: Set<string>   // students on an open hold (lib/holds.ts): no fee reminder while paused
 }): {
   dueThisWeek: FeeRow<S>[]
   lapsed: FeeRow<S>[]
@@ -233,6 +234,7 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   const lapsed: { s: S; m: MembershipLike; d: number }[] = []
   for (const s of opts.students) {
     if (s.archived_at) continue
+    if (opts.onHold?.has(s.id)) continue
     const m = latestMembership(s.memberships || [])
     if (!m) continue
     const d = daysLeft(m.end_date, today)
@@ -303,6 +305,8 @@ export function notSeen<S extends { id: string; created_at: string; archived_at?
   attendanceSince: string | null
   today: string               // 'YYYY-MM-DD'
   days?: number
+  // member_holds by student (lib/holds.ts): an open hold = never flagged; days on hold don't count as away
+  holds?: Record<string, { started_on: string; ended_on: string | null }[]>
 }): NotSeenRow<S>[] {
   const days = opts.days ?? NOT_SEEN_DAYS
   if (!opts.attendanceSince) return []
@@ -315,7 +319,15 @@ export function notSeen<S extends { id: string; created_at: string; archived_at?
     if (!joined || daysBetween(joined, opts.today) < days) continue
     const last = opts.lastPresentByStudent[s.id] || null
     const from = last ?? (joined > opts.attendanceSince ? joined : opts.attendanceSince)
-    const away = daysBetween(from, opts.today)
+    const holds = opts.holds?.[s.id] || []
+    if (holds.some(h => !h.ended_on)) continue
+    // Days on hold between `from` and today (each hold clipped to that range) aren't days away
+    const held = holds.reduce((n, h) => {
+      const a = h.started_on > from ? h.started_on : from
+      const b = (h.ended_on as string) < opts.today ? h.ended_on as string : opts.today
+      return b > a ? n + daysBetween(a, b) : n
+    }, 0)
+    const away = daysBetween(from, opts.today) - held
     if (away >= days) out.push({ student: s, lastPresent: last, daysAway: away })
   }
   return out.sort((a, b) => b.daysAway - a.daysAway)

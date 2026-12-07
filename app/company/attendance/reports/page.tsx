@@ -23,6 +23,7 @@ import { type StudentLeave, LEAVE_COLUMNS } from '@/lib/leave'
 import { type Holiday, HOLIDAY_COLUMNS, monthGrid, monthBounds, shiftMonth } from '@/lib/holidays'
 import { type DojoActivity, ACTIVITY_COLUMNS, sortActivities } from '@/lib/dojo-activities'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById, beltLabel, toGoText } from '@/lib/belts'
+import { HOLD_COLUMNS, holdsAsLeaves, groupHolds, type MemberHold } from '@/lib/holds'
 import {
   type ReportClass, type ReportClassActivity, type ReportStudent, type DayStatus,
   indexClasses, loggedDays, dayReport, studentDays, studentTotals, activityReport, readiness,
@@ -30,7 +31,7 @@ import {
 
 type Tab = 'day' | 'student' | 'activity' | 'grading'
 type Student = ReportStudent & { current_rank_id?: string | null; rank_achieved_on?: string | null }
-type RangeData = { attendance: AttendanceRow[]; classes: ReportClass[]; acts: ReportClassActivity[]; holidays: Holiday[]; leaves: StudentLeave[] }
+type RangeData = { attendance: AttendanceRow[]; classes: ReportClass[]; acts: ReportClassActivity[]; holidays: Holiday[]; leaves: StudentLeave[]; holds: Record<string, MemberHold[]> }
 
 const STATUS: Record<DayStatus, { label: string; cell: string }> = {
   came: { label: 'Came', cell: 'bg-green-900/60 border-green-700 text-green-100' },
@@ -55,10 +56,12 @@ async function loadRange(companyId: string, from: string, to: string): Promise<R
     attendance.push(...((data || []) as AttendanceRow[]))
     if ((data || []).length < PAGE) break
   }
-  const [cls, hol, lv] = await Promise.all([
+  const [cls, hol, lv, hd] = await Promise.all([
     supabase.from('batch_classes').select('id, batch_id, class_date, logged_at').eq('company_id', companyId).gte('class_date', from).lte('class_date', to),
     supabase.from('holidays').select(HOLIDAY_COLUMNS).eq('company_id', companyId).is('removed_at', null).gte('holiday_date', from).lte('holiday_date', to),
     supabase.from('student_leaves').select(LEAVE_COLUMNS).eq('company_id', companyId).is('cancelled_at', null).lte('from_date', to).gte('to_date', from),
+    // On hold (lib/holds.ts): hold days count like leave (not missed). An error = no table yet: none
+    supabase.from('member_holds').select(HOLD_COLUMNS).eq('company_id', companyId),
   ])
   if (cls.error || hol.error || lv.error) return null
   const classes = (cls.data || []) as ReportClass[]
@@ -69,7 +72,8 @@ async function loadRange(companyId: string, from: string, to: string): Promise<R
     if (error) return null
     acts.push(...((data || []) as ReportClassActivity[]))
   }
-  return { attendance, classes, acts, holidays: (hol.data || []) as Holiday[], leaves: (lv.data || []) as StudentLeave[] }
+  const holdLeaves = hd.error ? [] : holdsAsLeaves((hd.data || []) as MemberHold[], to) as StudentLeave[]
+  return { attendance, classes, acts, holidays: (hol.data || []) as Holiday[], leaves: [...(lv.data || []) as StudentLeave[], ...holdLeaves], holds: hd.error ? {} : groupHolds((hd.data || []) as MemberHold[]) }
 }
 
 export default function ClassReportsPage() {
@@ -337,7 +341,7 @@ export default function ClassReportsPage() {
   const gradingTabView = () => {
     if (!grading) return <div className="h-32 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-label="Loading" />
     const gIndex = indexClasses(grading.classes, grading.acts)
-    const rows = readiness({ students: shownStudents, ranks, attendance: grading.attendance, index: gIndex, asOf: today })
+    const rows = readiness({ students: shownStudents, ranks, attendance: grading.attendance, index: gIndex, asOf: today, holds: grading.holds })
     const order = sortActivities(activities)
     return (
       <div className="space-y-2" data-testid="report-grading">

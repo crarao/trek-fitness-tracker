@@ -19,6 +19,7 @@ import { type AttendanceRow, ATTENDANCE_COLUMNS } from '@/lib/attendance'
 import { type StudentLeave, LEAVE_COLUMNS } from '@/lib/leave'
 import { type Holiday, HOLIDAY_COLUMNS } from '@/lib/holidays'
 import { BATCH_CLASS_COLUMNS, saveErrorText } from '@/lib/dojo-activities'
+import { loadHolds, notOnHold } from '@/lib/holds'
 import {
   type AbsenceStudent, type RunState, absenteesFor, absenceMessage, waLink, DEFAULT_ABSENCE_BODY, PLACEHOLDERS, TEMPLATE_MAX,
   templateProblem, unknownPlaceholders, startRun, advance, runDone, runCurrent, runProgress, runSummary,
@@ -72,7 +73,7 @@ export default function AbsenteesPage() {
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { name?: string | null; country?: string | null; business_type?: string | null } | null }).companies
       const cId = profile.company_id as string
-      const [br, ba, people, att, cls, lv, hol, tpl] = await Promise.all([
+      const [br, ba, people, att, cls, lv, hol, tpl, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('created_at'),
         supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
         supabase.from('profiles').select(STUDENT_COLUMNS).eq('company_id', cId).eq('role', 'client').is('archived_at', null),
@@ -81,6 +82,8 @@ export default function AbsenteesPage() {
         supabase.from('student_leaves').select(LEAVE_COLUMNS).eq('company_id', cId).is('cancelled_at', null).lte('from_date', today).gte('to_date', today),
         supabase.from('holidays').select(HOLIDAY_COLUMNS).eq('company_id', cId).eq('holiday_date', today).is('removed_at', null),
         supabase.from('message_templates').select('body').eq('company_id', cId).eq('kind', 'absence').maybeSingle(),
+        // On hold today (lib/holds.ts): not absent, no message
+        loadHolds(supabase, cId),
       ])
       if (!live) return
       setMe({ id: user.id, companyId: cId })
@@ -94,7 +97,7 @@ export default function AbsenteesPage() {
       }
       setBranches(((br.data || []) as Branch[]).filter(b => !b.is_archived))
       setBatches((ba.data || []) as Batch[])
-      setStudents((people.data || []) as AbsenceStudent[])
+      setStudents(notOnHold((people.data || []) as AbsenceStudent[], holdRes, today))
       setAttendance((att.data || []) as AttendanceRow[])
       setClasses((cls.data || []) as { batch_id: string; class_date: string; logged_at: string | null }[])
       setLeaves((lv.data || []) as StudentLeave[])
