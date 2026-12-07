@@ -18,13 +18,16 @@
 -- rules, seed rows with on conflict do nothing. No DROP, DELETE or TRUNCATE. Nobody can delete a row (delete
 -- rules = false, no delete grant).
 --
+-- Owners and partners see the COUNT only, never the plan, limit or price (Anand, 7 Dec: plans and prices are agreed
+-- per dojo). So plans and dojo_subscriptions are super admin only, even for reading.
+--
 -- RLS (four rules + the restrictive active rule per table, like every table since 17 Nov):
---   plans                    read: everyone signed in. Writes: service role only (no write rules).
---   dojo_subscriptions       read: super admin all; owner + partners their own company. Add / edit: super admin.
---   student_count_snapshots  read: same as dojo_subscriptions. Writes: only take_student_count_snapshots()
---                            (security definer, callable by the service role only).
---   dojo_billable_counts     view with security_invoker: the reader's own rules apply, and it only lists
---                            companies whose dojo_subscriptions row they can read (owner / partner / super admin).
+--   plans                    read: super admin only. Writes: service role only (no write rules).
+--   dojo_subscriptions       read / add / edit: super admin only.
+--   student_count_snapshots  read: super admin all; owner + partners their own dojo. Writes: only
+--                            take_student_count_snapshots() (security definer, callable by the service role only).
+--   dojo_billable_counts     view over every dojo (business_type martial_arts) with security_invoker: the reader's
+--                            own rules on companies / profiles / member_holds apply (owner / partner: their own dojo).
 --
 -- Step 0 (read-only, run first). Expect:
 --   a) 0 rows (none of the new objects exist yet)
@@ -83,7 +86,8 @@ create or replace trigger dojo_subscriptions_set_updated_at
   before update on public.dojo_subscriptions
   for each row execute function public.dojo_subscriptions_set_updated_at();
 
--- Seed: DSSKA on Small with ₹250 off; every other dojo (business_type martial_arts, test accounts too) on Small
+-- Seed (super admin can change any of it later): DSSKA on Small with ₹250 off; every other dojo (business_type
+-- martial_arts, test accounts too) on Small with no discount
 insert into public.dojo_subscriptions (company_id, plan_id, discount_paise)
 select c.id, (select id from public.plans where code = 'small'), case when c.slug = 'dsska' then 25000 else 0 end
   from public.companies c
@@ -105,17 +109,18 @@ create table if not exists public.student_count_snapshots (
 );
 comment on table public.student_count_snapshots is 'One row per dojo per day (IST). Written only by take_student_count_snapshots().';
 
--- ── 4. View: counts per subscribed dojo ──────────────────────────────────────────────────────────
+-- ── 4. View: counts per dojo ─────────────────────────────────────────────────────────────────────
 create or replace view public.dojo_billable_counts with (security_invoker = true) as
-select s.company_id,
+select c.id as company_id,
        count(p.id) filter (where p.archived_at is null and h.profile_id is null)::int     as active_count,
        count(p.id) filter (where p.archived_at is null and h.profile_id is not null)::int as on_hold_count,
        count(p.id) filter (where p.archived_at is not null)::int                          as archived_count,
        count(p.id) filter (where p.archived_at is null)::int                              as billable_count
-  from public.dojo_subscriptions s
-  left join public.profiles p on p.company_id = s.company_id and p.role = 'client'
+  from public.companies c
+  left join public.profiles p on p.company_id = c.id and p.role = 'client'
   left join public.member_holds h on h.profile_id = p.id and h.ended_on is null
- group by s.company_id;
+ where c.business_type = 'martial_arts'
+ group by c.id;
 comment on view public.dojo_billable_counts is 'Billable = active + on hold (not archived). security_invoker: the reader''s rules apply.';
 
 -- ── 5. Snapshot function (service role only) ─────────────────────────────────────────────────────
@@ -130,7 +135,7 @@ begin
     (company_id, snapshot_date, active_count, on_hold_count, archived_count, billable_count, plan_id)
   select v.company_id, p_date, v.active_count, v.on_hold_count, v.archived_count, v.billable_count, s.plan_id
     from public.dojo_billable_counts v
-    join public.dojo_subscriptions s on s.company_id = v.company_id
+    left join public.dojo_subscriptions s on s.company_id = v.company_id
   on conflict (company_id, snapshot_date) do update
     set active_count = excluded.active_count, on_hold_count = excluded.on_hold_count,
         archived_count = excluded.archived_count, billable_count = excluded.billable_count,
@@ -146,23 +151,23 @@ alter table public.plans                   enable row level security;
 alter table public.dojo_subscriptions      enable row level security;
 alter table public.student_count_snapshots enable row level security;
 
--- plans: everyone signed in reads; nobody writes from the browser (service role bypasses RLS)
-create policy "iso plans select" on public.plans for select to authenticated using (true);
+-- plans: super admin reads; nobody writes from the browser (service role bypasses RLS)
+create policy "iso plans select" on public.plans for select to authenticated
+  using ((select public.get_my_role()) = 'super_admin');
 create policy "iso plans insert" on public.plans for insert to authenticated with check (false);
 create policy "iso plans update" on public.plans for update to authenticated using (false) with check (false);
 create policy "iso plans delete" on public.plans for delete to authenticated using (false);
 
--- dojo_subscriptions: super admin all; owner + partners read their own; super admin adds / edits
+-- dojo_subscriptions: super admin only (read, add, edit)
 create policy "iso dojo_subscriptions select" on public.dojo_subscriptions for select to authenticated
-  using ((select public.get_my_role()) = 'super_admin'
-    or ((select public.get_my_role()) in ('company_admin', 'partner') and company_id = (select public.get_my_company_id())));
+  using ((select public.get_my_role()) = 'super_admin');
 create policy "iso dojo_subscriptions insert" on public.dojo_subscriptions for insert to authenticated
   with check ((select public.get_my_role()) = 'super_admin');
 create policy "iso dojo_subscriptions update" on public.dojo_subscriptions for update to authenticated
   using ((select public.get_my_role()) = 'super_admin') with check ((select public.get_my_role()) = 'super_admin');
 create policy "iso dojo_subscriptions delete" on public.dojo_subscriptions for delete to authenticated using (false);
 
--- student_count_snapshots: read like dojo_subscriptions; written only by the function
+-- student_count_snapshots: super admin all, owner + partners their own dojo; written only by the function
 create policy "iso student_count_snapshots select" on public.student_count_snapshots for select to authenticated
   using ((select public.get_my_role()) = 'super_admin'
     or ((select public.get_my_role()) in ('company_admin', 'partner') and company_id = (select public.get_my_company_id())));
@@ -207,29 +212,29 @@ commit;
 --   -- every count = 1
 -- rollback;
 --
--- Step 4 — RLS: the owner of dojo A can't read dojo B (rolls back on purpose; the message is the result).
---   Dojo A = QA Dojo. Dojo B = QA Gym, given a subscription row inside the block only (no new company needed).
---   The block always ends in an error, so nothing is saved.
+-- Step 4 — RLS: the owner of dojo A sees only their own count and snapshots, never another dojo's, and never any
+--   plan or subscription (not even their own). Dojo A = QA Dojo; dojo B = any other dojo (dev: Dojo Grade Test,
+--   Mumbai: Grand Master). Rolls back on purpose: the block always ends in an error, the message is the result.
 -- do $$
--- declare a uuid; owner_a uuid; b uuid; subs int; snaps int; view_b int; own int; fn_ok boolean := false;
+-- declare a uuid; owner_a uuid; b uuid; b_counts int; b_snaps int; own_counts int; own_snaps int; subs int; plans_n int; fn_ok boolean := false;
 -- begin
 --   select id into a from public.companies where slug = 'qadojo';
---   select id into b from public.companies where slug = 'qagym';
---   if a is null or b is null then raise exception 'qadojo or qagym not found in this project'; end if;
+--   select id into b from public.companies where business_type = 'martial_arts' and id <> a order by name limit 1;
+--   if a is null or b is null then raise exception 'need QA Dojo and one other dojo in this project'; end if;
 --   select id into owner_a from public.profiles where company_id = a and role = 'company_admin' and archived_at is null limit 1;
 --   if owner_a is null then raise exception 'QA Dojo has no active owner login'; end if;
---   insert into public.dojo_subscriptions (company_id, plan_id)
---     values (b, (select id from public.plans where code = 'small')) on conflict (company_id) do nothing;
 --   perform public.take_student_count_snapshots();
 --   perform set_config('request.jwt.claims', json_build_object('sub', owner_a, 'role', 'authenticated')::text, true);
 --   perform set_config('role', 'authenticated', true);
---   select count(*) into subs   from public.dojo_subscriptions      where company_id = b;
---   select count(*) into snaps  from public.student_count_snapshots where company_id = b;
---   select count(*) into view_b from public.dojo_billable_counts    where company_id = b;
---   select count(*) into own    from public.dojo_subscriptions      where company_id = a;
+--   select count(*) into b_counts   from public.dojo_billable_counts    where company_id = b;
+--   select count(*) into b_snaps    from public.student_count_snapshots where company_id = b;
+--   select count(*) into own_counts from public.dojo_billable_counts    where company_id = a;
+--   select count(*) into own_snaps  from public.student_count_snapshots where company_id = a;
+--   select count(*) into subs       from public.dojo_subscriptions;
+--   select count(*) into plans_n    from public.plans;
 --   begin perform public.take_student_count_snapshots(); fn_ok := true; exception when insufficient_privilege then null; end;
---   raise exception 'RESULT (rolled back): dojo B subscriptions % (want 0), dojo B snapshots % (want 0), dojo B counts % (want 0), own subscription % (want 1), owner can run snapshot fn: % (want false)',
---     subs, snaps, view_b, own, fn_ok;
+--   raise exception 'RESULT (rolled back): other dojo counts % (want 0), other dojo snapshots % (want 0), own counts % (want 1), own snapshots % (want 1 or more), subscriptions seen % (want 0), plans seen % (want 0), owner can run snapshot fn: % (want false)',
+--     b_counts, b_snaps, own_counts, own_snaps, subs, plans_n, fn_ok;
 -- end $$;
 --
 -- Optional — pg_cron instead of the Vercel Cron (only if `select extname from pg_extension where extname = 'pg_cron'`

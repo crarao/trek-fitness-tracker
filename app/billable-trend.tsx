@@ -1,8 +1,8 @@
 'use client'
 
-// Billable students over time (ROADMAP #122): one series, an SVG line with a hairline at the plan limit (the
-// grace ceiling is a second, fainter hairline; solid, never dashed). Two sizes:
-//   compact   = the owner card's 30-day sparkline (no axes, end value only)
+// Billable students over time (ROADMAP #122): one series, an SVG line; with a limit (super admin only) a hairline at
+// the plan limit and a fainter one at limit + grace (solid, never dashed). Two sizes:
+//   compact   = the owner card's 30-day sparkline (no axes, no limit: owners never see the plan)
 //   full      = the super admin detail page's 90-day chart (y ticks, first / last date, limit labels)
 // Hover / tap shows a crosshair and the day's numbers. Values are always in a table elsewhere on the page (detail page:
 // the snapshot table), so the chart never carries information alone.
@@ -13,8 +13,8 @@ export type TrendPoint = { date: string; billable: number; active: number; onHol
 
 type Props = {
   points: TrendPoint[]          // oldest first
-  limit: number
-  grace: number
+  limit?: number | null         // plan limit: super admin pages only; omit = no reference lines
+  grace?: number
   compact?: boolean
   label: string                 // accessible name, e.g. "Billable students, last 30 days"
   dateText: (iso: string) => string
@@ -26,7 +26,7 @@ const REF = '#6b7280'           // gray-500: plan limit
 const REF_FAINT = '#374151'     // gray-700: limit + grace
 const SURFACE = '#111827'       // gray-900
 
-export default function BillableTrend({ points, limit, grace, compact = false, label, dateText }: Props) {
+export default function BillableTrend({ points, limit = null, grace = 0, compact = false, label, dateText }: Props) {
   const width = compact ? 300 : 640
   const height = compact ? 56 : 220
   const pad = compact ? { l: 4, r: 6, t: 6, b: 6 } : { l: 36, r: 72, t: 12, b: 24 }
@@ -35,7 +35,7 @@ export default function BillableTrend({ points, limit, grace, compact = false, l
 
   const geo = useMemo(() => {
     const values = points.map(p => p.billable)
-    const top = Math.max(limit + grace, ...values)
+    const top = Math.max(limit != null ? limit + grace : 0, ...values)
     // Compact: a tight range so a month's movement is visible; full: from 0 with round ticks
     const yMax = compact ? top + 1 : niceCeil(top)
     const yMin = compact ? Math.max(0, Math.min(...values) - 2) : 0
@@ -72,16 +72,16 @@ export default function BillableTrend({ points, limit, grace, compact = false, l
             <text x={pad.l - 6} y={geo.y(t) + 4} textAnchor="end" fontSize={11} fill="#9ca3af">{t}</text>
           </g>
         ))}
-        {grace > 0 && limit + grace <= geo.yMax && (
+        {limit != null && grace > 0 && limit + grace <= geo.yMax && (
           <line x1={pad.l} x2={width - pad.r} y1={geo.y(limit + grace)} y2={geo.y(limit + grace)} stroke={REF_FAINT} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         )}
-        {limit >= geo.yMin && limit <= geo.yMax && (
+        {limit != null && limit >= geo.yMin && limit <= geo.yMax && (
           <line x1={pad.l} x2={width - pad.r} y1={geo.y(limit)} y2={geo.y(limit)} stroke={REF} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         )}
         {!compact && (
           <>
-            <text x={width - pad.r + 12} y={geo.y(limit) + 4} fontSize={11} fill="#9ca3af">Limit {limit}</text>
-            {grace > 0 && <text x={width - pad.r + 12} y={geo.y(limit + grace) - 2} fontSize={11} fill="#6b7280">+{grace} grace</text>}
+            {limit != null && <text x={width - pad.r + 12} y={geo.y(limit) + 4} fontSize={11} fill="#9ca3af">Limit {limit}</text>}
+            {limit != null && grace > 0 && <text x={width - pad.r + 12} y={geo.y(limit + grace) - 2} fontSize={11} fill="#6b7280">+{grace} grace</text>}
             <text x={pad.l} y={height - 6} fontSize={11} fill="#9ca3af">{dateText(points[0].date)}</text>
             <text x={width - pad.r} y={height - 6} fontSize={11} fill="#9ca3af" textAnchor="end">{dateText(points[last].date)}</text>
           </>
