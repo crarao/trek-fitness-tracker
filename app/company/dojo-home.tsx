@@ -9,6 +9,7 @@
 // Own reads (read-only, once on load): staff names for "by <who>", 60 days of present attendance (not seen), the next
 // grading exam and its picked count. Rules: lib/dojo-home.ts (check: scripts/check-dojo-home.ts).
 
+import { StaffAvatar } from '@/app/staff-photo'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -41,6 +42,8 @@ type Props<S extends DojoStudent> = {
   logoUrl: string
   roleLabel: string                  // "Owner" / "Partner" ('' until known)
   ownerName?: string                 // full name ("Grand Master"): shown big, "DSSKA · Owner" below; '' = the dojo name big
+  photoUrl?: string | null           // own photo (Settings → Your photo): shown instead of the dojo logo in the header
+  photosOn?: boolean                 // the photo_url column exists: Settings says "Your photo, password"
   businessType: string | null
   country: Country | null
   currency: string | null
@@ -328,7 +331,9 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       {/* Header */}
       <div className="bg-gray-900 border-b border-gray-800 px-4 sm:px-8 pt-4 pb-3 space-y-3">
         <div className="flex items-center gap-3">
-          {p.logoUrl && (
+          {p.photoUrl ? (
+            <StaffAvatar url={p.photoUrl} name={p.ownerName || p.companyName} />
+          ) : p.logoUrl && (
             <img src={p.logoUrl} alt={p.companyName} className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border border-gray-700" />
           )}
           <div className="flex-1 min-w-0">
@@ -648,7 +653,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
             <ul>
               {p.manage.plan && sheetItem('CoachBoard plan', () => openManage('plan'))}
-              {sheetItem('Settings', () => openManage('settings'), 'Change password')}
+              {sheetItem('Settings', () => openManage('settings'), p.photosOn ? 'Your photo, change password' : 'Change password')}
               <li>
                 <button type="button" data-nav onClick={() => { setSheetOpen(false); p.onLogout() }}
                   className="w-full min-h-[44px] px-4 py-3 text-left text-sm text-red-400 hover:bg-gray-800 rounded-xl">

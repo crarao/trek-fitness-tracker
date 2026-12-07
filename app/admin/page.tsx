@@ -37,6 +37,7 @@ type Company = {
   feedback_enabled: boolean
   ai_insights_enabled: boolean
   ai_diet_enabled?: boolean | null   // AI diet chart on/off (column added 25 Oct; absent before the SQL)
+  staff_photos_enabled?: boolean | null   // owner / partner / sensei photos (db/2026-12-07-staff-photos.md; absent before the SQL, default off)
   ai_plans_enabled?: boolean | null  // AI weekly plans on/off (column added 26 Oct; absent before the SQL)
   session_notes_enabled: boolean
   client_limit: number
@@ -599,6 +600,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
         // Only once the ai_diet_enabled column exists (its value then comes back with the company)
         ...('ai_diet_enabled' in editingCompany ? { ai_diet_enabled: editingCompany.ai_diet_enabled !== false } : {}),
         ...('ai_plans_enabled' in editingCompany ? { ai_plans_enabled: editingCompany.ai_plans_enabled !== false } : {}),
+        ...('staff_photos_enabled' in editingCompany ? { staff_photos_enabled: !!editingCompany.staff_photos_enabled } : {}),
         session_notes_enabled: editingCompany.session_notes_enabled,
         client_module_enabled: editingCompany.client_module_enabled,
         pt_limit: ptLimit,
@@ -1654,6 +1656,10 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                               <SwitchRow label="Session feedback" help="Coaches write feedback on a client's session; the client reads it."
                                 on={!!editingCompany.feedback_enabled}
                                 onClick={() => setEditingCompany({ ...editingCompany, feedback_enabled: !editingCompany.feedback_enabled })} />
+                              <SwitchRow label="Staff photos" testId="switch-staff-photos"
+                                help={'staff_photos_enabled' in editingCompany ? 'Owner, partners and coaches / senseis add their own photo; it shows in their header. Never members.' : 'Needs the SQL first (db/2026-12-07-staff-photos.md)'}
+                                on={!!editingCompany.staff_photos_enabled} disabled={!('staff_photos_enabled' in editingCompany)}
+                                onClick={() => setEditingCompany({ ...editingCompany, staff_photos_enabled: !editingCompany.staff_photos_enabled })} />
                             </div>
                           </SettingsCard>
                         </div>
