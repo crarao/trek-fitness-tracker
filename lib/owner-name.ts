@@ -6,11 +6,23 @@ export function isPlaceholderOwnerName(name: string | null | undefined): boolean
   return !n || /\sadmin$/i.test(n) || /^admin$/i.test(n)
 }
 
-// The header line under the gym name: "Anand · Owner" / "Suresh · Partner" (first name only, short on phones);
-// just the role when there is no real name; '' for any other role or before the profile has loaded
+// The header line under the gym name: "Anand Rao · Owner" / "Grand Master Kushal · Partner" (the full name as
+// saved, spaces kept, so titles stay; 7 Dec: an owner renamed the dojo to see his own title, which senseis then saw
+// as the dojo's name); just the role when there is no real name; '' for any other role or before the profile has loaded
 export function signedInLabel(role: string | null | undefined, fullName: string | null | undefined): string {
   const word = role === 'partner' ? 'Partner' : role === 'company_admin' ? 'Owner' : ''
   if (!word) return ''
-  const first = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().split(/\s+/)[0]
-  return first ? `${first} · ${word}` : word
+  const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
+  return name ? `${name} · ${word}` : word
+}
+
+// The owner / partner header, laid out like the sensei's (7 Dec, DSSKA: the owner's name sat small and grey under the
+// dojo name while senseis got a big white "Hi Dhanvanthi"): name = the full saved name, spaces and titles kept
+// ("Grand Master"), shown big with "DSSKA · Owner" under it; '' for the old "<Company> Admin" placeholder
+// (the header then keeps the gym name big). role = "Owner" / "Partner" ('' for other roles or before loading)
+export function staffHeader(role: string | null | undefined, fullName: string | null | undefined): { name: string; role: string } {
+  const word = role === 'partner' ? 'Partner' : role === 'company_admin' ? 'Owner' : ''
+  if (!word) return { name: '', role: '' }
+  const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
+  return { name, role: word }
 }

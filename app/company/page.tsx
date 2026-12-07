@@ -18,7 +18,7 @@ import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany } from '@/lib/company-type'
-import { signedInLabel } from '@/lib/owner-name'
+import { staffHeader } from '@/lib/owner-name'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
@@ -635,9 +635,8 @@ export default function CompanyAdminPage() {
     fetchClients(companyId!)
   }
 
-  // Header line under the gym name: "Anand · Owner" / "Suresh · Partner"; just "Owner" for the old
-  // "<Company> Admin" placeholder name (lib/owner-name.ts)
-  const signedInAs = signedInLabel(myRole, myName)
+  // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big
+  const staffHead = staffHeader(myRole, myName)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -1953,7 +1952,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={signedInAs}
+          roleLabel={staffHead.role} ownerName={staffHead.name}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}
@@ -2001,13 +2000,13 @@ export default function CompanyAdminPage() {
             )}
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <h1 className="text-xl sm:text-2xl font-bold text-white">{companyName || 'CoachBoard'}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-white">{staffHead.name || companyName || 'CoachBoard'}</h1>
               <span className="text-xs text-gray-400 bg-gray-800 border border-gray-700 rounded-full px-2.5 py-1 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 bg-green-500 rounded-full inline-block" />
                 {clients.length}
               </span>
             </div>
-            <p className="text-xs text-gray-500" data-testid="signed-in-as">{signedInAs || 'Company Admin'}</p>
+            <p className="text-xs text-gray-400" data-testid="signed-in-as">{staffHead.name ? `${companyName || 'CoachBoard'} · ${staffHead.role}` : (staffHead.role || 'Company Admin')}</p>
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
