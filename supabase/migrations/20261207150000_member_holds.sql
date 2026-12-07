@@ -106,4 +106,4 @@ commit;
 --
 -- Run log:
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 7 Dec 2026. Step 3: sensei insert refused by RLS (as expected); member_holds empty after.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 7 Dec 2026 (before 20261207180000_billable_counts.sql).

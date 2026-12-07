@@ -91,4 +91,4 @@ commit;
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 2 Dec 2026 (a first attempt didn't create the trigger; re-run, Step 2
 --   check 1 row). Tested on the PR #177 preview with a PT limit of 3 and 4 PT clients: Add PT member, Edit member -> PT
 --   and Restore an archived PT client were all refused with the PT limit message.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Mumbai (nptxjfvkqjuekgkspemu): run (date not recorded); confirmed 7 Dec 2026: trigger enforce_pt_limit exists (1 row).
