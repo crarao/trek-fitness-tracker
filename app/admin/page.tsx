@@ -165,6 +165,8 @@ export default function AdminPage() {
     setBranchCounts(n)
   }
   const [clients, setClients] = useState<Client[]>([])
+  // Members on an open hold (member_holds): profile ids; null = table not there yet (line not shown)
+  const [heldIds, setHeldIds] = useState<Set<string> | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'companies' | 'clients' | 'requests'>('dashboard')
   // Dashboard + Clients tab data: all memberships (super admin can read them) and plans assigned per company
@@ -315,6 +317,11 @@ export default function AdminPage() {
       company_name: c.companies?.name || 'Unknown'
     }))
     setClients(mapped)
+    // On hold now (lib/holds.ts): counted as billable (not archived), shown as "On hold N" per company
+    {
+      const { data: hd, error: hErr } = await supabase.from('member_holds').select('profile_id').is('ended_on', null)
+      setHeldIds(hErr ? null : new Set((hd || []).map((h: { profile_id: string }) => h.profile_id)))
+    }
 
     // Memberships across all gyms (for usage + client status) and plans assigned (server route)
     const { data: membershipsData } = await supabase
@@ -1117,6 +1124,11 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                             </span>
                             <span className="block text-xs text-gray-500 mt-0.5">
                               {u.members}{u.company.client_limit ? ` / ${u.company.client_limit}` : ''} members{u.pt ? ` · ${u.pt} PT` : ''}
+                              {heldIds && (() => {
+                                // Active N · On hold N · Billable N (billable = not archived = active + on hold)
+                                const held = clients.filter(c => c.company_id === u.company.id && !c.archived_at && heldIds.has(c.id)).length
+                                return <span data-testid="admin-billable" className="text-gray-400"> · Active {u.members - held} · On hold {held} · Billable {u.members}</span>
+                              })()}
                               <span className="text-gray-600"> · 30d: </span>
                               {u.membersAdded30} added · {u.renewals30} renewed · {planRows ? `${u.plans30} plans` : '… plans'}
                               <span className={h.text}> · {u.lastWorkDays == null ? 'no activity yet' : u.lastWorkDays === 0 ? 'active today' : `last ${u.lastWorkDays}d ago`}</span>

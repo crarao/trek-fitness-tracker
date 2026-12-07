@@ -13,6 +13,7 @@ import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/
 import { memberWord } from '@/lib/labels'
 import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, batchWhen, sortBatches } from '@/lib/batches'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, monthRange, monthStats, statsText, batchesOn, addDays } from '@/lib/attendance'
+import { loadHolds, type MemberHold } from '@/lib/holds'
 
 type Student = { id: string; full_name: string; branch_id: string | null; batch_id: string | null; created_at?: string | null }
 
@@ -28,6 +29,7 @@ export default function AttendanceMonthPage() {
   const [batches, setBatches] = useState<Batch[]>([])
   const [students, setStudents] = useState<Student[]>([])
   const [rows, setRows] = useState<AttendanceRow[]>([])
+  const [holds, setHolds] = useState<Record<string, MemberHold[]>>({})
   const [branchFilter, setBranchFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
@@ -46,13 +48,15 @@ export default function AttendanceMonthPage() {
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { name?: string | null; country?: string | null; business_type?: string | null } | null }).companies
       const cId = profile.company_id as string
-      const [br, ba, people, att] = await Promise.all([
+      const [br, ba, people, att, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
         supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
         supabase.from('profiles').select('id, full_name, branch_id, batch_id, created_at').eq('company_id', cId)
           .eq('role', 'client').is('archived_at', null).order('full_name'),
         supabase.from('attendance').select(ATTENDANCE_COLUMNS).eq('company_id', cId)
           .gte('class_date', range.from).lte('class_date', range.to).eq('present', true).limit(20000),
+        // Holds touching the month (lib/holds.ts): days on hold aren't missed classes
+        loadHolds(supabase, cId, range),
       ])
       if (!live) return
       setRole(profile.role as string)
@@ -65,6 +69,7 @@ export default function AttendanceMonthPage() {
       setBatches((ba.data || []) as Batch[])
       setStudents((people.data || []) as Student[])
       setRows((att.data || []) as AttendanceRow[])
+      setHolds(holdRes || {})
       setLoading(false)
     })()
     return () => { live = false }
@@ -76,7 +81,7 @@ export default function AttendanceMonthPage() {
 
   // A student's line: "9 of 12 classes" + the share of their home batch's classes
   const line = (s: Student) => {
-    const st = monthStats({ profileId: s.id, homeBatch: s.batch_id ? batchById[s.batch_id] : null, rows, month, today, since: s.created_at })
+    const st = monthStats({ profileId: s.id, homeBatch: s.batch_id ? batchById[s.batch_id] : null, rows, month, today, since: s.created_at, holds: holds[s.id] || [] })
     const pctVal = st.scheduled ? Math.round((Math.min(st.attended, st.scheduled) / st.scheduled) * 100) : null
     return { text: statsText(st), pct: pctVal }
   }

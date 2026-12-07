@@ -34,7 +34,9 @@ import { memberWord, staffWord, isDojo } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, trainingTypeOf, type TrainingType } from '@/lib/clientSettings'
 import { isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions,
-  type StudentGrade, gradeSourceLabel, visibleGradeHistory } from '@/lib/belts'
+  type StudentGrade, gradeSourceLabel, visibleGradeHistory, nextBelt } from '@/lib/belts'
+import { type MemberHold, HOLD_COLUMNS, HOLD_REASONS, holdLength, totalHoldDays, beltEligibleOn, openHoldOf, holdChipText,
+  expectedBackText, holdRangeText, holdStartProblem, holdEndProblem, extendDaysValue, addDaysIso, daysLabel } from '@/lib/holds'
 import BeltChip from '@/app/belt-chip'
 import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
@@ -459,6 +461,11 @@ export default function ClientDetailPage() {
   const [archiveAsk, setArchiveAsk] = useState(false)
   const [archiveLeftOn, setArchiveLeftOn] = useState('')
   const [archiving, setArchiving] = useState(false)
+  // On hold (member_holds, lib/holds.ts): every hold of this member, newest first. null = table not there yet (no buttons)
+  const [holds, setHolds] = useState<MemberHold[] | null>(null)
+  const [holdAsk, setHoldAsk] = useState<null | { from: string; back: string; reason: string; note: string; exams: { id: string; exam_id: string; exam_date: string }[] }>(null)
+  const [backAsk, setBackAsk] = useState<null | { back: string; extend: string; noExtend: boolean }>(null)
+  const [savingHold, setSavingHold] = useState(false)
   const viewerPromise = useRef<Promise<{ id: string; full_name: string; role: string; company_id: string | null } | null> | null>(null)
   const getViewer = () => {
     viewerPromise.current ??= (async () => {
@@ -645,6 +652,12 @@ export default function ClientDetailPage() {
           .single()
         setClient(clientData)
         if (clientData?.company_id) setCompanyId(clientData.company_id)
+        // On hold history (all company types); an error = the table isn't there yet: no On hold buttons
+        {
+          const { data: hs, error: hErr } = await supabase.from('member_holds').select(HOLD_COLUMNS)
+            .eq('profile_id', clientId).order('started_on', { ascending: false })
+          setHolds(hErr ? null : (hs || []) as MemberHold[])
+        }
         // Belt grading on: the gym's belts (Profile tab); an error = none yet, fields stay hidden
         if (clientData?.company_id && gradingOn((clientData as { companies?: { grading_enabled?: boolean | null } }).companies)) {
           const [{ data: ranks, error: ranksError }, history] = await Promise.all([
@@ -1983,7 +1996,93 @@ const handleResetPassword = async () => {
     if (datesOn) { setArchiveLeftOn(localDateIso()); setArchiveAsk(true); return }
     if (!confirm(`Archive ${client?.full_name}? They will be hidden from the dashboard but all data is kept.`)) return
     await supabase.from('profiles').update({ archived_at: new Date().toISOString() }).eq('id', clientId)
+    await closeOpenHoldOnArchive(localDateIso())
     router.push('/company')
+  }
+  // Archiving a member on hold closes the hold on the Left on day, plan not extended
+  const closeOpenHoldOnArchive = async (leftOn: string) => {
+    const open = holds ? openHoldOf(holds) : null
+    if (!open) return
+    const ended = leftOn < open.started_on ? open.started_on : leftOn
+    const { error } = await supabase.from('member_holds').update({ ended_on: ended, ended_by: viewerId, plan_extended_days: 0 }).eq('id', open.id)
+    if (error) console.error('Close hold error:', error)
+  }
+
+  // ---- On hold (owner / partner; lib/holds.ts) ----
+  const openHold = holds ? openHoldOf(holds) : null
+  const startPutOnHold = async () => {
+    const today = localDateIso()
+    // Listed for an upcoming exam? Warn; Confirm removes them from it (results of past exams stay as they are)
+    let exams: { id: string; exam_id: string; exam_date: string }[] = []
+    const { data, error } = await supabase.from('grading_exam_candidates')
+      .select('id, exam_id, grading_exams!inner(exam_date, status)')
+      .eq('student_id', clientId).is('removed_at', null)
+      .eq('grading_exams.status', 'scheduled').gte('grading_exams.exam_date', today)
+    if (!error) exams = ((data || []) as unknown as { id: string; exam_id: string; grading_exams: { exam_date: string } | { exam_date: string }[] }[])
+      .map(r => ({ id: r.id, exam_id: r.exam_id, exam_date: (Array.isArray(r.grading_exams) ? r.grading_exams[0] : r.grading_exams)?.exam_date || '' }))
+    setHoldAsk({ from: today, back: '', reason: '', note: '', exams })
+  }
+  const confirmPutOnHold = async () => {
+    if (!holdAsk || !client) return
+    const today = localDateIso()
+    if (client.archived_at) { showToast("An archived member can't be put on hold", 'error'); return }
+    if (openHold) { showToast('Already on hold', 'error'); return }
+    const problem = holdStartProblem({ from: holdAsk.from, back: holdAsk.back || null, joined: joinedOn(client), note: holdAsk.note }, today)
+    if (problem) { showToast(problem, 'error'); return }
+    setSavingHold(true)
+    const { data, error } = await supabase.from('member_holds').insert({
+      company_id: companyId, profile_id: clientId, started_on: holdAsk.from,
+      expected_return_on: holdAsk.back || null, reason: holdAsk.reason || null, note: holdAsk.note.trim() || null,
+      created_by: viewerId,
+    }).select(HOLD_COLUMNS)
+    if (error || !data?.length) {
+      setSavingHold(false)
+      showToast("Couldn't put on hold" + (error ? ': ' + (error.code === '23505' ? 'already on hold' : error.message) : ': not allowed for this login'), 'error')
+      return
+    }
+    for (const ex of holdAsk.exams) {
+      const r = await supabase.from('grading_exam_candidates').update({ removed_at: new Date().toISOString() }).eq('id', ex.id)
+      if (r.error) console.error('Remove from exam error:', r.error)
+    }
+    setSavingHold(false)
+    setHoldAsk(null)
+    showToast(`${client.full_name.split(' ')[0]} is on hold ✓`)
+    loadData(['client'])
+  }
+  const startBackFromHold = () => {
+    if (!openHold) return
+    const today = localDateIso()
+    setBackAsk({ back: today, extend: String(holdLength(openHold, today).days), noExtend: false })
+  }
+  const confirmBackFromHold = async () => {
+    if (!backAsk || !openHold || !client) return
+    const today = localDateIso()
+    const problem = holdEndProblem(backAsk.back, openHold, today)
+    if (problem) { showToast(problem, 'error'); return }
+    const extend = backAsk.noExtend ? 0 : extendDaysValue(backAsk.extend)
+    if (extend === null) { showToast('Days to extend: a whole number, 0 or more', 'error'); return }
+    const latest = memberships[0]
+    setSavingHold(true)
+    // Move the current plan's end date first (same row as Correct current), then close the hold
+    if (extend > 0 && latest && latest.id !== 'status') {
+      const { error } = await supabase.from('memberships').update({ end_date: addDaysIso(latest.end_date, extend) }).eq('id', latest.id)
+      if (error) { setSavingHold(false); showToast("Couldn't move the plan end date: " + error.message, 'error'); return }
+    }
+    const { data, error } = await supabase.from('member_holds')
+      .update({ ended_on: backAsk.back, ended_by: viewerId, plan_extended_days: extend > 0 && latest ? extend : 0 })
+      .eq('id', openHold.id).select('id')
+    setSavingHold(false)
+    if (error || !data?.length) { showToast("Couldn't save" + (error ? ': ' + error.message : ': not allowed for this login'), 'error'); return }
+    setBackAsk(null)
+    showToast(`${client.full_name.split(' ')[0]} is back ✓`)
+    loadData(['client', 'memberships'])
+  }
+  // Next belt eligible (belt grading on): belt date + gap + days on hold (beltEligibleOn); never from rank_achieved_on alone
+  const beltClock = (holdList: MemberHold[] = holds || [], today: string = localDateIso()) => {
+    if (!beltsOn || !client?.current_rank_id || !client.rank_achieved_on) return null
+    const to = nextBelt(beltRanks, client.current_rank_id)
+    if (!to) return null
+    return beltEligibleOn(client, holdList, to.min_months_from_previous, today)
   }
   const confirmArchiveClient = async () => {
     const problem = leftProblem(archiveLeftOn || null, joinedOn(client), localDateIso(), false)
@@ -1991,8 +2090,9 @@ const handleResetPassword = async () => {
     setArchiving(true)
     const { data, error } = await supabase.from('profiles')
       .update({ archived_at: new Date().toISOString(), left_on: archiveLeftOn || null }).eq('id', clientId).select('id')
+    if (error || !data?.length) { setArchiving(false); showToast("Couldn't archive" + (error ? ': ' + error.message : ''), 'error'); return }
+    await closeOpenHoldOnArchive(archiveLeftOn || localDateIso())
     setArchiving(false)
-    if (error || !data?.length) { showToast("Couldn't archive" + (error ? ': ' + error.message : ''), 'error'); return }
     setArchiveAsk(false)
     router.push('/company')
   }
@@ -2189,8 +2289,8 @@ const handleResetPassword = async () => {
   const attendanceSummary = () => {
     const today = localDateIso()
     const since = client?.created_at ?? null
-    const thisMonth = monthStats({ profileId: clientId, homeBatch, rows: attRows, month: today, today, since })
-    const lastMonth = monthStats({ profileId: clientId, homeBatch, rows: attRows, month: addDays(monthRange(today).from, -1), today, since })
+    const thisMonth = monthStats({ profileId: clientId, homeBatch, rows: attRows, month: today, today, since, holds: holds || [] })
+    const lastMonth = monthStats({ profileId: clientId, homeBatch, rows: attRows, month: addDays(monthRange(today).from, -1), today, since, holds: holds || [] })
     return { thisMonth, lastMonth }
   }
   const renderAttendanceSummary = () => {
@@ -2686,6 +2786,118 @@ const handleResetPassword = async () => {
           </div>
         </div>
       )}
+      {/* Put on hold sheet (owner / partner): from (today or earlier), expected back (optional), reason + note */}
+      {holdAsk && client && (() => {
+        const first = client.full_name.split(' ')[0]
+        return (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Put on hold">
+          <div className="w-full max-w-sm bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+            <h3 className="font-semibold text-white">Put {first} on hold?</h3>
+            <p className="text-sm text-gray-400">Still counts as one of your places. Left out of attendance, fee reminders and missed classes until they&apos;re back.</p>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">From</label>
+              <input type="date" aria-label="On hold from" data-testid="hold-from" max={localDateIso()} min={joinedOn(client) || undefined}
+                value={holdAsk.from} onChange={e => setHoldAsk({ ...holdAsk, from: e.target.value })} className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Expected back (optional)</label>
+              <input type="date" aria-label="Expected back" data-testid="hold-back" min={holdAsk.from ? addDaysIso(holdAsk.from, 1) : undefined}
+                value={holdAsk.back} onChange={e => setHoldAsk({ ...holdAsk, back: e.target.value })} className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Reason (optional)</label>
+              <div className="flex flex-wrap gap-2">
+                {HOLD_REASONS.map(r => (
+                  <button key={r} type="button" onClick={() => setHoldAsk({ ...holdAsk, reason: holdAsk.reason === r ? '' : r })}
+                    aria-pressed={holdAsk.reason === r}
+                    className={`min-h-[40px] px-3 rounded-lg text-sm border transition ${holdAsk.reason === r ? 'bg-orange-500 border-orange-500 text-white' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}>{r}</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Note (optional)</label>
+              <input type="text" aria-label="Hold note" maxLength={200} value={holdAsk.note}
+                onChange={e => setHoldAsk({ ...holdAsk, note: e.target.value })} className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+            {holdAsk.exams.length > 0 && (
+              <p data-testid="hold-exam-warning" className="text-sm text-amber-300 bg-amber-950/50 border border-amber-900 rounded-lg px-3 py-2">
+                {first} is listed for the {holdAsk.exams.map(x => formatDate(x.exam_date, country, 'dayMonth')).join(', ')} exam{holdAsk.exams.length === 1 ? '' : 's'}. Putting {first} on hold removes {first} from {holdAsk.exams.length === 1 ? 'it' : 'them'}.
+              </p>
+            )}
+            <div className="flex gap-2 pt-1">
+              <button type="button" data-testid="hold-confirm" onClick={confirmPutOnHold} disabled={savingHold}
+                className="flex-1 bg-orange-500 hover:bg-orange-400 text-white font-semibold py-2.5 rounded-lg text-sm transition disabled:opacity-50">
+                {savingHold ? 'Saving…' : 'Put on hold'}
+              </button>
+              <button type="button" onClick={() => setHoldAsk(null)}
+                className="px-4 py-2.5 border border-gray-700 rounded-lg text-gray-400 hover:bg-gray-800 text-sm transition">Cancel</button>
+            </div>
+          </div>
+        </div>
+        )
+      })()}
+      {/* Back from hold sheet: back on, length, extend the plan (pre-filled with the hold length, editable), belt date */}
+      {backAsk && openHold && client && (() => {
+        const today = localDateIso()
+        const valid = !holdEndProblem(backAsk.back, openHold, today)
+        const closed = { ...openHold, ended_on: valid ? backAsk.back : today }
+        const len = holdLength(closed, today)
+        const latest = memberships[0]
+        const extend = backAsk.noExtend ? 0 : extendDaysValue(backAsk.extend)
+        const newEnd = latest && extend ? addDaysIso(latest.end_date, extend) : null
+        const others = (holds || []).filter(h => h.id !== openHold.id)
+        const before = beltClock(others, today)
+        const after = beltClock([...others, closed], today)
+        return (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Back from hold">
+          <div className="w-full max-w-sm bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+            <h3 className="font-semibold text-white">{client.full_name.split(' ')[0]} is back</h3>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Back on</label>
+              <input type="date" aria-label="Back on" data-testid="hold-back-on" min={openHold.started_on} max={today}
+                value={backAsk.back} onChange={e => setBackAsk({ ...backAsk, back: e.target.value, extend: String(holdLength({ ...openHold, ended_on: e.target.value || today }, today).days) })} className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+            </div>
+            <p data-testid="hold-length" className="text-sm text-gray-300">
+              On hold {holdRangeText(closed, country)} · <span className="font-semibold text-white">{len.days} day{len.days === 1 ? '' : 's'}{len.days >= 30 ? ` (${len.label})` : ''}</span>
+            </p>
+            {latest && !isCoach && (
+              <div className="space-y-2">
+                <p className="text-xs text-gray-500">Fee plan</p>
+                <label className="flex items-center gap-2 text-sm text-gray-200">
+                  <input type="radio" name="hold-extend" checked={!backAsk.noExtend} onChange={() => setBackAsk({ ...backAsk, noExtend: false })} />
+                  <span>Extend current plan end date by</span>
+                  <input type="text" inputMode="numeric" aria-label="Days to extend" data-testid="hold-extend-days" disabled={backAsk.noExtend}
+                    value={backAsk.extend} onChange={e => setBackAsk({ ...backAsk, extend: e.target.value })}
+                    className="w-16 bg-gray-800 text-white rounded-lg px-2 py-1.5 border border-gray-700 text-sm text-center disabled:opacity-40" />
+                  <span>days</span>
+                </label>
+                <label className="flex items-center gap-2 text-sm text-gray-200">
+                  <input type="radio" name="hold-extend" data-testid="hold-no-extend" checked={backAsk.noExtend} onChange={() => setBackAsk({ ...backAsk, noExtend: true })} />
+                  <span>Don&apos;t extend</span>
+                </label>
+                <p className="text-xs text-gray-400" data-testid="hold-plan-end">
+                  Plan ends {formatDate(latest.end_date, country, 'medium')}{newEnd ? <> → <span className="text-white">{formatDate(newEnd, country, 'medium')}</span></> : ' (unchanged)'}
+                </p>
+              </div>
+            )}
+            {before && after && (
+              <p data-testid="hold-belt-line" className="text-sm text-gray-300">
+                Next belt eligible: <span className="font-semibold text-white">{formatDate(after.date, country, 'dayMonth')}</span>
+                {after.date !== before.date && <span className="text-gray-400"> (was {formatDate(before.date, country, 'dayMonth')}, +{after.holdDays - before.holdDays} days on hold)</span>}
+              </p>
+            )}
+            <div className="flex gap-2 pt-1">
+              <button type="button" data-testid="hold-back-confirm" onClick={confirmBackFromHold} disabled={savingHold}
+                className="flex-1 bg-green-600 hover:bg-green-500 text-white font-semibold py-2.5 rounded-lg text-sm transition disabled:opacity-50">
+                {savingHold ? 'Saving…' : 'Back from hold'}
+              </button>
+              <button type="button" onClick={() => setBackAsk(null)}
+                className="px-4 py-2.5 border border-gray-700 rounded-lg text-gray-400 hover:bg-gray-800 text-sm transition">Cancel</button>
+            </div>
+          </div>
+        </div>
+        )
+      })()}
       {/* Header: back, name, coach · joined, ⋯ member actions, goal + membership chips */}
       {(() => {
         const coachLabel = client?.primary_coach_id
@@ -2707,6 +2919,10 @@ const handleResetPassword = async () => {
             : mDays <= 11 ? { dot: 'bg-amber-500', text: `Expiring ${mEnd}`, cls: 'text-amber-300 border-amber-900' }
             : { dot: 'bg-green-500', text: `Active till ${mEnd}`, cls: 'text-green-300 border-green-900' }
           : null
+        // On hold replaces Active / Expiring / Expired while the hold is open
+        const todayIso = localDateIso()
+        const holdChip = openHold ? holdChipText(openHold, todayIso, country) : ''
+        const backBy = openHold ? expectedBackText(openHold, todayIso, country) : null
         const menuItem = 'w-full text-left px-4 min-h-[44px] text-sm hover:bg-gray-800 transition flex items-center'
         const loginUser = usernameOf(client?.email)
         const loginText = loginUser ? <>Login: username <span className="text-gray-300">{loginUser}</span></>
@@ -2761,6 +2977,14 @@ const handleResetPassword = async () => {
                           <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); setShowResetPassword(!showResetPassword) }}
                             className={`${menuItem} text-gray-200`}>Reset password</button>
                         )}
+                        {/* On hold (once member_holds exists; not for archived members) */}
+                        {holds && !client?.archived_at && (openHold ? (
+                          <button role="menuitem" type="button" data-testid="menu-back-from-hold" onClick={() => { setHeaderMenuOpen(false); startBackFromHold() }}
+                            className={`${menuItem} text-green-400`}>Back from hold</button>
+                        ) : (
+                          <button role="menuitem" type="button" data-testid="menu-put-on-hold" onClick={() => { setHeaderMenuOpen(false); startPutOnHold() }}
+                            className={`${menuItem} text-orange-300`}>Put on hold</button>
+                        ))}
                         {client?.archived_at ? (
                           <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); handleUnarchiveClient() }}
                             className={`${menuItem} text-green-400`}>Restore</button>
@@ -2775,7 +2999,7 @@ const handleResetPassword = async () => {
                   </div>
                 )}
               </div>
-              {(client?.goal || mChip) && (
+              {(client?.goal || mChip || holdChip) && (
                 <div className="flex flex-wrap gap-2 mt-3">
                   {client?.goal && (
                     <button type="button" onClick={() => setGoalOpen(o => !o)} aria-expanded={goalOpen}
@@ -2786,7 +3010,14 @@ const handleResetPassword = async () => {
                       </span>
                     </button>
                   )}
-                  {mChip && (
+                  {holdChip && (
+                    <span data-testid="hold-chip" className="min-h-[44px] inline-flex items-center gap-2 text-xs bg-orange-950/60 border border-orange-800 text-orange-300 rounded-xl px-3">
+                      <span className="w-2 h-2 rounded-full bg-orange-500" aria-hidden="true" />
+                      {holdChip}
+                      {backBy && <span data-testid="hold-back-by" className={backBy.overdue ? 'text-red-400 font-semibold' : 'text-orange-200'}>· {backBy.text}{backBy.overdue ? ' (overdue)' : ''}</span>}
+                    </span>
+                  )}
+                  {mChip && !holdChip && (
                     <span className={`min-h-[44px] inline-flex items-center gap-2 text-xs bg-gray-950 border rounded-xl px-3 ${mChip.cls}`}>
                       <span className={`w-2 h-2 rounded-full ${mChip.dot}`} aria-hidden="true" />
                       {mChip.text}
@@ -4531,6 +4762,29 @@ const handleResetPassword = async () => {
             </>}
           </div>
 
+          {/* Hold history (member_holds): each period, length, reason, plan extended; total */}
+          {holds && holds.length > 0 && (() => {
+            const today = localDateIso()
+            return (
+              <div data-testid="hold-history">
+                <p className="text-xs text-gray-500 uppercase tracking-wider mb-1.5">Hold history</p>
+                <ul className="space-y-1.5">
+                  {holds.map(h => (
+                    <li key={h.id} data-testid="hold-history-row" className="text-sm">
+                      <span className="text-gray-200">{holdRangeText(h, country)}</span>
+                      <span className="text-gray-400"> · {holdLength(h, today).label}{!h.ended_on ? ' so far' : ''}</span>
+                      <span className="block text-xs text-gray-500">
+                        {[h.reason, h.note, h.ended_on && h.plan_extended_days ? `plan extended by ${h.plan_extended_days} day${h.plan_extended_days === 1 ? '' : 's'}` : h.ended_on ? 'plan not extended' : '',
+                          !h.ended_on && h.expected_return_on ? `expected back ${formatDate(h.expected_return_on, country, 'dayMonth')}` : ''].filter(Boolean).join(' · ')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-gray-400 mt-1.5" data-testid="hold-total">On hold {daysLabel(totalHoldDays(holds, today))} in all</p>
+              </div>
+            )
+          })()}
+
           {/* Available Days */}
           {client?.available_days && !dojo && (
             <div>
@@ -4575,6 +4829,18 @@ const handleResetPassword = async () => {
                   {rank ? beltLabel(rank) : <span className="text-gray-400">Belt not set</span>}
                   {rank && <span className="text-gray-400"> · since {client.rank_achieved_on ? formatDate(client.rank_achieved_on, country, 'medium') : '—'}</span>}
                 </p>
+                {/* Next belt eligible: belt date + gap + days on hold (lib/holds.ts beltEligibleOn) */}
+                {(() => {
+                  const clock = beltClock()
+                  if (!clock) return null
+                  return (
+                    <p data-testid="belt-eligible" className="text-xs text-gray-400 mt-0.5">
+                      Next belt eligible <span className="text-gray-200">{formatDate(clock.date, country, 'medium')}</span>
+                      {openHold ? <span className="text-orange-300"> · Belt clock paused since {formatDate(openHold.started_on, country, 'dayMonth')}</span>
+                        : clock.holdDays > 0 && <span> · includes {clock.holdDays} day{clock.holdDays === 1 ? '' : 's'} on hold</span>}
+                    </p>
+                  )
+                })()}
                 {/* Belt history (student_grades), newest first: belt, since when, how it was set, by whom */}
                 {beltHistory && beltHistory.length > 0 && (
                   <div className="mt-3" data-testid="belt-history">

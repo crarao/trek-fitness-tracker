@@ -26,6 +26,7 @@ import {
   firstNamesLine, telHref, ATTENDANCE_LOOKBACK_DAYS, NOT_SEEN_DAYS,
   type PaidDraft, PLAN_TYPES, planEndDate, renewalDraft, latestMembership,
 } from '@/lib/dojo-home'
+import { type MemberHold, expectedBackText } from '@/lib/holds'
 
 export type DojoStudent = FeeStudent & {
   created_at: string
@@ -55,11 +56,13 @@ type Props<S extends DojoStudent> = {
   leadSummary: LeadSummary | null
   monthByCurrency: { currency: string; amount: number }[]
   reminderUrl: (s: S) => string | null   // exactly the link the row's Remind / Send reminder opens (null = opens the student)
+  holdMap?: Record<string, MemberHold> | null       // open holds by student (lib/holds.ts); null = table not there yet
+  allHolds?: Record<string, MemberHold[]> | null    // every hold by student (Not seen skips days on hold)
   onAddStudent: () => void
   // Mark paid (Fees card): saves one new membership per student, like Renew on the student page; true = saved
   onMarkPaid: (items: { student: S; draft: PaidDraft }[]) => Promise<boolean>
   onOpenClient: (id: string) => void
-  onShowTab: (tab: 'expiring' | 'expired') => void
+  onShowTab: (tab: 'expiring' | 'expired' | 'on_hold') => void
   onLogout: () => void
   banners: ReactNode                 // Subscription banners, unchanged
   studentList: ReactNode             // the member table, unchanged (testids inside)
@@ -186,10 +189,17 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   const summary = todaySummaryText(todaySummary(batchRows.map(r => r.state)))
 
   // ---- 2. Fees ----
-  const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country })
+  const onHoldIds = new Set(Object.keys(p.holdMap || {}))
+  const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country, onHold: onHoldIds })
 
   // ---- 3. Needs attention ----
-  const notSeenRows = presence ? notSeen({ students, lastPresentByStudent: presence.last, attendanceSince: presence.since, today: todayIso }) : []
+  const notSeenRows = presence ? notSeen({ students, lastPresentByStudent: presence.last, attendanceSince: presence.since, today: todayIso, holds: p.allHolds || {} }) : []
+  // On hold (this branch): count → the On hold list; flags anyone past their expected-back day
+  const heldStudents = students.filter(s => p.holdMap?.[s.id])
+  // Monthly line: on hold some time this month (hold days inside the month)
+  const monthStart = `${todayIso.slice(0, 8)}01`
+  const heldThisMonth = students.filter(s => (p.allHolds?.[s.id] || []).some(h => h.started_on <= todayIso && (!h.ended_on || h.ended_on > monthStart))).length
+  const heldOverdue = heldStudents.filter(s => expectedBackText(p.holdMap![s.id], todayIso, p.country)?.overdue)
   const [showNotSeen, setShowNotSeen] = useState(false)
   const enquiries = p.leadSummary ? p.leadSummary.dueToday + p.leadSummary.overdue : 0
   const windowStart = localDateIso(-ATTENDANCE_LOOKBACK_DAYS)
@@ -221,7 +231,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     scrollToId(`manage-${key}`)
   }
   const go = (path: string) => { setSheetOpen(false); router.push(path) }
-  const showTab = (tab: 'expiring' | 'expired') => { p.onShowTab(tab); scrollToId('dojo-students') }
+  const showTab = (tab: 'expiring' | 'expired' | 'on_hold') => { p.onShowTab(tab); scrollToId('dojo-students') }
 
   const money = (amount: number, cur: string | null) => formatMoney(amount, p.currency === null ? null : (cur || p.currency))
 
@@ -310,7 +320,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   )
 
   const skeleton = <div className="h-24 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-hidden="true" />
-  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0
+  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0 || heldStudents.length > 0
 
   return (
     <>
@@ -474,6 +484,20 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                       )}
                     </li>
                   )}
+                  {heldStudents.length > 0 && (
+                    <li>
+                      <button type="button" data-testid="on-hold-card" onClick={() => showTab('on_hold')}
+                        className="w-full min-h-[44px] flex items-center justify-between gap-3 py-2.5 text-left">
+                        <span className="min-w-0">
+                          <span className="block text-sm text-white">On hold: {heldStudents.length}</span>
+                          {heldOverdue.length > 0
+                            ? <span className="block text-xs text-red-400 truncate">Past expected back: {firstNamesLine(heldOverdue.map(s => s.full_name))}</span>
+                            : <span className="block text-xs text-gray-500 truncate">{firstNamesLine(heldStudents.map(s => s.full_name))}</span>}
+                        </span>
+                        <span className="text-gray-500" aria-hidden="true">→</span>
+                      </button>
+                    </li>
+                  )}
                   {p.beltsOn && (
                     <li>
                       <button type="button" data-nav data-testid="grading-link"
@@ -521,6 +545,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
         <p>
           {formatDate(now, p.country, 'monthLong')} so far: {formatMoneyByCurrency(p.monthByCurrency, p.currency)} collected
           {p.leadSummary && <> · {p.leadSummary.joinedThisMonth} {p.leadSummary.joinedThisMonth === 1 ? 'enquiry' : 'enquiries'} joined · {p.leadSummary.lostThisMonth} lost</>}
+          {heldThisMonth > 0 && <span data-testid="month-on-hold"> · On hold this month: {heldThisMonth} {heldThisMonth === 1 ? one : many}</span>}
         </p>
         <button type="button" onClick={() => setSheetOpen(true)} className="text-orange-400 hover:text-orange-300 py-2">
           Revenue, {sw.many.toLowerCase()}, batches → Manage

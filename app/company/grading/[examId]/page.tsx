@@ -30,6 +30,7 @@ import {
   gradingRecipient, gradingNoticeText, gradingResultText, gradingCancelText, waLink, resultsReady, gradingRpcMessage,
 } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
+import { type MemberHold, loadHolds, openHoldOf } from '@/lib/holds'
 import { type ExamDraft, ExamForm, venueOptions, examFields, OTHER_VENUE, feeBelts, beltFeesDraft } from '../exam-form'
 
 type Student = {
@@ -61,6 +62,7 @@ export default function GradingExamPage() {
   const [exam, setExam] = useState<GradingExam | null>(null)
   const [ranks, setRanks] = useState<BeltRank[]>([])
   const [students, setStudents] = useState<Student[]>([])
+  const [holds, setHolds] = useState<Record<string, MemberHold[]>>({})
   const [candidates, setCandidates] = useState<ExamCandidate[]>([])
   // Students already on ANOTHER scheduled exam: student id → that exam's date
   const [elsewhere, setElsewhere] = useState<Record<string, string>>({})
@@ -111,7 +113,7 @@ export default function GradingExamPage() {
       if (!live) return
       if (exError || !ex) { setProblem('This exam was not found.'); setLoading(false); return }
       const e = ex as GradingExam
-      const [rk, st, cand, others, br, ba, att, firstAtt] = await Promise.all([
+      const [rk, st, cand, others, br, ba, att, firstAtt, holdRes] = await Promise.all([
         supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
         supabase.from('profiles').select(STUDENT_COLUMNS).eq('company_id', cId).eq('role', 'client')
@@ -127,6 +129,8 @@ export default function GradingExamPage() {
           .gte('class_date', addDays(e.exam_date, -400)).lte('class_date', e.exam_date).limit(20000),
         supabase.from('attendance').select('class_date').eq('company_id', cId).eq('present', true)
           .order('class_date').limit(1),
+        // Holds (lib/holds.ts): hold days push the belt date out; on hold now = can't be picked. null = no table yet
+        loadHolds(supabase, cId),
       ])
       if (!live) return
       if (rk.error || cand.error || st.error) {
@@ -148,6 +152,7 @@ export default function GradingExamPage() {
       setStep(s => s ?? (e.exam_date <= localDateIso() && anyPicked ? 'day' : 'pick'))
       setRanks((rk.data || []) as BeltRank[])
       setStudents(people)
+      setHolds(holdRes || {})
       setCandidates((cand.data || []) as ExamCandidate[])
       if (others.error) console.error('Other exams error:', others.error)
       setElsewhere(Object.fromEntries(((others.data || []) as unknown as { student_id: string; grading_exams: { exam_date: string } | null }[])
@@ -181,6 +186,7 @@ export default function GradingExamPage() {
     why: string | null           // why they can't be ticked
     warn: string[]               // shown in amber, doesn't block
     attendance: string
+    held: boolean                // on an open hold: greyed, can't be ticked
   }
 
   const rows: Row[] = useMemo(() => {
@@ -189,9 +195,11 @@ export default function GradingExamPage() {
     return students.map(s => {
       const c = candidateFor[s.id]
       const picked = c && !c.removed_at ? c : null
-      const elig = eligibility({ ranks, currentRankId: s.current_rank_id, achievedOn: s.rank_achieved_on, examDate: exam.exam_date })
+      const hs = holds[s.id] || []
+      const elig = eligibility({ ranks, currentRankId: s.current_rank_id, achievedOn: s.rank_achieved_on, examDate: exam.exam_date, holds: hs, today })
       const warn: string[] = []
-      let why = notEligibleText(elig)
+      const held = openHoldOf(hs)
+      let why = held ? `On hold since ${formatDate(held.started_on, country, 'dayMonth')}` : notEligibleText(elig)
       if (!why && elsewhere[s.id]) why = `On the ${formatDate(elsewhere[s.id], country, 'dayMonth')} exam`
       if (elig.kind === 'eligible' && elig.dateMissing) warn.push('Belt date missing')
       if (picked && s.current_rank_id !== picked.from_rank_id) warn.push('Belt changed since picked: untick and tick again')
@@ -203,9 +211,9 @@ export default function GradingExamPage() {
           from: [s.rank_achieved_on, s.created_at, firstAttendance], until })
         attendance = a.pct != null ? `Attendance ${a.pct}% (${a.attended} of ${a.scheduled})` : a.scheduled === null ? `${a.attended} classes · no home batch` : ''
       }
-      return { s, picked, elig, why, warn, attendance }
+      return { s, picked, elig, why, warn, attendance, held: !!held }
     })
-  }, [exam, students, candidateFor, ranks, elsewhere, present, firstAttendance, batchById, country, today])
+  }, [exam, students, candidateFor, ranks, elsewhere, present, firstAttendance, batchById, country, today, holds])
 
   const filtered = rows.filter(r => {
     const branchOf = r.s.branch_id || (r.s.batch_id ? batchById[r.s.batch_id]?.branch_id : null)
@@ -216,7 +224,8 @@ export default function GradingExamPage() {
   })
   const pickedRows = filtered.filter(r => r.picked)
   const canSit = filtered.filter(r => !r.picked && !r.why)
-  const notYet = filtered.filter(r => !r.picked && r.why)
+  const notYet = filtered.filter(r => !r.picked && r.why && !r.held)
+  const onHold = filtered.filter(r => !r.picked && r.held)
   const pickedTotal = rows.filter(r => r.picked).length
   const activeBranches = branches.filter(b => !b.is_archived).sort((a, b) => a.name.localeCompare(b.name))
   const branchBatches = sortBatches(batches.filter(b => !b.is_archived && b.branch_id === branchFilter))
@@ -692,9 +701,16 @@ export default function GradingExamPage() {
                   </section>
                 )}
 
+                {open && onHold.length > 0 && (
+                  <section className="space-y-2" data-testid="exam-on-hold">
+                    <h3 className="text-xs text-gray-500 uppercase tracking-wider">On hold ({onHold.length})</h3>
+                    <ul className="space-y-1.5">{onHold.map(studentRow)}</ul>
+                  </section>
+                )}
+
                 {open && (
                   <p className="text-[11px] text-gray-600">
-                    Time on the current belt is counted to the exam date, 30 days a month. Each {mw.one.toLowerCase()} goes up one belt.
+                    Time on the current belt is counted to the exam date, 30 days a month; days on hold don&apos;t count. Each {mw.one.toLowerCase()} goes up one belt.
                   </p>
                 )}
               </>

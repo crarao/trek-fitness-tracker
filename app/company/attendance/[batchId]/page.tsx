@@ -32,6 +32,7 @@ import {
   CLASS_ACTIVITY_COLUMNS, checklist, activityRowsToSave, ticksSummary, dayLocked, lockAction, saveErrorText, LOCK_DAYS,
 } from '@/lib/dojo-activities'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor, noClassesText } from '@/lib/holidays'
+import { loadHolds, notOnHold } from '@/lib/holds'
 import { type StudentLeave, LEAVE_COLUMNS, LEAVE_NOTE_MAX, leaveOn, leaveText, leaveProblem, leaveRow, attendsLabel, expectedDays } from '@/lib/leave'
 
 type Student = RosterStudent & { available_days?: string | null }
@@ -99,7 +100,7 @@ export default function RollCallPage() {
         .select('id, role, company_id, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
-      const [ba, people, att, gymBatches, staffList, ranks, acts, classRow, leaveRes, holidayRes] = await Promise.all([
+      const [ba, people, att, gymBatches, staffList, ranks, acts, classRow, leaveRes, holidayRes, holdRes] = await Promise.all([
         supabase.from('batches').select(BATCH_COLUMNS).eq('id', batchId).maybeSingle(),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
         supabase.from('profiles').select('id, full_name, batch_id, archived_at, current_rank_id, available_days').eq('company_id', profile.company_id)
@@ -117,6 +118,8 @@ export default function RollCallPage() {
         supabase.from('student_leaves').select(LEAVE_COLUMNS).eq('company_id', profile.company_id)
           .is('cancelled_at', null).lte('from_date', date).gte('to_date', date),
         supabase.from('holidays').select(HOLIDAY_COLUMNS).eq('company_id', profile.company_id).eq('holiday_date', date).is('removed_at', null),
+        // On hold that day (lib/holds.ts): left out of the roll call; null = table not there yet
+        loadHolds(supabase, profile.company_id as string),
       ])
       if (!live) return
       setMe({ id: user.id, role: profile.role as string, companyId: profile.company_id as string })
@@ -129,7 +132,7 @@ export default function RollCallPage() {
       const { data: br } = await supabase.from('branches').select(BRANCH_COLUMNS).eq('id', b.branch_id).maybeSingle()
       if (!live) return
       setBranch((br as Branch | null) ?? null)
-      setStudents((people.data || []) as Student[])
+      setStudents(notOnHold((people.data || []) as Student[], holdRes, date))
       setLeaves(leaveRes.error ? null : (leaveRes.data || []) as StudentLeave[])
       setHolidays(holidayRes.error ? null : (holidayRes.data || []) as Holiday[])
       setRows((att.data || []) as AttendanceRow[])
