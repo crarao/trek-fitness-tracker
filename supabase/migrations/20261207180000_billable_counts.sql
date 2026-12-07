@@ -246,4 +246,4 @@ commit;
 --
 -- Run log:
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run 7 Dec 2026 (first snapshot: 2 dojos, Dojo Grade Test + QA Dojo, both on Small). Step 4 RLS test passed 7 Dec: other dojo counts 0, other dojo snapshots 0, own counts 1, own snapshots 1, subscriptions seen 0, plans seen 0, owner can run snapshot fn: false. Steps 2–3: not reported.
--- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 7 Dec 2026, after member_holds. Seeded: Grand Master small 25000 paise off, QA Dojo small 0. Step 4 RLS test: pending.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 7 Dec 2026, after member_holds. Seeded: Grand Master small 25000 paise off, QA Dojo small 0. Step 4 RLS test passed 7 Dec (QA Dojo owner vs Grand Master): other dojo counts 0, snapshots 0, own counts 1, own snapshots 1, subscriptions seen 0, plans seen 0, owner can run snapshot fn: false.
