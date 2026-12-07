@@ -105,5 +105,5 @@ commit;
 -- missing. The table stays (Rule #1).
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 7 Dec 2026. Step 3: sensei insert refused by RLS (as expected); member_holds empty after.
 -- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
