@@ -268,7 +268,7 @@ export default function CoachHomePage() {
             )}
             <div className="min-w-0">
               <p className="text-xs text-gray-500 truncate">{company?.name || 'CoachBoard'}</p>
-              <h1 className="text-lg font-bold text-white truncate">Hi {(me?.full_name || '').trim().split(/\s+/)[0] || sw.one}</h1>
+              <h1 className="text-lg font-bold text-white truncate">{(me?.full_name || '').trim().replace(/\s+/g, ' ') || sw.one}</h1>
               <p className="text-xs text-gray-400">{formatDate(today, country, 'weekday')}</p>
             </div>
           </div>
