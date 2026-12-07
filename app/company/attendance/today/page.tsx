@@ -24,6 +24,7 @@ import {
   dayLocked, olderThanLock, saveErrorText, LOCK_DAYS, checklist,
 } from '@/lib/dojo-activities'
 import { saveClassLogged } from '@/lib/class-save'
+import { loadHolds, notOnHold } from '@/lib/holds'
 
 type Student = RosterStudent & { branch_id: string | null }
 
@@ -89,7 +90,7 @@ function TodayAttendance() {
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       const cId = profile.company_id as string
-      const [br, ba, people, att, staffList, ranks, classes, hol, acts] = await Promise.all([
+      const [br, ba, people, att, staffList, ranks, classes, hol, acts, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
         supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
@@ -104,6 +105,8 @@ function TodayAttendance() {
         supabase.from('batch_classes').select(BATCH_CLASS_COLUMNS).eq('company_id', cId).eq('class_date', date),
         supabase.from('holidays').select(HOLIDAY_COLUMNS).eq('company_id', cId).eq('holiday_date', date).is('removed_at', null),
         supabase.from('dojo_activities').select(ACTIVITY_COLUMNS).eq('company_id', cId),
+        // On hold that day (lib/holds.ts): left out of the day's lists
+        loadHolds(supabase, cId),
       ])
       if (!live) return
       setMe({ id: user.id, role: profile.role as string, companyId: cId })
@@ -113,7 +116,7 @@ function TodayAttendance() {
       setBranches((br.data || []) as Branch[])
       setBranchFilter(rememberedBranch((br.data || []) as Branch[]))   // last chip picked on this phone
       setBatches((ba.data || []) as Batch[])
-      setStudents((people.data || []) as Student[])
+      setStudents(notOnHold((people.data || []) as Student[], holdRes, date))
       setRows((att.data || []) as AttendanceRow[])
       setStaff(Object.fromEntries(staffList.map(x => [x.id, { name: x.full_name, role: x.role }])))
       if (ranks?.error) console.error('Belt ranks error:', ranks.error)

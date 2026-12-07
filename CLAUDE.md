@@ -153,6 +153,11 @@ grading_exam_candidates (who sits an exam; supabase/migrations/20261111120000_be
   └── removed_at (untick = removed, never erased), cancel_sent_at (Tell parent: cancelled)
       Trigger grading_candidate_checks: one SCHEDULED exam per student; a completed / cancelled exam's list + results locked
 
+member_holds (On hold periods, #121; supabase/migrations/20261207150000_member_holds.sql; never deleted)
+  ├── company_id, profile_id → profiles (a client of the gym), started_on, expected_return_on, ended_on (null = on hold now; one open row per member)
+  ├── reason (Exams | Travel | Health | Fees | Other), note, plan_extended_days (chosen on Back from hold; 0 = not extended)
+  └── created_by, ended_by, created_at. RLS: owner / partner / coach read their gym's; owner / partner add + edit; nobody deletes; clients nothing
+
 subscription_payments (what a gym paid CoachBoard, #118; db/2026-12-06-subscription-payments.md; never deleted: voided)
   ├── company_id → companies, amount, currency, paid_on, period_start, period_end (inclusive), method, reference, note (the gym sees it)
   ├── created_by, created_at, voided_at / voided_by (void = hidden from the gym, super admin sees it struck through)
@@ -174,6 +179,8 @@ exercises (exercise library, #74; never deleted: archived)
 **Membership history is preserved.** Every renewal inserts a new `memberships` row. `Correct Current` updates the latest row (for typos only). Latest membership = `ORDER BY start_date DESC LIMIT 1`.
 
 **Archive convention.** `archived_at IS NULL` = active client. Setting `archived_at` hides the client from the dashboard, member list, and `client_limit` count. Renewing a membership auto-clears `archived_at`.
+
+**On hold convention (#121, `supabase/migrations/20261207150000_member_holds.sql`, `lib/holds.ts`).** On hold = open `member_holds` row (`ended_on` null). Counts toward limits and billing; excluded from attendance, reminders, missed counts and exam picking. Belt eligibility is always `beltEligibleOn` (adds hold days; `lib/belts.ts eligibility` calls it); never compute it from `rank_achieved_on` alone. Archived = gone, not billed. A hold covers its start day up to (not including) the Back on day; an open hold runs to today. Months are 30 days (labels and the belt gap). Archiving closes an open hold. Pages probe the table: an error = not there yet = no On hold anywhere.
 
 ---
 
@@ -262,6 +269,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Belt chip (circle in the belt colour + "8 kyu" / "White"; student list, sensei home, roll call, All of today, student page) | `app/belt-chip.tsx` |
 | Dojo owner / partner home (only in attendanceMode; gets the dashboard's state, handlers and existing sections as props / slots) | `app/company/dojo-home.tsx` |
 | Monthly progress report: month picker (change of year), month / week counts, WhatsApp text, per-month chart totals, strength gains (check: `scripts/check-monthly-report.ts`) | `lib/monthly-report.ts` |
+| On hold rules (`holdLength`, `holdDaysBetween`, `beltEligibleOn`, `memberStatus`, `notOnHold`, `holdsAsLeaves`; check: `scripts/check-holds.ts`) | `lib/holds.ts` |
 | Dojo home rules (batch state, today summary, who marked, fees to collect, not seen, parent line; latestMembership / daysLeft / membershipStatus moved here from the dashboard; check: `scripts/check-dojo-home.ts`) | `lib/dojo-home.ts` |
 
 All active code is in `/app`. `/src` was deleted — it was a legacy directory.

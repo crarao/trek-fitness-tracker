@@ -9,6 +9,7 @@ import type { AttendanceRow } from './attendance'
 import { type StudentLeave, LEAVE_COLUMNS } from './leave'
 import { type Holiday, HOLIDAY_COLUMNS } from './holidays'
 import type { ReportClass, ReportClassActivity } from './class-reports'
+import { HOLD_COLUMNS, holdsAsLeaves, type MemberHold } from './holds'
 
 export type StudentHistory = {
   attendance: AttendanceRow[]
@@ -38,7 +39,7 @@ export async function loadStudentHistory(db: SupabaseClient, opts: {
   }
   const batchIds = [...new Set([...(opts.homeBatchId ? [opts.homeBatchId] : []),
     ...attendance.filter(r => r.profile_id === opts.studentId).map(r => r.batch_id)])]
-  const [cls, hol, lv] = await Promise.all([
+  const [cls, hol, lv, hd] = await Promise.all([
     batchIds.length
       ? db.from('batch_classes').select('id, batch_id, class_date, logged_at').eq('company_id', opts.companyId)
         .in('batch_id', batchIds).gte('class_date', opts.from).lte('class_date', opts.to)
@@ -47,6 +48,8 @@ export async function loadStudentHistory(db: SupabaseClient, opts: {
       .gte('holiday_date', opts.from).lte('holiday_date', opts.to),
     db.from('student_leaves').select(LEAVE_COLUMNS).eq('company_id', opts.companyId).eq('profile_id', opts.studentId)
       .is('cancelled_at', null).lte('from_date', opts.to).gte('to_date', opts.from),
+    // On hold (lib/holds.ts): hold days count like leave (not missed). An error = no table yet: none
+    db.from('member_holds').select(HOLD_COLUMNS).eq('profile_id', opts.studentId),
   ])
   if (cls.error || hol.error || lv.error) return null
   const classes = (cls.data || []) as ReportClass[]
@@ -57,5 +60,6 @@ export async function loadStudentHistory(db: SupabaseClient, opts: {
     if (error) return null
     acts.push(...((data || []) as ReportClassActivity[]))
   }
-  return { attendance, classes, acts, holidays: (hol.data || []) as Holiday[], leaves: (lv.data || []) as StudentLeave[] }
+  const holdLeaves = hd.error ? [] : holdsAsLeaves((hd.data || []) as MemberHold[], opts.to) as StudentLeave[]
+  return { attendance, classes, acts, holidays: (hol.data || []) as Holiday[], leaves: [...(lv.data || []) as StudentLeave[], ...holdLeaves] }
 }

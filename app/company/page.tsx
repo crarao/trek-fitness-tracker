@@ -28,6 +28,7 @@ import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from
 import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
 import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
+import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
@@ -198,7 +199,10 @@ export default function CompanyAdminPage() {
   const [passwordMessage, setPasswordMessage] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
   const [logoSaved, setLogoSaved] = useState(false)
-  const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'expiring' | 'expired' | 'archived'>('all')
+  const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'expiring' | 'expired' | 'on_hold' | 'archived'>('all')
+  // Open holds by member (member_holds, lib/holds.ts); null = table not there yet (no On hold tab / card)
+  const [holdMap, setHoldMap] = useState<Record<string, MemberHold> | null>(null)
+  const [allHolds, setAllHolds] = useState<Record<string, MemberHold[]> | null>(null)   // every hold (Not seen skips hold days)
   const [archivedClients, setArchivedClients] = useState<Client[]>([])
   // Archived members load only when that tab is opened; the tab count comes from a cheap count query
   const [archivedCount, setArchivedCount] = useState(0)
@@ -397,7 +401,8 @@ export default function CompanyAdminPage() {
     const [
       { data: profiles },
       { count: archivedTotal },
-      { data: memberships, error: membershipsError }
+      { data: memberships, error: membershipsError },
+      holdsNow,
     ] = await Promise.all([
       supabase
         .from('profiles')
@@ -415,7 +420,8 @@ export default function CompanyAdminPage() {
       supabase
         .from('memberships')
         .select('*') // * so memberships.currency is read once it exists
-        .eq('company_id', cId)
+        .eq('company_id', cId),
+      loadHolds(supabase, cId),
     ])
 
     if (membershipsError) console.error('Memberships fetch error:', membershipsError)
@@ -425,6 +431,8 @@ export default function CompanyAdminPage() {
       memberships: (memberships || []).filter((m: any) => m.profile_id === p.id)
     }))
 
+    setAllHolds(holdsNow)
+    setHoldMap(holdsNow ? Object.fromEntries(Object.entries(holdsNow).flatMap(([id, hs]) => { const o = openHoldOf(hs); return o ? [[id, o]] : [] })) : null)
     setClients(withMemberships(profiles || []))
     setArchivedCount(archivedTotal || 0)
     fetchTraining(((profiles || []) as Client[]).filter(p => p.client_type === 'pt').map(p => p.id))
@@ -916,11 +924,17 @@ export default function CompanyAdminPage() {
   const inBranch = (c: Client) => !dojo || !batchesOn || branchFilter === 'all'
     || (branchFilter === 'none' ? !c.branch_id : c.branch_id === branchFilter)
   const branchClients = clients.filter(inBranch)
+  // On hold (open member_holds row) wins over Active / Expiring / Expired (lib/holds.ts memberStatus)
+  const statusOf = (c: Client) => memberStatus(latestMembership(c.memberships), holdMap?.[c.id])
   const statusCounts = {
-    active: branchClients.filter(c => membershipStatus(latestMembership(c.memberships)) === 'active').length,
-    expiring: branchClients.filter(c => membershipStatus(latestMembership(c.memberships)) === 'expiring').length,
-    expired: branchClients.filter(c => membershipStatus(latestMembership(c.memberships)) === 'expired').length,
+    active: branchClients.filter(c => statusOf(c) === 'active').length,
+    expiring: branchClients.filter(c => statusOf(c) === 'expiring').length,
+    expired: branchClients.filter(c => statusOf(c) === 'expired').length,
+    on_hold: branchClients.filter(c => statusOf(c) === 'on_hold').length,
   }
+  const todayIsoNow = localDateIso()
+  const onHoldClients = clients.filter(c => holdMap?.[c.id])
+  const holdOverdue = onHoldClients.filter(c => expectedBackText(holdMap![c.id], todayIsoNow, country)?.overdue)
   const branchById = Object.fromEntries(branchList.map(b => [b.id, b]))
   const batchById = Object.fromEntries(batchList.map(b => [b.id, b]))
   // Dojo with attendance: the Training / Sensei activity cards (logged sessions) give way to the Attendance card
@@ -954,7 +968,8 @@ export default function CompanyAdminPage() {
 
   const reminderUrl = (client: Client): string | null => {
     const m = latestMembership(client.memberships)
-    const status = membershipStatus(m)
+    const status = statusOf(client)
+    if (status === 'on_hold') return null   // no reminders while on hold
     const days = m ? daysLeft(m.end_date) : null
     // Dojos only: fee due today or within 7 days and a parent WhatsApp number → "Send reminder" to the parent
     // (lib/guardian.ts feeReminder). Otherwise the row's usual Remind / Follow Up message.
@@ -982,6 +997,7 @@ export default function CompanyAdminPage() {
   const noBranchCount = clients.filter(c => !c.branch_id).length
 
   const expiringSoonClients = clients.filter(c => {
+    if (holdMap?.[c.id]) return false   // on hold: not due to pay while paused
     const m = latestMembership(c.memberships)
     if (!m) return false
     const d = daysLeft(m.end_date)
@@ -1046,7 +1062,7 @@ export default function CompanyAdminPage() {
   const thisMonthCurrency = singleCurrency(thisMonthByCurrency)
   const thisMonthCount = thisMonthByPlan.reduce((sum, p) => sum + p.count, 0)
 
-  const expiredClients = clients.filter(c => membershipStatus(latestMembership(c.memberships)) === 'expired')
+  const expiredClients = clients.filter(c => statusOf(c) === 'expired')
   const ptCount = clients.filter(c => c.client_type === 'pt').length
 
   // Adherence for PT clients: this week's plan per client (null = no plan this week)
@@ -1127,7 +1143,7 @@ export default function CompanyAdminPage() {
   const membershipAttention = attentionClients
     .map(c => ({ c, m: latestMembership(c.memberships) }))
     .map(x => ({ ...x, left: x.m ? daysUntil(x.m.end_date) : null }))
-    .filter((x): x is { c: Client; m: Membership; left: number } => x.left !== null && x.left <= 7)
+    .filter((x): x is { c: Client; m: Membership; left: number } => x.left !== null && x.left <= 7 && !holdMap?.[x.c.id])
     .sort((a, b) => a.left - b.left)
   // Coach assignments: PT clients per primary coach (Off coaches shown only while they still have clients)
   const assignments = coaches
@@ -1139,7 +1155,7 @@ export default function CompanyAdminPage() {
 
   const filteredClients = (activeFilter === 'archived' ? archivedClients : clients)
     .filter(inBranch)
-    .filter(c => activeFilter === 'all' || activeFilter === 'archived' || membershipStatus(latestMembership(c.memberships)) === activeFilter)
+    .filter(c => activeFilter === 'all' || activeFilter === 'archived' || statusOf(c) === activeFilter)
     .filter(c => {
       if (!searchQuery.trim()) return true
       const q = searchQuery.toLowerCase()
@@ -1555,7 +1571,7 @@ export default function CompanyAdminPage() {
           </button>
           {showPlanBreakdown && <div className="mt-3">{(() => {
             const activeMemberships = clients
-              .filter(c => ['active', 'expiring'].includes(membershipStatus(latestMembership(c.memberships))))
+              .filter(c => ['active', 'expiring'].includes(statusOf(c)))
               .map(c => latestMembership(c.memberships)!)
             const total = activeMemberships.length
             const planOrder = ['1 Month', '3 Months', '6 Months', '1 Year']
@@ -1609,12 +1625,12 @@ export default function CompanyAdminPage() {
                 <h2 className="font-semibold text-white text-sm sm:text-base">{mw.many} — {companyName}</h2>
               )}
               <div className="flex gap-1 flex-wrap">
-                {(['all', 'active', 'expiring', 'expired'] as const).map(f => (
-                  <button key={f} onClick={() => setActiveFilter(f)}
+                {(['all', 'active', 'expiring', 'expired', ...(holdMap ? ['on_hold' as const] : [])] as const).map(f => (
+                  <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : undefined}
                     className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${
                       activeFilter === f ? 'bg-white text-gray-900' : 'text-gray-500 hover:bg-gray-800 hover:text-white'
                     }`}>
-                    {f.charAt(0).toUpperCase() + f.slice(1)}
+                    {f === 'on_hold' ? 'On hold' : f.charAt(0).toUpperCase() + f.slice(1)}
                     {f !== 'all' && (
                       <span className="ml-1 text-xs opacity-60">({statusCounts[f]})</span>
                     )}
@@ -1709,14 +1725,18 @@ export default function CompanyAdminPage() {
               <tbody className="divide-y divide-gray-800">
                 {filteredClients.map((client, index) => {
                   const m = latestMembership(client.memberships)
-                  const status = membershipStatus(m)
+                  const status = activeFilter === 'archived' ? membershipStatus(m) : statusOf(client)
                   const days = m ? daysLeft(m.end_date) : null
+                  const hold = status === 'on_hold' ? holdMap?.[client.id] : null
+                  const holdBack = hold ? expectedBackText(hold, todayIsoNow, country) : null
+                  const statusText = hold ? `On hold · ${holdLength(hold, todayIsoNow).label}` : status.charAt(0).toUpperCase() + status.slice(1)
 
                   const statusStyle = {
                     active:   { badge: 'bg-green-900/50 text-green-400',  dot: 'bg-green-500',  bar: 'bg-green-500',  days: 'text-green-400'  },
                     expiring: { badge: 'bg-amber-900/50 text-amber-400',  dot: 'bg-amber-500',  bar: 'bg-amber-500',  days: 'text-amber-400'  },
                     expired:  { badge: 'bg-red-900/50 text-red-400',      dot: 'bg-red-500',    bar: 'bg-red-500',    days: 'text-red-400'    },
                     none:     { badge: 'bg-gray-800 text-gray-500',       dot: 'bg-gray-600',   bar: 'bg-gray-700',   days: 'text-gray-500'   },
+                    on_hold:  { badge: holdBack?.overdue ? 'bg-orange-900/50 text-red-400' : 'bg-orange-900/50 text-orange-300', dot: 'bg-orange-500', bar: 'bg-orange-500', days: 'text-orange-300' },
                   }[status]
 
                   const actionStyle = {
@@ -1724,6 +1744,7 @@ export default function CompanyAdminPage() {
                     expiring: { label: 'Remind',    cls: 'border-amber-700 text-amber-400 hover:bg-amber-900/30'   },
                     expired:  { label: 'Follow Up', cls: 'border-red-800 text-red-400 hover:bg-red-900/30'         },
                     none:     { label: 'View',      cls: 'border-gray-700 text-gray-400 hover:bg-gray-800'         },
+                    on_hold:  { label: 'View',      cls: 'border-gray-700 text-gray-400 hover:bg-gray-800'         },
                   }[status]
 
                   // Dojos only: fee due today or within 7 days and a parent WhatsApp number → "Send reminder" to the parent
@@ -1775,7 +1796,7 @@ export default function CompanyAdminPage() {
                               {activeFilter !== 'archived' && (
                                 <span className={`sm:hidden inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full leading-none ${statusStyle.badge}`}>
                                   <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                                  {m ? status.charAt(0).toUpperCase() + status.slice(1) : 'No plan'}
+                                  {m || hold ? statusText : 'No plan'}
                                 </span>
                               )}
 
@@ -1843,10 +1864,10 @@ export default function CompanyAdminPage() {
                             <span className="w-1.5 h-1.5 rounded-full bg-gray-500" />
                             Archived
                           </span>
-                        ) : m ? (
-                          <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${statusStyle.badge}`}>
+                        ) : m || hold ? (
+                          <span data-testid={hold ? 'row-hold-chip' : undefined} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${statusStyle.badge}`}>
                             <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                            {status.charAt(0).toUpperCase() + status.slice(1)}
+                            {statusText}{holdBack?.overdue ? ' · overdue' : ''}
                           </span>
                         ) : (
                           <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${statusStyle.badge}`}>
@@ -1937,6 +1958,8 @@ export default function CompanyAdminPage() {
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
           reminderUrl={reminderUrl}
+          holdMap={holdMap}
+          allHolds={allHolds}
           onMarkPaid={markFeesPaid}
           onAddStudent={() => { setShowForm(!showForm); setFromLead(null); setMessage('') }}
           onOpenClient={id => openClient(id)}
@@ -2050,6 +2073,19 @@ export default function CompanyAdminPage() {
         </div>
         {thisMonthCard}
       </div>
+
+      {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
+      {holdMap && onHoldClients.length > 0 && (
+        <div className="px-4 sm:px-8 pt-3">
+          <button type="button" data-testid="on-hold-card" onClick={() => { setActiveFilter('on_hold'); document.querySelector('[data-testid="members-filter-on-hold"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}
+            className={`w-full text-left bg-gray-900 border rounded-2xl px-5 py-3 hover:border-gray-600 transition ${holdOverdue.length ? 'border-red-900/60' : 'border-orange-900/50'}`}>
+            <span className="text-sm text-white">On hold: <span className="font-semibold text-orange-300">{onHoldClients.length}</span></span>
+            {holdOverdue.length > 0 && (
+              <span className="block text-xs text-red-400 mt-0.5">{holdOverdue.length} past expected back: {holdOverdue.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}{holdOverdue.length > 3 ? ` and ${holdOverdue.length - 3} more` : ''}</span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Revenue drill-in */}
       {showRevenueDrillIn && revenueDrillIn}

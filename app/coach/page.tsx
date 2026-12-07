@@ -19,6 +19,7 @@ import { loadGymStaff } from '@/lib/gym-staff'
 import { workoutTimeLabel } from '@/lib/today-schedule'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
+import { HOLD_COLUMNS, groupHolds, notOnHold, type MemberHold } from '@/lib/holds'
 
 type Staff = StaffMember & { role: string; archived_at: string | null }
 type MembershipStatus = { profile_id: string; plan_type: string | null; start_date: string | null; end_date: string | null }
@@ -39,6 +40,7 @@ export default function CoachHomePage() {
   const [dojoBranches, setDojoBranches] = useState<Branch[]>([])
   const [dojoBatches, setDojoBatches] = useState<Batch[]>([])
   const [clients, setClients] = useState<CoachClient[]>([])
+  const [heldIds, setHeldIds] = useState<Set<string>>(new Set())   // on hold today (lib/holds.ts)
   const [staff, setStaff] = useState<Staff[]>([])
   const [plans, setPlans] = useState<CoachPlan[]>([])
   const [sessions, setSessions] = useState<CoachSession[]>([])
@@ -74,7 +76,7 @@ export default function CoachHomePage() {
     const planSince = localDateIso(-6)
     // Everything in parallel (no company filter needed: database rules give a coach only their own gym's
     // PT clients, their plans and sessions, and the gym's staff)
-    const [profileRes, clientsRes, staffRes, plansRes, sessionsRes, membershipRes] = await Promise.all([
+    const [profileRes, clientsRes, staffRes, plansRes, sessionsRes, membershipRes, holdRes] = await Promise.all([
       supabase.from('profiles')
         .select('id, full_name, company_id, companies:company_id(name, logo_url, country, business_type, grading_enabled)')
         .eq('id', user.id).single(),
@@ -91,6 +93,8 @@ export default function CoachHomePage() {
         .select('id, client_id, session_date, duration_minutes, weekly_plan_id, plan_day, exercises_done, activity, logged_by, created_at')
         .gte('session_date', thisWeekMonday()).lte('session_date', today),
       supabase.rpc('pt_membership_status'),
+      // On hold (lib/holds.ts; database rules: their own gym only). An error = table not there yet: everyone shown
+      supabase.from('member_holds').select(HOLD_COLUMNS),
     ])
 
     const failed = [profileRes, clientsRes, plansRes, sessionsRes].find(r => r.error)
@@ -143,6 +147,11 @@ export default function CoachHomePage() {
       }
     }
     setClients((clientsRes.data || []) as CoachClient[])
+    // On hold today: not on today's list; still found by search (to open their page)
+    const all = (clientsRes.data || []) as CoachClient[]
+    const byMember = holdRes.error ? null : groupHolds((holdRes.data || []) as MemberHold[])
+    const free = new Set(notOnHold(all, byMember, today).map(c => c.id))
+    setHeldIds(new Set(all.filter(c => !free.has(c.id)).map(c => c.id)))
     setStaff(staffRes as Staff[])
     setPlans((plansRes.data || []) as CoachPlan[])
     setSessions((sessionsRes.data || []) as CoachSession[])
@@ -209,11 +218,13 @@ export default function CoachHomePage() {
   const who = dojo ? 'students' : 'clients'
   const coaches = staff.filter(s => s.role === 'coach')
   // A session dated before its plan started counts in its own week, not as that plan's day (14 Nov)
-  const rows = sortRows(todayRows(clients, plans, withoutEarlyLinks(sessions, plans), staff, me?.id || '', today, sw.one,
+  const allRows = sortRows(todayRows(clients, plans, withoutEarlyLinks(sessions, plans), staff, me?.id || '', today, sw.one,
     new Set(staff.filter(x => x.role === 'coach').map(x => x.id))))
+  const rows = allRows.filter(r => !heldIds.has(r.client.id))
   const q = search.trim().toLowerCase()
-  const shown = rows
-    .filter(r => filter === 'all' || (filter === 'mine' ? r.isMine : !isDone(r)))
+  // A search also finds people on hold (shown with an On hold tag), so their page can still be opened
+  const shown = (q ? allRows : rows)
+    .filter(r => heldIds.has(r.client.id) || filter === 'all' || (filter === 'mine' ? r.isMine : !isDone(r)))
     .filter(r => !q || r.client.full_name.toLowerCase().includes(q) || (r.client.phone || '').includes(q))
   // Dojo: no plans (attendance replaces them later), so never the "no plans" note
   const noPlansThisWeek = !dojo && clients.length > 0 && rows.every(r => r.todayDay === 'no-plan')
@@ -410,7 +421,9 @@ export default function CoachHomePage() {
                       </div>
                       {!dojo && <p className="text-xs mt-1.5 truncate">{workoutText(r)}</p>}
                       {dojo && placement[r.client.id] && <p className="text-xs mt-1.5 truncate text-gray-400">{placement[r.client.id]}</p>}
-                      {membershipTag(r.client.id) && <div className="mt-2">{membershipTag(r.client.id)}</div>}
+                      {heldIds.has(r.client.id)
+                        ? <div className="mt-2"><span data-testid="coach-hold-tag" className="text-[11px] px-2 py-0.5 rounded-full bg-orange-950 text-orange-300 border border-orange-900">On hold</span></div>
+                        : membershipTag(r.client.id) && <div className="mt-2">{membershipTag(r.client.id)}</div>}
                     </button>
                   </li>
                 ))}

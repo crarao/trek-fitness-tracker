@@ -8,6 +8,7 @@ import { type Country, formatDate, parseDate, greet as greetLine } from './local
 import { type Batch, WEEKDAYS, sortBatches, sortDays } from './batches'
 import { pickRecipient } from './guardian'
 import { waDigits } from './phone'
+import { onHoldOn, type HoldDates } from './holds'
 
 export type AttendanceRow = {
   id?: string
@@ -113,6 +114,7 @@ export function monthStats(opts: {
   month: string          // any date in the month
   today: string
   since?: string | null  // the day they joined (profiles.created_at): classes before it aren't counted as missed
+  holds?: HoldDates[]    // their member_holds (lib/holds.ts): classes on hold days aren't counted as missed
 }): { attended: number; scheduled: number | null; from: string; to: string } {
   const { from, to } = monthRange(opts.month)
   const until = to < opts.today ? to : opts.today
@@ -124,7 +126,8 @@ export function monthStats(opts: {
   const earliest = joined && firstClass && firstClass < joined ? firstClass : joined
   const start = earliest && earliest > from ? earliest : from
   const attended = dates.length
-  const scheduled = opts.homeBatch ? scheduledDates(opts.homeBatch.days, start, until).length : null
+  const holds = opts.holds || []
+  const scheduled = opts.homeBatch ? scheduledDates(opts.homeBatch.days, start, until).filter(d => !onHoldOn(holds, d)).length : null
   return { attended, scheduled, from, to }
 }
 
