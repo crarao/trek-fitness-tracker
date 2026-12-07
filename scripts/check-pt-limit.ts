@@ -1,7 +1,7 @@
 // Checks the PT limit helpers (lib/pt-limit.ts). Exits with 1 on a failed check.
 //   npx tsc scripts/check-pt-limit.ts --outDir /tmp/cpl --module commonjs --target es2020 --skipLibCheck && node /tmp/cpl/scripts/check-pt-limit.js
 
-import { ptLimitMessage, ptLimitReached, isPtLimitError, becomesActivePt } from '../lib/pt-limit'
+import { ptLimitMessage, ptLimitReached, isPtLimitError, becomesActivePt, dojoPtLimitWarning } from '../lib/pt-limit'
 
 let failed = 0
 const eq = (label: string, got: unknown, want: unknown) => {
@@ -29,6 +29,14 @@ eq('member → PT', becomesActivePt({ client_type: 'member' }, { client_type: 'p
 eq('archived PT restored', becomesActivePt({ client_type: 'pt', archived_at: '2026-11-01' }, { client_type: 'pt', archived_at: null }), true)
 eq('active PT edited', becomesActivePt({ client_type: 'pt' }, { client_type: 'pt' }), false)
 eq('PT archived', becomesActivePt({ client_type: 'pt' }, { client_type: 'pt', archived_at: '2026-12-02' }), false)
+
+eq('dojo: PT limit empty = fine', dojoPtLimitWarning(true, '150', ''), '')
+eq('dojo: PT = client limit = fine', dojoPtLimitWarning(true, '150', '150'), '')
+eq('dojo: PT above = fine', dojoPtLimitWarning(true, '150', '200'), '')
+eq('dojo: PT below = warning', dojoPtLimitWarning(true, '150', '100'),
+  'Every dojo student counts as PT, so this dojo can only add 100 students, not 150. Leave the PT limit empty or set it to 150.')
+eq('gym: PT below is normal', dojoPtLimitWarning(false, '150', '100'), '')
+eq('dojo: client limit empty = no warning', dojoPtLimitWarning(true, '', '100'), '')
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall ok')

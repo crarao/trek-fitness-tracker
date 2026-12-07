@@ -10,6 +10,7 @@ import CountryCodePicker from '@/app/country-code-picker'
 import { AI_FEATURES, AI_COST_ALERT_INR, USD_TO_INR, inr } from '@/lib/ai-pricing'
 import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTypeLabel } from '@/lib/company-type'
 import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
+import { dojoPtLimitWarning } from '@/lib/pt-limit'
 import BranchesEditor from '@/app/branches-editor'
 import BeltsEditor from '@/app/belts-editor'
 import SubscriptionPaymentsEditor from '@/app/subscription-payments-editor'
@@ -1600,6 +1601,11 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                               className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
                           </div>
                         </div>
+                        {dojoPtLimitWarning(isDojo(editingCompany.business_type), limitInput, ptLimitInput) && (
+                          <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded-lg px-3 py-2 -mt-1" data-testid="dojo-pt-limit-warning">
+                            ⚠️ {dojoPtLimitWarning(isDojo(editingCompany.business_type), limitInput, ptLimitInput)}
+                          </p>
+                        )}
 
                         {/* Settings by who they affect (25 Nov): Account, Staff tools, then Client app setup below.
                             Same columns and the same ON / OFF meaning as before; only the layout and labels changed. */}
