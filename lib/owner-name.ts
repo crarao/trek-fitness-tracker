@@ -6,11 +6,12 @@ export function isPlaceholderOwnerName(name: string | null | undefined): boolean
   return !n || /\sadmin$/i.test(n) || /^admin$/i.test(n)
 }
 
-// The header line under the gym name: "Anand · Owner" / "Suresh · Partner" (first name only, short on phones);
-// just the role when there is no real name; '' for any other role or before the profile has loaded
+// The header line under the gym name: "Anand Rao · Owner" / "Grand Master Kushal · Partner" (the full name as
+// saved, spaces kept, so titles stay; 7 Dec: an owner renamed the dojo to see his own title, which senseis then saw
+// as the dojo's name); just the role when there is no real name; '' for any other role or before the profile has loaded
 export function signedInLabel(role: string | null | undefined, fullName: string | null | undefined): string {
   const word = role === 'partner' ? 'Partner' : role === 'company_admin' ? 'Owner' : ''
   if (!word) return ''
-  const first = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().split(/\s+/)[0]
-  return first ? `${first} · ${word}` : word
+  const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
+  return name ? `${name} · ${word}` : word
 }

@@ -2007,7 +2007,7 @@ export default function CompanyAdminPage() {
                 {clients.length}
               </span>
             </div>
-            <p className="text-xs text-gray-500" data-testid="signed-in-as">{signedInAs || 'Company Admin'}</p>
+            <p className="text-sm text-gray-300" data-testid="signed-in-as">{signedInAs || 'Company Admin'}</p>
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
