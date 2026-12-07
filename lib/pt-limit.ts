@@ -26,3 +26,13 @@ export function becomesActivePt(
   const activePt = (p: { client_type?: string | null; archived_at?: string | null }) => p.client_type === 'pt' && !p.archived_at
   return activePt(after) && !(before && activePt(before))
 }
+
+// Super Admin → Companies → Edit (7 Dec): every dojo student is a PT client, so a dojo's PT limit below its client
+// limit blocks new students early. Inputs are the boxes' text (empty PT limit = no limit). '' = fine.
+export function dojoPtLimitWarning(dojo: boolean, clientLimitText: string, ptLimitText: string): string {
+  if (!dojo || !ptLimitText.trim()) return ''
+  const pt = parseInt(ptLimitText, 10)
+  const clients = parseInt(clientLimitText, 10)
+  if (!Number.isFinite(pt) || !Number.isFinite(clients) || pt >= clients) return ''
+  return `Every dojo student counts as PT, so this dojo can only add ${pt} students, not ${clients}. Leave the PT limit empty or set it to ${clients}.`
+}
