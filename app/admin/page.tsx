@@ -12,6 +12,8 @@ import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTy
 import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
 import BranchesEditor from '@/app/branches-editor'
 import BeltsEditor from '@/app/belts-editor'
+import SubscriptionPaymentsEditor from '@/app/subscription-payments-editor'
+import MoneyTab from '@/app/admin/money-tab'
 import { cleanUpiId, upiProblem } from '@/lib/guardian'
 import { slugFromName, cleanSlugInput, slugProblem, slugTaken, slugTakenMessage, isSlugConflict, loginLinkPreview } from '@/lib/company-slug'
 import { gymAddress } from '@/lib/tenant'
@@ -163,7 +165,7 @@ export default function AdminPage() {
   }
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'companies' | 'clients' | 'requests'>('dashboard')
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'companies' | 'clients' | 'requests'>('dashboard')
   // Dashboard + Clients tab data: all memberships (super admin can read them) and plans assigned per company
   const [memberships, setMemberships] = useState<AdminMembership[]>([])
   const [planRows, setPlanRows] = useState<UsagePlan[] | null>(null)
@@ -900,13 +902,15 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
 
         {/* Tabs */}
         <div className="flex flex-wrap gap-1 bg-gray-900 p-1 rounded-xl border border-gray-800 mb-6 w-fit max-w-full">
-          {(['dashboard', 'companies', 'clients', 'requests'] as const).map(tab => (
+          {(['dashboard', 'money', 'companies', 'clients', 'requests'] as const).map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab)}
               className={`px-5 py-2 text-sm font-medium rounded-lg transition ${activeTab === tab
                 ? 'bg-orange-500 text-white'
                 : 'text-gray-400 hover:text-white'}`}>
               {tab === 'dashboard'
                 ? 'Dashboard'
+                : tab === 'money'
+                ? 'Money'
                 : tab === 'companies'
                 ? `Companies (${companies.length})`
                 : tab === 'clients'
@@ -915,6 +919,9 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
             </button>
           ))}
         </div>
+
+        {/* MONEY TAB — CoachBoard income per month from the payments recorded per company (app/admin/money-tab.tsx) */}
+        {activeTab === 'money' && <MoneyTab companies={companies} country="IN" onOpenCompany={openCompany} />}
 
         {/* DASHBOARD TAB — real (non-test) companies: are they using it, and what to do next */}
         {activeTab === 'dashboard' && (() => {
@@ -1563,6 +1570,20 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                           className="text-xs text-yellow-500 hover:text-yellow-400 border border-yellow-900 hover:border-yellow-500 px-3 py-1.5 rounded-lg transition">
                           Remove Trial (Paid Customer)
                         </button>
+
+                        {/* CoachBoard payments (6 Dec): what this gym paid and for which period; the gym sees it read-only
+                            on /company/billing. Saves straight away (not with Save Changes) */}
+                        <div>
+                          <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">CoachBoard payments <span className="normal-case text-gray-600">— save straight away, the gym sees them</span></label>
+                          <SubscriptionPaymentsEditor
+                            company={editingCompany}
+                            country={normalizeCountry(editingCompany.country)}
+                            onCompanyChange={sub => {
+                              setEditingCompany(c => (c && c.id === editingCompany.id ? { ...c, ...sub } : c))
+                              setCompanies(cs => cs.map(c => (c.id === editingCompany.id ? { ...c, ...sub } : c)))
+                            }}
+                            onSaved={(text, kind) => showToast(text, kind)} />
+                        </div>
 
                         <div className="grid grid-cols-2 gap-3">
                           <div>

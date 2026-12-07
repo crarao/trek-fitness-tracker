@@ -21,7 +21,7 @@ import { tenantSlugFromHost, rootHost } from '@/lib/tenant'
 //   /company/activities company_admin, partner         (dojo class activities; senseis tick them on the roll call)
 //   /company/holidays  company_admin, partner          (dojo holiday calendar)
 //   /company/absentees company_admin, partner          (today's absentees, WhatsApp to parents)
-//   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today)
+//   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
 

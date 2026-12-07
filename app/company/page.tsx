@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import { formatMoney, formatMoneyCompact, currencySymbol, groupByCurrency, formatMoneyByCurrency, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, loginMethod, phonePlaceholder, daysUntil, localDateIso, parseDate } from '@/lib/locale'
+import { paymentBanner } from '@/lib/subscription-payments'
 import { type PhoneCountry, validLocalDigits, clientPhoneValue, displayPhone, splitE164, staffLogin, isPhoneLogin, phoneHint, shownEmail, normalizeUsername, usernameProblem, usernameEmail, usernameOf } from '@/lib/phone'
 import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import CountryCodePicker from '@/app/country-code-picker'
@@ -157,6 +158,8 @@ export default function CompanyAdminPage() {
   const [clientLimit, setClientLimit] = useState<number>(50)
   const [ptLimit, setPtLimit] = useState<number | null>(null)
   const [trialInfo, setTrialInfo] = useState<{ trial_end: string; is_active: boolean; is_trial: boolean } | null>(null)
+  // Last day covered by a CoachBoard payment (db/2026-12-06-subscription-payments.md); null = none / table not there yet
+  const [paidUntilDate, setPaidUntilDate] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [newClient, setNewClient] = useState({
     full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
@@ -263,6 +266,10 @@ export default function CompanyAdminPage() {
     fetchClients(profile.company_id)
     fetchLeadStats(profile.company_id)
     fetchCoaches(profile.company_id)
+    // CoachBoard payments: only the latest period end, for the Plan card. An error = table not there yet: no line
+    supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
+      .is('voided_at', null).order('period_end', { ascending: false }).limit(1)
+      .then(({ data, error }) => { if (!error) setPaidUntilDate((data?.[0] as { period_end?: string } | undefined)?.period_end ?? null) })
     // Do the guardian columns exist yet? A column error before db/2026-11-03-guardian.md runs (then the fields stay hidden)
     const guardianProbe = supabase.from('profiles').select('guardian_phone').limit(1)
       .then(({ error }) => { setGuardianColumns(!error); return !error })
@@ -1157,8 +1164,9 @@ export default function CompanyAdminPage() {
   )
   const subscriptionBanners = (
     <>
-      {/* Subscription banners */}
-      {trialInfo?.is_active && (trialDaysLeft() ?? 0) > 0 && (trialDaysLeft() ?? 0) <= 20 && (
+      {/* Subscription banners. Once a CoachBoard payment exists, the paid period's banner below replaces the 20-day
+          "Subscription renews" one (trials keep theirs) */}
+      {trialInfo?.is_active && (trialDaysLeft() ?? 0) > 0 && (trialDaysLeft() ?? 0) <= 20 && (trialInfo.is_trial || !paidUntilDate) && (
         <div className="mx-4 sm:mx-8 mt-4 bg-amber-950 border border-amber-800 rounded-xl px-5 py-3">
           <p className="text-amber-400 text-sm">
             {trialInfo.is_trial
@@ -1175,6 +1183,26 @@ export default function CompanyAdminPage() {
           </p>
         </div>
       )}
+      {/* Paid period (CoachBoard payments): amber from 7 days before its last day, red once it has ended
+          (not when the red "expired" banner above already shows). Tap = /company/billing */}
+      {(() => {
+        const b = trialInfo?.is_active === false ? null : paymentBanner(paidUntilDate, localDateIso())
+        if (!b || !paidUntilDate) return null
+        if (b.kind === 'ended' && trialDaysLeft() !== null && (trialDaysLeft() as number) <= 0) return null
+        const until = formatDate(paidUntilDate, country, 'medium')
+        const due = b.kind === 'due'
+        return (
+          <button type="button" onClick={() => router.push('/company/billing')} data-testid="payment-banner"
+            className={`block w-[calc(100%-2rem)] sm:w-[calc(100%-4rem)] text-left mx-4 sm:mx-8 mt-4 rounded-xl px-5 py-3 border ${due ? 'bg-amber-950 border-amber-800' : 'bg-red-950 border-red-800'}`}>
+            <p className={`text-sm ${due ? 'text-amber-400' : 'text-red-400'}`}>
+              {due
+                ? `📅 Your CoachBoard plan is paid until ${until} (${b.daysLeft === 1 ? 'last day today' : `${b.daysLeft} days left`}). Contact CoachBoard to renew.`
+                : `🔒 Your CoachBoard payment period ended on ${until}. Contact CoachBoard to renew.`}
+              <span className="text-orange-300"> Payments →</span>
+            </p>
+          </button>
+        )
+      })()}
 
     </>
   )
@@ -1428,6 +1456,7 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   ) : null
+  // Tap = /company/billing (plan + CoachBoard payments, read-only). Also shown with no end date once a payment exists
   const subscriptionStatus = trialInfo?.trial_end ? (
         <div className="px-4 sm:px-8 pt-3">
           {(() => {
@@ -1438,20 +1467,33 @@ export default function CompanyAdminPage() {
             const color = overdue ? 'text-red-400' : days <= 20 ? 'text-amber-400' : 'text-green-400'
             const borderColor = overdue ? 'border-red-900/50' : days <= 20 ? 'border-amber-900/50' : 'border-gray-800'
             return (
-              <div className={`bg-gray-900 border ${borderColor} rounded-2xl px-5 py-3.5 flex items-center justify-between`}>
+              <button type="button" onClick={() => router.push('/company/billing')} data-testid="plan-card"
+                className={`w-full text-left bg-gray-900 border ${borderColor} hover:border-gray-600 rounded-2xl px-5 py-3.5 flex items-center justify-between`}>
                 <div>
                   <p className="text-xs text-gray-500 uppercase tracking-wider">CoachBoard Plan</p>
                   <p className="text-sm text-white mt-0.5">
                     {trialInfo.is_trial ? 'Trial' : 'Subscription'} · expires {expiry}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {paidUntilDate ? `Paid until ${formatDate(paidUntilDate, country, 'medium')} · ` : ''}<span className="text-orange-400">Payments →</span>
                   </p>
                 </div>
                 <div className="text-right">
                   <p className={`text-2xl font-bold ${color}`}>{overdue ? 1 - days : days}</p>
                   <p className="text-xs text-gray-500">{overdue ? (1 - days === 1 ? 'day overdue' : 'days overdue') : days === 1 ? 'day left (last day)' : 'days left'}</p>
                 </div>
-              </div>
+              </button>
             )
           })()}
+        </div>
+  ) : paidUntilDate ? (
+        <div className="px-4 sm:px-8 pt-3">
+          <button type="button" onClick={() => router.push('/company/billing')} data-testid="plan-card"
+            className="w-full text-left bg-gray-900 border border-gray-800 hover:border-gray-600 rounded-2xl px-5 py-3.5">
+            <p className="text-xs text-gray-500 uppercase tracking-wider">CoachBoard Plan</p>
+            <p className="text-sm text-white mt-0.5">Paid until {formatDate(paidUntilDate, country, 'medium')}</p>
+            <p className="text-xs text-orange-400 mt-0.5">Payments →</p>
+          </button>
         </div>
   ) : null
   const planBreakdown = (

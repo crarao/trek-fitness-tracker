@@ -65,6 +65,9 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-leads')).toContainText('QA Lead')
     await page.goto(gymUrl('qagym', '/company/today'))
     await expect(page.getByTestId('page-today')).toBeVisible()
+    // CoachBoard plan & payments (read-only; before db/2026-12-06-subscription-payments.md it says "not set up yet")
+    await page.goto(gymUrl('qagym', '/company/billing'))
+    await expect(page.getByTestId('page-billing')).toBeVisible()
   })
 
   test('S9 partner @smoke', async ({ page }) => {
@@ -150,6 +153,9 @@ test.describe('@smoke', () => {
     await submitLogin(page, id!, password!)
     await page.waitForURL(url => url.pathname === '/admin', { timeout: 30_000 })
     await expect(page.getByTestId('page-admin')).toBeVisible()
+    // Money tab (CoachBoard income per month, read-only)
+    await page.getByRole('button', { name: 'Money', exact: true }).click()
+    await expect(page.getByTestId('money-tab')).toBeVisible()
     await page.getByRole('button', { name: /^Companies/ }).click()
     // The three QA companies (QA Gym, the solo coach, the dojo): each marked as a test account
     const qaRows = page.locator('[id^="company-"]').filter({ hasText: /\bQA\b/ })
