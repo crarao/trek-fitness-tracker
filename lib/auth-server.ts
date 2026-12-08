@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
+import { staffCan, PARTNER_OFF_MESSAGE, type PermissionKey } from '@/lib/staff-permissions'
 
 export type Role = 'super_admin' | 'company_admin' | 'partner' | 'client' | 'coach'
 
@@ -11,6 +12,8 @@ export type Caller = {
   userId: string
   role: Role
   companyId: string | null
+  // profiles.staff_permissions (managers = role 'partner'; null = everything allowed). Read with callerCan().
+  permissions: unknown
 }
 
 export const STAFF: Role[] = ['super_admin', 'company_admin', 'partner']
@@ -65,7 +68,8 @@ export async function getCaller(
 
   const { data: profile } = await adminClient()
     .from('profiles')
-    .select('role, company_id, archived_at')
+    // '*' so this keeps working before the staff_permissions column exists
+    .select('*')
     .eq('id', user.id)
     .single()
 
@@ -82,7 +86,27 @@ export async function getCaller(
     return { caller: null, error: NextResponse.json({ error: CLIENT_OFF_MESSAGE }, { status: 403 }) }
   }
 
-  return { caller: { userId: user.id, role, companyId: profile?.company_id ?? null }, error: null }
+  // A manager (partner) the owner turned off: same field, plus an Auth ban (/api/managers)
+  if (role === 'partner' && profile?.archived_at) {
+    return { caller: null, error: NextResponse.json({ error: PARTNER_OFF_MESSAGE }, { status: 403 }) }
+  }
+
+  return {
+    caller: { userId: user.id, role, companyId: profile?.company_id ?? null, permissions: profile?.staff_permissions ?? null },
+    error: null,
+  }
+}
+
+// May this caller use this part of the app? Owner and super admin always; a manager by their switches
+// (lib/staff-permissions.ts); coaches only for training (their own fixed rules apply on top).
+export function callerCan(caller: Caller, key: PermissionKey): boolean {
+  if (caller.role === 'coach') return key === 'training'
+  return staffCan(caller.role, caller.permissions, key)
+}
+
+// Ready-made 403 for a manager whose switch is off
+export function notPermitted(what: string) {
+  return NextResponse.json({ error: `${what} is turned off for your login. Ask the gym owner.` }, { status: 403 })
 }
 
 export function forbidden() {

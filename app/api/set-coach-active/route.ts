@@ -6,12 +6,13 @@
 //  - On: archived_at cleared and the ban lifted
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, forbidden } from '@/lib/auth-server'
+import { getCaller, STAFF, forbidden, callerCan, notPermitted } from '@/lib/auth-server'
 import { isCoachCompany, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
 
 export async function POST(request: Request) {
   const { caller, error: callerError } = await getCaller(STAFF)
   if (callerError) return callerError
+  if (!callerCan(caller, 'coaches')) return notPermitted('Managing coaches')
 
   const { coachId, active } = await request.json()
   if (typeof coachId !== 'string' || typeof active !== 'boolean') {

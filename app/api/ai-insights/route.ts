@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse } from 'next/server'
-import { getCaller } from '@/lib/auth-server'
+import { getCaller, callerCan, notPermitted } from '@/lib/auth-server'
 import { recordAiUsage } from '@/lib/ai-usage'
 import { createClient } from '@supabase/supabase-js'
 import { getClientSettings, isSelfTraining } from '@/lib/clientSettings'
@@ -9,6 +9,7 @@ export async function POST(request: Request) {
   // Must be logged in (clients request their own insights; staff may too)
   const { caller, error: authError } = await getCaller(['client', 'company_admin', 'partner', 'super_admin'])
   if (authError) return authError
+  if (caller.role === 'partner' && !callerCan(caller, 'training')) return notPermitted('Plans and training')
 
   try {
     const { sessions, goal, clientName } = await request.json()

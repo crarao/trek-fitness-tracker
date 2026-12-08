@@ -8,7 +8,7 @@
 // SQL: db/2026-12-07-staff-photos.md (profiles.photo_url, companies.staff_photos_enabled).
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, forbidden } from '@/lib/auth-server'
+import { getCaller, forbidden, callerCan } from '@/lib/auth-server'
 import { MAX_UPLOAD_BYTES } from '@/lib/staff-photo'
 
 const STAFF_ROLES = ['company_admin', 'partner', 'coach']
@@ -40,7 +40,8 @@ export async function POST(request: Request) {
   const own = profileId === caller.userId
   const allowed = own
     || caller.role === 'super_admin'
-    || ((caller.role === 'company_admin' || caller.role === 'partner') && target.role === 'coach' && target.company_id === caller.companyId)
+    || ((caller.role === 'company_admin' || caller.role === 'partner') && target.role === 'coach' && target.company_id === caller.companyId
+        && callerCan(caller, 'coaches'))
   if (!allowed) return forbidden()
 
   // The gym's Staff photos switch (super admin, Companies → Edit → Staff tools). Off = no new photos; Remove still works

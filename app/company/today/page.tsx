@@ -20,6 +20,7 @@ import { loadGymStaff, type GymStaff } from '@/lib/gym-staff'
 import { type CoachClient, type CoachPlan, type CoachSession } from '@/lib/coach-today'
 import { type ScheduleRow, type ScheduleMembership, buildDaySchedule, forCoach, timeLabel, hourLabel } from '@/lib/today-schedule'
 import { loadHolds, notOnHold } from '@/lib/holds'
+import { staffCan } from '@/lib/staff-permissions'
 
 export default function TodaySchedulePage() {
   return (
@@ -50,6 +51,7 @@ function TodaySchedule() {
   const [coachFilter, setCoachFilter] = useState<string | null>(null)
   const [nowMinutes, setNowMinutes] = useState(nowMinutesOf)
   const companyId = useRef<string | null>(null)
+  const moneyOk = useRef(true)
 
   // Statuses move from Expected to Not logged as the day goes on
   useEffect(() => {
@@ -66,7 +68,8 @@ function TodaySchedule() {
         const user = session?.user
         if (!user) { router.push('/login'); return }
         const { data: profile } = await supabase.from('profiles')
-          .select('id, company_id, companies:company_id(*)').eq('id', user.id).single()
+          // * so staff_permissions (manager switches) is read once its column exists
+          .select('*, companies:company_id(*)').eq('id', user.id).single()
         if (!profile?.company_id) { router.push('/login'); return }
         const co = (profile as unknown as { companies: { country?: string | null; business_type?: string | null; company_type?: string | null; client_module_enabled?: boolean | null } | null }).companies
         if (!live) return
@@ -77,12 +80,16 @@ function TodaySchedule() {
           return
         }
         companyId.current = profile.company_id as string
+        // A manager without money reads plan dates through rpc('gym_membership_status') (no amounts)
+        moneyOk.current = staffCan((profile as { role?: string }).role, (profile as { staff_permissions?: unknown }).staff_permissions, 'money')
       }
       const cId = companyId.current
       const [clientsRes, memRes, plansRes, sessionsRes, staffList, holdRes] = await Promise.all([
         supabase.from('profiles').select('id, full_name, phone, primary_coach_id, archived_at, client_type')
           .eq('company_id', cId).eq('role', 'client').eq('client_type', 'pt').is('archived_at', null).order('full_name'),
-        supabase.from('memberships').select('profile_id, start_date, end_date').eq('company_id', cId),
+        moneyOk.current
+          ? supabase.from('memberships').select('profile_id, start_date, end_date').eq('company_id', cId)
+          : supabase.rpc('gym_membership_status'),
         // A plan covers 7 days from its start, so only plans that started in the 6 days up to the date
         supabase.from('weekly_plans').select('id, client_id, week_start, plan_details, plan_json, workout_time')
           .gte('week_start', addDays(date, -6)).lte('week_start', date),

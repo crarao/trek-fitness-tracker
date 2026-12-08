@@ -41,6 +41,7 @@ import BeltChip from '@/app/belt-chip'
 import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
+import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
@@ -340,6 +341,7 @@ export default function ClientDetailPage() {
     writeTickNames(key, list.length > 0)
   }
   const toggleCoachTick = (planId: string, day: string, i: number) => {
+    if (trainingOff()) return
     const key = `${planId}:${day}`
     // Ticking starts logging this day: open its form so the sticky Save bar shows (17 Nov, FitLoft)
     // A day saved earlier today: the form adds to that session instead of starting a second one
@@ -457,6 +459,13 @@ export default function ClientDetailPage() {
   // Who is looking (#40). A coach never queries memberships (no access) and gets no member admin controls.
   const [viewerId, setViewerId] = useState<string | null>(null)
   const [isCoach, setIsCoach] = useState(false)
+  // A manager's switches (role partner, profiles.staff_permissions; lib/staff-permissions.ts, 8 Dec #125). Owner: all.
+  // Until the viewer has loaded: allowed (the database refuses anyway; avoids buttons flickering in).
+  const [viewerAccess, setViewerAccess] = useState<{ role: string; perms: unknown } | null>(null)
+  const vcan = (key: PermissionKey) => !viewerAccess || viewerAccess.role === 'coach' || staffCan(viewerAccess.role, viewerAccess.perms, key)
+  const canMoney = !isCoach && vcan('money')
+  const canMembers = !isCoach && vcan('members')
+  const canTraining = vcan('training')
   // Archive sheet (Left on, default today); only once profiles.left_on exists
   const [archiveAsk, setArchiveAsk] = useState(false)
   const [archiveLeftOn, setArchiveLeftOn] = useState('')
@@ -466,15 +475,17 @@ export default function ClientDetailPage() {
   const [holdAsk, setHoldAsk] = useState<null | { from: string; back: string; reason: string; note: string; exams: { id: string; exam_id: string; exam_date: string }[] }>(null)
   const [backAsk, setBackAsk] = useState<null | { back: string; extend: string; noExtend: boolean }>(null)
   const [savingHold, setSavingHold] = useState(false)
-  const viewerPromise = useRef<Promise<{ id: string; full_name: string; role: string; company_id: string | null } | null> | null>(null)
+  const viewerPromise = useRef<Promise<{ id: string; full_name: string; role: string; company_id: string | null; staff_permissions: unknown } | null> | null>(null)
   const getViewer = () => {
     viewerPromise.current ??= (async () => {
       // getSession reads the saved login locally (the proxy already verified it with Supabase)
       const { data: { session } } = await supabase.auth.getSession()
       const user = session?.user
       if (!user) return null
-      const { data } = await supabase.from('profiles').select('full_name, role, company_id').eq('id', user.id).single()
-      return { id: user.id, full_name: data?.full_name || '', role: data?.role || '', company_id: data?.company_id ?? null }
+      // * so staff_permissions (manager switches) is read once its column exists
+      const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+      return { id: user.id, full_name: data?.full_name || '', role: data?.role || '', company_id: data?.company_id ?? null,
+        staff_permissions: (data as { staff_permissions?: unknown } | null)?.staff_permissions ?? null }
     })()
     return viewerPromise.current
   }
@@ -520,6 +531,7 @@ export default function ClientDetailPage() {
       setCoachName(data.full_name)
       setViewerId(data.id)
       setIsCoach(data.role === 'coach')
+      setViewerAccess({ role: data.role, perms: data.staff_permissions })
       try { if (localStorage.getItem(`bys-collapsed:${data.id}`) === '1') setBysOpen(false) } catch { /* storage unavailable */ }
       if (!data.company_id) return
       // Through gym_staff() (coaches can't read owner / partner rows directly)
@@ -587,6 +599,12 @@ export default function ClientDetailPage() {
   const weekKcal = sessions.filter(s => s.session_date >= weekStartIso).reduce((n, s) => n + (sessionKcal(s) || 0), 0)
   const lastWeekKcal = sessions.filter(s => s.session_date >= lastWeekStartIso && s.session_date < weekStartIso).reduce((n, s) => n + (sessionKcal(s) || 0), 0)
 
+  // A manager with Plans and training off: say so instead of opening a form the database would refuse
+  const trainingOff = () => {
+    if (canTraining) return false
+    showToast('Plans and training are turned off for your login. Ask the gym owner.', 'error')
+    return true
+  }
   const showToast = (text: string, kind: 'success' | 'error' = 'success') => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
     setToast({ text, kind })
@@ -698,6 +716,15 @@ export default function ClientDetailPage() {
           setMemberships(row?.start_date && row.end_date
             ? [{ id: 'status', plan_type: row.plan_type || '', amount_paid: 0, start_date: row.start_date, end_date: row.end_date }]
             : [])
+          return
+        }
+        // A manager without money: plan + dates of every row, no amounts (rpc gym_membership_status)
+        const v = await getViewer()
+        if (v && !staffCan(v.role, v.staff_permissions, 'money')) {
+          const { data: rows, error: rowsError } = await supabase.rpc('gym_membership_status')
+          if (rowsError) console.error('Membership status error:', rowsError)
+          setMemberships(((rows || []) as (Membership & { profile_id: string })[])
+            .filter(m => m.profile_id === clientId).map(m => ({ ...m, amount_paid: null as unknown as number })))
           return
         }
         const { data: membershipsData } = await supabase
@@ -828,6 +855,7 @@ export default function ClientDetailPage() {
   // Returns the ticks in force for the form, so a tick that opened it is added on top of them.
   // addTo = the session saved earlier today for this day: the form edits it and Save adds the new ticks to it
   const openMarkForm = (key: string, addTo: Session | null = null): number[] => {
+    if (trainingOff()) return []
     setMarkError('')
     setMarkAgainKey(null)
     setMarkKey(key)
@@ -1384,6 +1412,7 @@ export default function ClientDetailPage() {
 
   // + New plan sheet. Week starts today when no plan covers today, else the day after this week's plan ends.
   const openNewPlanSheet = () => {
+    if (trainingOff()) return
     const cur = currentPlan(plans)
     setSheetWeek(cur ? isoAdd(cur.week_start, 7) : localToday())
     setPlanError('')
@@ -1771,6 +1800,7 @@ const cancelGeneratePlan = () => {
 
 
   const handleSaveFeedback = async (sessionId: string) => {
+    if (trainingOff()) return
     const existing = feedback.find(f => f.session_id === sessionId)
     if (existing) {
       await supabase.from('session_feedback')
@@ -2065,7 +2095,10 @@ const handleResetPassword = async () => {
     setSavingHold(true)
     // Move the current plan's end date first (same row as Correct current), then close the hold
     if (extend > 0 && latest && latest.id !== 'status') {
-      const { error } = await supabase.from('memberships').update({ end_date: addDaysIso(latest.end_date, extend) }).eq('id', latest.id)
+      // A manager without money can't read the row back, so the end date moves through rpc('extend_membership_end')
+      const { error } = canMoney
+        ? await supabase.from('memberships').update({ end_date: addDaysIso(latest.end_date, extend) }).eq('id', latest.id)
+        : await supabase.rpc('extend_membership_end', { p_membership_id: latest.id, p_end_date: addDaysIso(latest.end_date, extend) })
       if (error) { setSavingHold(false); showToast("Couldn't move the plan end date: " + error.message, 'error'); return }
     }
     const { data, error } = await supabase.from('member_holds')
@@ -2955,8 +2988,9 @@ const handleResetPassword = async () => {
                   {/* How they log in, next to Reset password (moved up from Profile → Contact; the coach is asked "what was my username?") */}
                   {loginText && <p className="text-xs text-gray-500 mt-0.5" data-testid="client-login">{loginText}</p>}
                 </div>
-                {/* Member admin (reset password, edit / renew, archive, delete): owner and partners only */}
-                {!isCoach && (
+                {/* Member admin (reset password, edit / renew, archive, delete): owner and partners only
+                    (a manager only with Add and edit members on) */}
+                {canMembers && (
                   <div className="relative shrink-0">
                     <button type="button" onClick={() => setHeaderMenuOpen(o => !o)} aria-label="Member actions"
                       aria-haspopup="menu" aria-expanded={headerMenuOpen}
@@ -3133,7 +3167,8 @@ const handleResetPassword = async () => {
               </div>
               {memberships[0] && (
                 <div className="flex gap-1 bg-gray-800 p-1 rounded-xl w-fit" role="tablist">
-                  {(['renew', 'correct'] as const).map(mode => (
+                  {/* Correct changes a saved amount: only with money (a manager without it renews only) */}
+                  {(canMoney ? ['renew', 'correct'] as const : ['renew'] as const).map(mode => (
                     <button key={mode} role="tab" aria-selected={membershipMode === mode}
                       onClick={() => switchMembershipMode(mode)}
                       className={`px-4 py-1.5 text-xs font-medium rounded-lg transition ${membershipMode === mode ? 'bg-orange-500 text-white' : 'text-gray-400 hover:text-white'}`}>
@@ -3310,7 +3345,7 @@ const handleResetPassword = async () => {
               <p className="text-2xl font-bold text-orange-500">{memberships[0]?.plan_type || '—'}</p>
               <p className="text-xs text-gray-500 mt-1">Current Plan</p>
               {memberships[0] && (
-                <p className="text-xs text-gray-600 mt-1">{moneyOf(memberships[0])}</p>
+                canMoney && <p className="text-xs text-gray-600 mt-1">{moneyOf(memberships[0])}</p>
               )}
               {memberships[0] && (
                 <p className="text-xs text-gray-600 mt-1">
@@ -3625,7 +3660,7 @@ const handleResetPassword = async () => {
                 const item = 'w-full text-left px-4 min-h-[44px] text-sm hover:bg-gray-800 transition flex items-center'
                 return (
                   <div className="relative shrink-0">
-                    <button type="button" onClick={e => { e.stopPropagation(); setPlanMenuId(planMenuId === plan.id ? null : plan.id) }}
+                    <button type="button" onClick={e => { e.stopPropagation(); if (trainingOff()) return; setPlanMenuId(planMenuId === plan.id ? null : plan.id) }}
                       aria-label={`Plan actions for week of ${formatWeekStart(plan.week_start)}`} aria-haspopup="menu" aria-expanded={planMenuId === plan.id}
                       className="w-11 h-11 -mr-2 flex items-center justify-center text-gray-400 hover:text-white rounded-xl hover:bg-gray-800 transition text-xl leading-none">
                       ⋯
@@ -4155,7 +4190,7 @@ const handleResetPassword = async () => {
                         <p className="text-xs text-gray-300 whitespace-pre-wrap">{fb.admin_feedback}</p>
                       </div>
                     )}
-                    {(client as any)?.companies?.feedback_enabled !== false && !isCoach && (
+                    {(client as any)?.companies?.feedback_enabled !== false && !isCoach && canTraining && (
                     <div className="border-t border-gray-800 pt-3">
                       <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Your feedback</label>
                       <textarea
@@ -4287,7 +4322,7 @@ const handleResetPassword = async () => {
                     </div>
                     <div className="text-right">
                       <p className={`text-sm font-bold ${color}`}>{Math.abs(days)} {days < 0 ? 'days overdue' : 'days left'}</p>
-                      {!isCoach && <p className="text-xs text-gray-500">{moneyOf(m)}</p>}
+                      {canMoney && <p className="text-xs text-gray-500">{moneyOf(m)}</p>}
                     </div>
                   </div>
                   <div className="w-full bg-gray-700 rounded-full h-1.5">
@@ -4302,7 +4337,7 @@ const handleResetPassword = async () => {
                 {memberships.slice(1).map(m => (
                   <div key={m.id} className="flex justify-between items-center text-xs text-gray-500">
                     <span>{m.plan_type} · {formatDate(m.start_date, country, 'monthYear')} – {formatDate(m.end_date, country, 'monthYear')}</span>
-                    <span>{moneyOf(m)}</span>
+                    {canMoney && <span>{moneyOf(m)}</span>}
                   </div>
                 ))}
               </div>
@@ -4317,7 +4352,7 @@ const handleResetPassword = async () => {
       {/* Card header with Edit button */}
       <div className="flex justify-between items-center">
         <h2 className="font-semibold text-white">{dojo ? `${memberWord(dojoType).one} Profile` : 'Client Fitness Profile'}</h2>
-        {!isCoach && <button data-testid="profile-edit"
+        {canMembers && <button data-testid="profile-edit"
           onClick={() => {
             if (editingClientProfile) {
               setEditingClientProfile(false)

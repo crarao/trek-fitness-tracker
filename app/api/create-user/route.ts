@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, forbidden, checkPrimaryCoach } from '@/lib/auth-server'
+import { getCaller, STAFF, forbidden, checkPrimaryCoach, callerCan, notPermitted } from '@/lib/auth-server'
+import { normalizePermissions, partnerWord } from '@/lib/staff-permissions'
 import { isCoachCompany, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
 import { COUNTRIES } from '@/lib/locale'
 import { NO_LOGIN_DOMAIN, generatedStudentLogin, splitE164, toE164, normalizeUsername, usernameEmail, usernameProblem } from '@/lib/phone'
@@ -46,9 +47,17 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   // Coaches don't count toward client_limit (that count filters role = 'client').
   const { caller, error: callerError } = await getCaller(STAFF)
   if (callerError) return callerError
-  if (caller.role !== 'super_admin' && (!['client', 'coach'].includes(role) || company_id !== caller.companyId)) {
+  // The owner also adds managers (role 'partner', 8 Dec, #125); a manager never adds managers
+  const staffAllowed = caller.role === 'company_admin' ? ['client', 'coach', 'partner'] : ['client', 'coach']
+  if (caller.role !== 'super_admin' && (!staffAllowed.includes(role) || company_id !== caller.companyId)) {
     return forbidden()
   }
+  // A manager by their switches (lib/staff-permissions.ts)
+  if (role === 'client' && !callerCan(caller, 'members')) return notPermitted('Adding members')
+  if (role === 'coach' && !callerCan(caller, 'coaches')) return notPermitted('Managing coaches')
+  // What a new manager may do: only sent once profiles.staff_permissions exists (the Managers section probes it)
+  const staffPermissions = role === 'partner' && body.staff_permissions && typeof body.staff_permissions === 'object'
+    ? normalizePermissions(body.staff_permissions) : null
 
   // Individual coach companies (companies.company_type = 'coach') have no coach or partner logins, for super admin too.
   // select('*') so this still works before the company_type column exists (then every company is a gym).
@@ -229,13 +238,13 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   // Owner-level partner logins are capped per company (companies.partner_limit, default 2), for super admin too
   if (role === 'partner') {
     const [{ data: company }, { count }] = await Promise.all([
-      supabaseAdmin.from('companies').select('partner_limit').eq('id', company_id).single(),
+      supabaseAdmin.from('companies').select('*').eq('id', company_id).single(),
       supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
         .eq('company_id', company_id).eq('role', 'partner').is('archived_at', null),
     ])
     const limit = company?.partner_limit ?? 2
     if ((count ?? 0) >= limit) {
-      return NextResponse.json({ error: `Partner limit reached (${limit})` }, { status: 400 })
+      return NextResponse.json({ error: `${partnerWord(company)} limit reached (${limit}). Contact CoachBoard to add more.` }, { status: 400 })
     }
   }
 
@@ -272,6 +281,7 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
   ...placement,
   ...belt,
   ...(primaryCoachId ? { primary_coach_id: primaryCoachId } : {}),
+  ...(staffPermissions ? { staff_permissions: staffPermissions } : {}),
   // Self-training member (24 Nov, supabase/migrations/20261124120000_self_training_flag.sql): only sent by the app
   // once the column exists; never for PT clients or dojo students
   ...(role === 'client' && body.self_training === true && (client_type || 'member') !== 'pt'

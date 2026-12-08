@@ -31,6 +31,8 @@ import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn }
 import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
 import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
+import ManagersSection from './managers-section'
+import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
 import PlanMeterCard from '@/app/plan-meter-card'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
@@ -146,6 +148,15 @@ export default function CompanyAdminPage() {
   const [batchesChecked, setBatchesChecked] = useState(false)
   // profiles.role of the person logged in (company_admin = Owner, partner = Partner): shown on the dojo home
   const [myRole, setMyRole] = useState<string | null>(null)
+  // Manager switches (profiles.staff_permissions, lib/staff-permissions.ts; 8 Dec #125). The owner has everything;
+  // a manager (role partner) has what the owner allowed. The database enforces the same switches.
+  const [myPerms, setMyPerms] = useState<unknown>(null)
+  const can = (key: PermissionKey) => staffCan(myRole, myPerms, key)
+  // Memberships with amounts (money on) or plan + dates only from rpc('gym_membership_status') (money off)
+  const moneyRef = useRef(true)
+  // The gym's word for a manager (companies.partner_word, super admin) and how many it may have (partner_limit)
+  const [managerWord, setManagerWord] = useState({ one: 'Partner', many: 'Partners' })
+  const [partnerLimit, setPartnerLimit] = useState(2)
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
   // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
@@ -273,8 +284,9 @@ export default function CompanyAdminPage() {
     // Profile + company in one request
     const { data: profile } = await supabase
       .from('profiles')
-      // companies(*) so the company_type column is read without breaking before its SQL runs
-      .select('company_id, role, full_name, companies:company_id(*)')
+      // * and companies(*) so new columns (company_type, staff_permissions, partner_word) are read without breaking
+      // before their SQL runs
+      .select('*, companies:company_id(*)')
       .eq('id', user.id)
       .single()
 
@@ -282,6 +294,13 @@ export default function CompanyAdminPage() {
 
     setCompanyId(profile.company_id)
     setMyRole((profile as { role?: string | null }).role ?? null)
+    const perms = (profile as { staff_permissions?: unknown }).staff_permissions ?? null
+    setMyPerms(perms)
+    const myRoleNow = (profile as { role?: string | null }).role ?? null
+    moneyRef.current = staffCan(myRoleNow, perms, 'money')
+    const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null } | null }).companies
+    setManagerWord({ one: partnerWord(companyWords), many: partnerWordPlural(companyWords) })
+    setPartnerLimit(companyWords?.partner_limit ?? 2)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     setMyId(user.id)
     // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there (an error = not yet)
@@ -292,10 +311,11 @@ export default function CompanyAdminPage() {
     })
     // Start loading members straight away, in parallel with setting up the header
     fetchClients(profile.company_id)
-    fetchLeadStats(profile.company_id)
+    if (staffCan(myRoleNow, perms, 'leads')) fetchLeadStats(profile.company_id)
     fetchCoaches(profile.company_id)
     // CoachBoard payments: only the latest period end, for the Plan card. An error = table not there yet: no line
-    supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
+    // (a manager without money: the database gives none, so nothing is asked)
+    if (moneyRef.current) supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
       .is('voided_at', null).order('period_end', { ascending: false }).limit(1)
       .then(({ data, error }) => { if (!error) setPaidUntilDate((data?.[0] as { period_end?: string } | undefined)?.period_end ?? null) })
     // Do the guardian columns exist yet? A column error before db/2026-11-03-guardian.md runs (then the fields stay hidden)
@@ -411,6 +431,14 @@ export default function CompanyAdminPage() {
     setLeadStats({ summary: leadSummary(rows, localDateIso()), rows: rows.length })
   }
 
+  // The gym's memberships: every column (money on), or plan + dates without amounts (a manager without money;
+  // rpc('gym_membership_status'), supabase/migrations/20261208120000_manager_permissions.sql). amount_paid is then null.
+  const loadMembershipRows = async (cId: string): Promise<{ data: any[] | null; error: unknown }> => {
+    if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId) // * so memberships.currency is read once it exists
+    const { data, error } = await supabase.rpc('gym_membership_status')
+    return { data: ((data || []) as object[]).map(m => ({ ...m, amount_paid: null })), error }
+  }
+
   const fetchClients = async (cId: string) => {
     const [
       { data: profiles },
@@ -431,10 +459,7 @@ export default function CompanyAdminPage() {
         .eq('company_id', cId)
         .eq('role', 'client')
         .not('archived_at', 'is', null),
-      supabase
-        .from('memberships')
-        .select('*') // * so memberships.currency is read once it exists
-        .eq('company_id', cId),
+      loadMembershipRows(cId),
       loadHolds(supabase, cId),
     ])
 
@@ -615,10 +640,7 @@ export default function CompanyAdminPage() {
         .order('archived_at', { ascending: false }),
       knownMemberships
         ? Promise.resolve({ data: knownMemberships })
-        : supabase
-            .from('memberships')
-            .select('*') // * so memberships.currency is read once it exists
-            .eq('company_id', cId),
+        : loadMembershipRows(cId),
     ])
     const ms = (membershipsResult.data || []) as Membership[] & { profile_id?: string }[]
     setArchivedClients((archivedProfiles || []).map((p: Client) => ({
@@ -650,7 +672,7 @@ export default function CompanyAdminPage() {
   }
 
   // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big
-  const staffHead = staffHeader(myRole, myName)
+  const staffHead = staffHeader(myRole, myName, managerWord.one)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -1392,7 +1414,7 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   )
-  const coachesSection = trainModule && !coachCompany ? (
+  const coachesSection = trainModule && !coachCompany && can('coaches') ? (
         <div data-testid="coaches-section" className="px-4 sm:px-8 pt-3">
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
             <button type="button" onClick={() => setShowCoaches(!showCoaches)} aria-expanded={showCoaches}
@@ -1551,7 +1573,12 @@ export default function CompanyAdminPage() {
         </div>
   ) : null
   // Tap = /company/billing (plan + CoachBoard payments, read-only). Also shown with no end date once a payment exists
-  const subscriptionStatus = trialInfo?.trial_end ? (
+  // Managers (8 Dec, #125): the owner adds / turns off managers and picks what each may do. Gyms only, owner only
+  const managersSection = myRole === 'company_admin' && !coachCompany && companyId ? (
+    <ManagersSection companyId={companyId} country={country} partnerLimit={partnerLimit}
+      word={managerWord.one} words={managerWord.many} onToast={showToast} />
+  ) : null
+  const subscriptionStatus = !can('money') ? null : trialInfo?.trial_end ? (
         <div className="px-4 sm:px-8 pt-3">
           {(() => {
             // days left including today; 0 or less means the end date has passed
@@ -1745,7 +1772,7 @@ export default function CompanyAdminPage() {
                 <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
                   <th className="px-4 sm:px-6 py-3 text-left font-medium">{mw.one}</th>
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Plan</th>
-                  <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>
+                  {can('money') && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>}
                   <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Start → End</th>
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Status</th>
                   <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Days Left</th>
@@ -1882,9 +1909,9 @@ export default function CompanyAdminPage() {
                         </div>
                       </td>
                       <td className="hidden sm:table-cell px-4 py-4 text-sm text-gray-300">{m?.plan_type || '—'}</td>
-                      <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
+                      {can('money') && <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
                         {m ? formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency)) : '—'}
-                      </td>
+                      </td>}
                       <td className="hidden lg:table-cell px-4 py-4 text-sm text-gray-400">
                         {m ? `${fmtDate(m.start_date, country)} → ${fmtDate(m.end_date, country)}` : '—'}
                       </td>
@@ -1920,7 +1947,7 @@ export default function CompanyAdminPage() {
                         ) : <span className="text-gray-600 text-sm">—</span>}
                       </td>
                       <td className="px-3 sm:px-4 py-4 text-right sm:text-left whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                        {activeFilter === 'archived' ? (
+                        {activeFilter === 'archived' ? (!can('members') ? null :
                           <button
                             onClick={() => handleRestoreClient(client.id)}
                             className="text-xs px-3 py-1.5 rounded-lg border transition font-medium border-green-800 text-green-400 hover:bg-green-900/30">
@@ -1986,6 +2013,7 @@ export default function CompanyAdminPage() {
           branches={branchList} batches={batchList} branchFilter={branchFilter}
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn}
+          can={{ money: can('money'), members: can('members'), leads: can('leads'), training: can('training') }}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
           reminderUrl={reminderUrl}
           holdMap={holdMap}
@@ -2000,7 +2028,9 @@ export default function CompanyAdminPage() {
           manage={{
             senseis: coachesSection,
             onOpenSenseis: () => setShowCoaches(true),
-            revenue: <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</>,
+            managers: managersSection,
+            managersLabel: managerWord.many,
+            revenue: can('money') ? <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</> : null,
             onOpenRevenue: () => setShowRevenueDrillIn(true),
             plan: subscriptionStatus,
             settings: settingsPanel,
@@ -2049,11 +2079,11 @@ export default function CompanyAdminPage() {
               className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
               Logout
             </button>
-            <button data-testid="add-member-open"
+            {can('members') && <button data-testid="add-member-open"
               onClick={() => { setShowForm(!showForm); setFromLead(null); setMessage('') }}
               className="bg-white hover:bg-gray-100 text-gray-900 text-xs sm:text-sm px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg transition font-medium">
               + Add {mw.one}
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -2091,7 +2121,7 @@ export default function CompanyAdminPage() {
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expiring Soon</p>
           <p className="text-3xl font-bold text-amber-400">{expiringSoonCount}</p>
           <p className="text-xs text-gray-600 mt-1">Within 7 days</p>
-          {expiringSoonRevenue > 0 && (
+          {expiringSoonRevenue > 0 && can('money') && (
             <p className="text-xs text-amber-700 mt-0.5">
               {expiringSoonByCurrency.length > 1
                 ? formatMoneyByCurrency(expiringSoonByCurrency, currency)
@@ -2104,7 +2134,7 @@ export default function CompanyAdminPage() {
           <p className="text-3xl font-bold text-red-400">{statusCounts.expired}</p>
           <p className="text-xs text-gray-600 mt-1">Not renewed</p>
         </div>
-        {thisMonthCard}
+        {can('money') && thisMonthCard}
       </div>
 
       {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
@@ -2121,10 +2151,10 @@ export default function CompanyAdminPage() {
       )}
 
       {/* Revenue drill-in */}
-      {showRevenueDrillIn && revenueDrillIn}
+      {showRevenueDrillIn && can('money') && revenueDrillIn}
 
-      {/* Leads (#52): follow-ups due, new this week, this month's joined / lost */}
-      <div className="px-4 sm:px-8 pt-3">
+      {/* Leads (#52): follow-ups due, new this week, this month's joined / lost (not for a manager without enquiries) */}
+      {can('leads') && <div className="px-4 sm:px-8 pt-3">
         {!leadStats ? (
           <div className="h-12 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-label="Loading" />
         ) : leadStats.rows === 0 ? (
@@ -2153,7 +2183,7 @@ export default function CompanyAdminPage() {
             </button>
           )
         })()}
-      </div>
+      </div>}
 
       {/* Training — PT clients (Train module, #44): Today (trained, due) and This week (plan weeks: %, missed, no plan, per coach) */}
       {/* Coach assignments (#40): how many PT clients each coach is primary coach for, and who has none */}
@@ -2550,7 +2580,7 @@ export default function CompanyAdminPage() {
       )}
 
       {/* Exercise list: the gym's own exercises for the plan builder (rename / archive). Not shown to dojos */}
-      {trainModule && !dojo && (
+      {trainModule && !dojo && can('training') && (
         <div className="px-4 sm:px-8 pt-3">
           <button type="button" data-nav onClick={() => router.push('/company/exercises')}
             className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
@@ -2561,6 +2591,9 @@ export default function CompanyAdminPage() {
 
       {/* Coaches (#40): coach logins, added by the owner or a partner; turned off, never deleted. Gyms only */}
       {coachesSection}
+
+      {/* Managers (#125): the owner only */}
+      {managersSection}
 
       {/* CoachBoard subscription status */}
       {subscriptionStatus}

@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, checkCanManageClient } from '@/lib/auth-server'
+import { getCaller, STAFF, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 
 export async function POST(request: Request) {
   const supabaseAdmin = createClient(
@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   // Only staff of the client's own gym (or super admin)
   const { caller, error: callerError } = await getCaller(STAFF)
   if (callerError) return callerError
+  if (!callerCan(caller, 'members')) return notPermitted('Editing members')
   const notAllowed = await checkCanManageClient(caller, user_id)
   if (notAllowed) return notAllowed
 
