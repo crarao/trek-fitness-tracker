@@ -19,6 +19,8 @@ test.describe('Managers (#125)', () => {
   test('R48 manager without money / enquiries / training: refused in the database, hidden on the pages', async ({ as }) => {
     const owner = await as('gymOwner')
     await owner.goto('/company')
+    // Managers sit in the Manage area under the member list (8 Dec)
+    await owner.getByTestId('gym-manage-toggle').click()
     await expect(owner.getByTestId('managers-section')).toBeVisible()
     const m = rest('gymPartner')
     const companyId = await myCompanyId('gymOwner')
@@ -54,6 +56,7 @@ test.describe('Managers (#125)', () => {
       await expect(dash).toBeVisible()
       await expect(page.getByTestId('member-row').first()).toBeVisible()
       await expect(dash).not.toContainText('₹')
+      await page.getByTestId('gym-manage-toggle').click()
       await expect(page.getByTestId('managers-section')).toHaveCount(0)
       await page.goto('/company/leads')
       await page.waitForURL(u => u.pathname === '/company')

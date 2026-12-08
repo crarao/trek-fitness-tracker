@@ -234,6 +234,17 @@ export default function CompanyAdminPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showRevenueDrillIn, setShowRevenueDrillIn] = useState(false)
   const [showPlanBreakdown, setShowPlanBreakdown] = useState(false)
+  // Gym home ⋯ menu (same pattern as the dojo home): links + the Manage area (Coaches, Managers, plan, Settings) at the bottom
+  const [gymMenuOpen, setGymMenuOpen] = useState(false)
+  const [gymManageOpen, setGymManageOpen] = useState(false)
+  const gymMenuRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!gymMenuOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setGymMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    gymMenuRef.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => window.removeEventListener('keydown', onKey)
+  }, [gymMenuOpen])
   // Train module: PT clients' plans and plan-linked sessions from the last 4 weeks (for adherence)
   const [trainModule, setTrainModule] = useState(false)
   const [training, setTraining] = useState<{ plans: (AdherencePlan & { client_id: string })[]; sessions: AdherenceSession[] } | null>(null)
@@ -1663,7 +1674,7 @@ export default function CompanyAdminPage() {
       </div>
   )
   const membersTable = (
-      <div className="px-4 sm:px-8 py-6">
+      <div id="members-list" className="px-4 sm:px-8 py-6 scroll-mt-2">
 
 
         {/* Members Table */}
@@ -1683,7 +1694,7 @@ export default function CompanyAdminPage() {
               )}
               <div className="flex gap-1 flex-wrap">
                 {(['all', 'active', 'expiring', 'expired', ...(holdMap ? ['on_hold' as const] : [])] as const).map(f => (
-                  <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : undefined}
+                  <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : `members-filter-${f}`}
                     className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${
                       activeFilter === f ? 'bg-white text-gray-900' : 'text-gray-500 hover:bg-gray-800 hover:text-white'
                     }`}>
@@ -1972,6 +1983,103 @@ export default function CompanyAdminPage() {
       </div>
   )
 
+  // ---- Gym home (not the dojo home): ⋯ menu + Manage area (8 Dec, same pattern as app/company/dojo-home.tsx) ----
+  const scrollToGymId = (id: string) => {
+    // After the section has rendered
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
+  // Stat cards → that tab of the member list
+  const showMembers = (f: 'expiring' | 'expired' | 'on_hold') => { setActiveFilter(f); scrollToGymId('members-list') }
+  const openGymManage = (id: string) => { setGymMenuOpen(false); setGymManageOpen(true); scrollToGymId(id) }
+  const gymGo = (path: string) => { setGymMenuOpen(false); router.push(path) }
+  const gymMenuItem = (label: string, onClick: () => void, opts: { hint?: string; testId?: string; nav?: boolean } = {}) => (
+    <li>
+      <button type="button" onClick={onClick} data-testid={opts.testId} {...(opts.nav ? { 'data-nav': true } : {})}
+        className="w-full min-h-[44px] flex items-center justify-between gap-3 px-4 py-3 text-left text-sm text-white hover:bg-gray-800 rounded-xl">
+        <span>{label}{opts.hint && <span className="block text-xs text-gray-500">{opts.hint}</span>}</span>
+        <span className="text-gray-500" aria-hidden="true">→</span>
+      </button>
+    </li>
+  )
+  const gymMenuTraining = [
+    trainModule && ptCount > 0 && !dojo && gymMenuItem(coachCompany ? 'My day' : 'Today’s schedule', () => gymGo('/company/today'), { hint: coachCompany ? 'Who you’re training today, by time' : 'PT sessions by time and coach', nav: true }),
+    trainModule && !dojo && gymMenuItem('Monthly reports', () => gymGo('/company/reports'), { hint: `Review a month, send each ${mw.one.toLowerCase()} their report`, testId: 'link-reports', nav: true }),
+    trainModule && !dojo && can('training') && gymMenuItem('Exercise list', () => gymGo('/company/exercises'), { hint: 'Exercises for plans', nav: true }),
+    can('leads') && gymMenuItem('Leads', () => gymGo('/company/leads'), { nav: true }),
+    dojo && batchesOn && gymMenuItem('Branches & batches', () => gymGo('/company/batches'), { nav: true }),
+    beltsOn && gymMenuItem('Belt grading', () => gymGo('/company/grading'), { nav: true }),
+  ].filter(Boolean)
+  const gymMenuTeam = [
+    coachesSection && gymMenuItem(sw.many, () => { setShowCoaches(true); openGymManage('manage-coaches') }, { hint: `${activeCoaches.length} active`, testId: 'menu-coaches' }),
+    managersSection && gymMenuItem(managerWord.many, () => openGymManage('manage-managers'), { testId: 'menu-managers' }),
+  ].filter(Boolean)
+  const gymMenu = gymMenuOpen ? (
+        <div className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center" onClick={() => setGymMenuOpen(false)}>
+          <div ref={gymMenuRef} role="dialog" aria-modal="true" aria-label="Menu" data-testid="gym-menu"
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-lg bg-gray-900 border-t border-gray-700 rounded-t-2xl px-3 pt-3 pb-6 max-h-[85vh] overflow-y-auto">
+            {gymMenuTraining.length > 0 && <>
+              <p className="px-4 pt-1 pb-1 text-xs text-gray-500 uppercase tracking-wider">{companyName || mw.many}</p>
+              <ul>{gymMenuTraining}</ul>
+            </>}
+            {gymMenuTeam.length > 0 && <>
+              <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Team</p>
+              <ul>{gymMenuTeam}</ul>
+            </>}
+            {can('money') && <>
+              <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Money</p>
+              <ul>
+                {gymMenuItem('Revenue & plan breakdown', () => { setGymMenuOpen(false); setShowRevenueDrillIn(true); scrollToGymId('gym-stats') })}
+                {subscriptionStatus && gymMenuItem('CoachBoard plan', () => openGymManage('manage-plan'), { hint: 'Days left, payments' })}
+              </ul>
+            </>}
+            <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
+            <ul>
+              {gymMenuItem('Settings', () => { setShowSettings(true); openGymManage('manage-settings') }, { hint: photosOn ? 'Your photo, change password' : 'Change password', testId: 'menu-settings' })}
+              <li>
+                <button type="button" data-nav onClick={() => { setGymMenuOpen(false); handleLogout() }}
+                  className="w-full min-h-[44px] px-4 py-3 text-left text-sm text-red-400 hover:bg-gray-800 rounded-xl">
+                  Log out
+                </button>
+              </li>
+            </ul>
+            <button type="button" onClick={() => setGymMenuOpen(false)}
+              className="w-full min-h-[44px] mt-3 bg-gray-800 hover:bg-gray-700 text-white text-sm rounded-xl">
+              Close
+            </button>
+          </div>
+        </div>
+  ) : null
+  // Manage area: the existing sections, unchanged, collapsed under the member list
+  const gymManageNames = [coachesSection && sw.many, managersSection && managerWord.many, subscriptionStatus && 'plan', 'settings'].filter(Boolean).join(', ')
+  const gymManage = (
+    <>
+      <div className="px-4 sm:px-8 pt-1 pb-2">
+        <button type="button" data-testid="gym-manage-toggle" onClick={() => setGymManageOpen(!gymManageOpen)} aria-expanded={gymManageOpen}
+          className="w-full min-h-[44px] flex items-center justify-between gap-3 text-left text-xs text-gray-500 uppercase tracking-wider border-t border-gray-800 pt-3">
+          <span>Manage <span className="normal-case tracking-normal text-gray-600">· {gymManageNames}</span></span>
+          <span className={`text-sm transition-transform inline-block ${gymManageOpen ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+        </button>
+      </div>
+      {gymManageOpen && (
+        <div className="pb-10">
+          {coachesSection && <div id="manage-coaches" className="scroll-mt-2">{coachesSection}</div>}
+          {managersSection && <div id="manage-managers" className="scroll-mt-2">{managersSection}</div>}
+          {!can('money') && planBreakdown}
+          {subscriptionStatus && <div id="manage-plan" className="scroll-mt-2">{subscriptionStatus}</div>}
+          <div id="manage-settings" className="px-4 sm:px-8 pt-3 scroll-mt-2">
+            <button type="button" onClick={() => setShowSettings(!showSettings)} aria-expanded={showSettings}
+              className="w-full bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 flex items-center justify-between text-left">
+              <span className="text-xs text-gray-500 uppercase tracking-wider">Settings</span>
+              <span className={`text-gray-500 text-sm transition-transform inline-block ${showSettings ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+            </button>
+          </div>
+          {showSettings && settingsPanel}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       {toast && (
@@ -2070,14 +2178,11 @@ export default function CompanyAdminPage() {
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setShowSettings(!showSettings)}
-              className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
-              Settings
-            </button>
-            <button data-nav onClick={handleLogout}
-              className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
-              Logout
+            {/* Settings, Log out, Coaches, reports and the other links live in the ⋯ menu (gymMenu below) */}
+            <button type="button" data-testid="gym-menu-open" aria-label="Menu" aria-haspopup="dialog" aria-expanded={gymMenuOpen}
+              onClick={() => setGymMenuOpen(true)}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-white flex items-center justify-center text-lg leading-none transition">
+              ⋯
             </button>
             {can('members') && <button data-testid="add-member-open"
               onClick={() => { setShowForm(!showForm); setFromLead(null); setMessage('') }}
@@ -2088,36 +2193,29 @@ export default function CompanyAdminPage() {
         </div>
       </div>
 
-      {/* Settings Panel */}
-      {showSettings && settingsPanel}
-
       {subscriptionBanners}
       {planMeter}
 
-      {/* Expired members alert */}
-      {expiredClients.length > 0 && (
-        <div className="mx-4 sm:mx-8 mt-4 bg-amber-950 border border-amber-800 rounded-xl px-5 py-3 flex items-start gap-3">
-          <span className="text-amber-500 text-lg mt-0.5">⚠</span>
-          <div>
-            <p className="text-amber-400 font-semibold text-sm">
-              {expiredClients.length} membership{expiredClients.length > 1 ? 's' : ''} expired
-            </p>
-            <p className="text-amber-500 text-sm">
-              {expiredClients.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}
-              {expiredClients.length > 3 ? ` and ${expiredClients.length - 3} more` : ''} — follow up before they leave.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Stat cards */}
-      <div className="px-4 sm:px-8 pt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Stat cards. Expiring / Expired open that tab of the list; the expired names (the old amber alert) sit in the
+          Expired card and the On hold count (the old On hold card) in the Total card (8 Dec: fewer blocks above the list) */}
+      <div id="gym-stats" className="px-4 sm:px-8 pt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 scroll-mt-2">
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Total {mw.many}</p>
           <p className="text-3xl font-bold text-white">{clients.length}</p>
           <p data-testid="slots" data-used={clients.length} data-limit={clientLimit} className="text-xs text-gray-600 mt-1">{clients.length}/{clientLimit} slots{dojo ? '' : ptLimit !== null ? ` · ${ptCount}/${ptLimit} PT` : ptCount > 0 ? ` · ${ptCount} PT` : ''}</p>
+          {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
+          {holdMap && onHoldClients.length > 0 && (
+            <button type="button" data-testid="on-hold-card" onClick={() => showMembers('on_hold')}
+              className="block text-left text-xs mt-1 hover:underline">
+              <span className="text-orange-300 font-semibold">{onHoldClients.length} on hold</span>
+              {holdOverdue.length > 0 && (
+                <span className="block text-red-400 mt-0.5">{holdOverdue.length} past expected back: {holdOverdue.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}{holdOverdue.length > 3 ? ` and ${holdOverdue.length - 3} more` : ''}</span>
+              )}
+            </button>
+          )}
         </div>
-        <div className="bg-gray-900 border border-amber-900/50 rounded-2xl p-4">
+        <button type="button" data-testid="stat-expiring" onClick={() => showMembers('expiring')}
+          className="text-left bg-gray-900 border border-amber-900/50 hover:border-amber-700 rounded-2xl p-4 transition">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expiring Soon</p>
           <p className="text-3xl font-bold text-amber-400">{expiringSoonCount}</p>
           <p className="text-xs text-gray-600 mt-1">Within 7 days</p>
@@ -2128,30 +2226,25 @@ export default function CompanyAdminPage() {
                 : formatMoney(expiringSoonRevenue, currency === null ? null : singleCurrency(expiringSoonByCurrency))} at risk
             </p>
           )}
-        </div>
-        <div className="bg-gray-900 border border-red-900/50 rounded-2xl p-4">
+        </button>
+        <button type="button" data-testid="stat-expired" onClick={() => showMembers('expired')}
+          className="text-left bg-gray-900 border border-red-900/50 hover:border-red-700 rounded-2xl p-4 transition">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expired</p>
           <p className="text-3xl font-bold text-red-400">{statusCounts.expired}</p>
-          <p className="text-xs text-gray-600 mt-1">Not renewed</p>
-        </div>
+          {expiredClients.length > 0 ? (
+            <p className="text-xs text-red-300/80 mt-1" data-testid="expired-names">
+              {expiredClients.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}
+              {expiredClients.length > 3 ? ` +${expiredClients.length - 3} more` : ''} · follow up
+            </p>
+          ) : (
+            <p className="text-xs text-gray-600 mt-1">Not renewed</p>
+          )}
+        </button>
         {can('money') && thisMonthCard}
       </div>
 
-      {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
-      {holdMap && onHoldClients.length > 0 && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-testid="on-hold-card" onClick={() => { setActiveFilter('on_hold'); document.querySelector('[data-testid="members-filter-on-hold"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}
-            className={`w-full text-left bg-gray-900 border rounded-2xl px-5 py-3 hover:border-gray-600 transition ${holdOverdue.length ? 'border-red-900/60' : 'border-orange-900/50'}`}>
-            <span className="text-sm text-white">On hold: <span className="font-semibold text-orange-300">{onHoldClients.length}</span></span>
-            {holdOverdue.length > 0 && (
-              <span className="block text-xs text-red-400 mt-0.5">{holdOverdue.length} past expected back: {holdOverdue.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}{holdOverdue.length > 3 ? ` and ${holdOverdue.length - 3} more` : ''}</span>
-            )}
-          </button>
-        </div>
-      )}
-
-      {/* Revenue drill-in */}
-      {showRevenueDrillIn && can('money') && revenueDrillIn}
+      {/* Revenue drill-in, with the plan breakdown under it (was its own card further down) */}
+      {showRevenueDrillIn && can('money') && <>{revenueDrillIn}{planBreakdown}</>}
 
       {/* Leads (#52): follow-ups due, new this week, this month's joined / lost (not for a manager without enquiries) */}
       {can('leads') && <div className="px-4 sm:px-8 pt-3">
@@ -2246,15 +2339,7 @@ export default function CompanyAdminPage() {
         </div>
       )}
 
-      {/* Monthly reports (19 Nov, app/company/reports): review a month per PT / self-training member, PDF + note */}
-      {trainModule && !dojo && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/reports')} data-testid="link-reports"
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            Review a month and send each {mw.one.toLowerCase()} their report <span className="text-white font-medium">→ Monthly reports</span>
-          </button>
-        </div>
-      )}
+      {/* Monthly reports (19 Nov, app/company/reports): in the ⋯ menu (8 Dec) */}
 
       {trainModule && ptCount > 0 && !attendanceMode && (
         <div className="px-4 sm:px-8 pt-3">
@@ -2579,29 +2664,13 @@ export default function CompanyAdminPage() {
         </div>
       )}
 
-      {/* Exercise list: the gym's own exercises for the plan builder (rename / archive). Not shown to dojos */}
-      {trainModule && !dojo && can('training') && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/exercises')}
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            Exercises for plans <span className="text-white font-medium">→ Exercise list</span>
-          </button>
-        </div>
-      )}
-
-      {/* Coaches (#40): coach logins, added by the owner or a partner; turned off, never deleted. Gyms only */}
-      {coachesSection}
-
-      {/* Managers (#125): the owner only */}
-      {managersSection}
-
-      {/* CoachBoard subscription status */}
-      {subscriptionStatus}
-
-      {/* Plan breakdown */}
-      {planBreakdown}
+      {/* Exercise list, Coaches (#40), Managers (#125), CoachBoard plan and Settings: in the ⋯ menu and the Manage
+          area under the list (8 Dec). Plan breakdown: under the revenue drill-in (or in Manage without money) */}
 
       {membersTable}
+
+      {gymManage}
+      {gymMenu}
       </>)}
       {/* Add Member Modal */}
       {showForm && (
