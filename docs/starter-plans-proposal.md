@@ -9,6 +9,8 @@ Two parts:
 
 Nothing here is built. No SQL, no code change.
 
+> **Decided 8 Dec (Anand):** gyms own their starter plans. CoachBoard provides 3–4 standard plans, copied into each gym at setup; the gym can edit them and add their own, up to **7 active plans per gym** (archived ones don't count). See "Decision" at the end of Part 2.
+
 ---
 
 ## Part 1 — Starter packages
@@ -236,11 +238,19 @@ plan_templates (never deleted: archived)
 
 Go with **Option 2, super admin–managed**, in the same style as Client app setup and belts: CoachBoard ships 4–5 starter packs, super admin ticks and tweaks them for each gym during setup, coaches start from them and adjust per member. It's light for gyms, makes setup a selling point ("your Week 1–3 lists, ready in the app"), costs no AI, and keeps every plan inside the existing `plan_json` → logging → reports chain.
 
+### Decision (8 Dec) and what changes
+
+- **Gyms own the plans.** At setup, the 3–4 CoachBoard standards (suggested: A Full body, B Fat loss, D Gentle start, + C or E) are copied into the gym as the gym's own rows. From then on they're the gym's: CoachBoard updates never touch them.
+- **Owner / partner edit them** on a page like `/company/exercises` (rename, swap exercises, change weeks, archive / restore, + New plan). Super admin can do the same during the setup consultation. Coaches and members use them, can't edit them.
+- **Limit: 7 active plans per gym** (a pack of Weeks 1–3 counts as one plan). Checked in the app and by a database trigger, like the PT limit; archived plans don't count. Could become a per-gym number later (`companies.template_limit`) if a gym needs more.
+- RLS: read = everyone signed in to the gym; insert / update = owner / partner of the gym + super admin; delete = nobody (archive).
+- **Cost:** none to run. A plan is a few KB of text; 7 per gym × 100 gyms is well under 5 MB of database space, inside the current Supabase plan. No AI calls (it lowers AI use, since coaches start from a template instead of generating). The only cost is building it.
+
 ### Questions for Anand / GigaGym
 
 1. Can GigaGym share their actual Week 1–3 lists? They'd become their own pack (and a sanity check on ours).
 2. Do they give **the same list to everyone** for the first weeks, or one per goal (fat loss / muscle / general)?
 3. Should the starter plan be set **when the member is added**, or by the coach at the first session?
 4. Weeks 2–3: assign all three at once, or one week at a time?
-5. Should owners edit their own templates, or is super-admin-at-setup enough for now?
+5. ~~Should owners edit their own templates?~~ Decided: yes, gyms own them (max 7).
 6. Is this part of every plan, or a paid add-on ("Starter plan pack")?
