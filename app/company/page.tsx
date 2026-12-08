@@ -112,6 +112,8 @@ function fmtDate(d: string, country: Country | null) {
 
 // Gym owners don't edit the logo link; super admin uploads it (lib/branding-upload.ts).
 const SHOW_LOGO_URL_SETTING = false
+// Gym home → Training today card: the open tab (8 Dec)
+type TrainingView = 'today' | 'week' | 'coaches' | 'attention'
 
 export default function CompanyAdminPage() {
   const router = useRouter()
@@ -264,7 +266,8 @@ export default function CompanyAdminPage() {
   const [coachMessage, setCoachMessage] = useState('')
   // Coach activity (#40): the coach tapped to filter the section (null = all coaches)
   const [activityCoach, setActivityCoach] = useState<string | null>(null)
-  const [showActivity, setShowActivity] = useState(false) // Coach activity: collapsed to a one-line summary by default
+  // Training today card (8 Dec): which tab is open (Coaches / Needs attention only for gyms with coach logins)
+  const [trainingView, setTrainingView] = useState<TrainingView>('today')
   // Training card is collapsed by default (Coach assignments sits above it); the coach row opened in Coach assignments
   const [showTraining, setShowTraining] = useState(false)
   const [assignCoach, setAssignCoach] = useState<string | null>(null)
@@ -2278,93 +2281,62 @@ export default function CompanyAdminPage() {
         })()}
       </div>}
 
-      {/* Training — PT clients (Train module, #44): Today (trained, due) and This week (plan weeks: %, missed, no plan, per coach) */}
-      {/* Coach assignments (#40): how many PT clients each coach is primary coach for, and who has none */}
-      {trainModule && !coachCompany && ptCount > 0 && coaches.length > 0 && (
+      {/* Training today (8 Dec): one card for PT training instead of the separate Coach assignments, Today's schedule link,
+          Training and Coach activity cards. Closed = one summary line (+ Schedule →); open = tabs Today · This week ·
+          Coaches · Needs attention, each the same list as before. Coaches / Needs attention only for gyms with coach logins */}
+      {trainModule && ptCount > 0 && !attendanceMode && (() => {
+        const hasCoaches = !coachCompany && coaches.length > 0
+        const attention = hasCoaches ? new Set([...idleClients, ...noPrimaryClients, ...membershipAttention.map(x => x.c)].map(c => c.id)).size : 0
+        const views: [TrainingView, string][] = [
+          ['today', 'Today'], ['week', 'This week'],
+          ...(hasCoaches ? [['coaches', sw.many], ['attention', attention ? `Needs attention (${attention})` : 'Needs attention']] as [TrainingView, string][] : []),
+        ]
+        const view: TrainingView = views.some(([k]) => k === trainingView) ? trainingView : 'today'
+        const forCoach = activityCoach ? coaches.find(c => c.id === activityCoach) : null
+        return (
         <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-xs text-gray-500 uppercase tracking-wider">{sw.one} assignments <span className="normal-case text-gray-600">({ptWord(businessType)} by primary {sw.one.toLowerCase()})</span></p>
-              <p className="text-xs text-gray-500 shrink-0">{ptCount - unassigned.length} of {ptCount} assigned</p>
+          <div data-testid="training-card" className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
+            <div className="flex items-start justify-between gap-3">
+              <button type="button" onClick={() => setShowTraining(!showTraining)} aria-expanded={showTraining}
+                className="flex-1 min-w-0 flex items-start justify-between gap-3 text-left">
+                <span className="min-w-0">
+                  <span className="block text-xs text-gray-500 uppercase tracking-wider">Training today <span className="normal-case text-gray-600">({ptWord(businessType)}) · {formatDate(new Date(), country, 'weekday')}</span></span>
+                  {recent ? (
+                    <span className="block text-xs text-gray-500 mt-1" data-testid="training-summary">
+                      <span className={`font-semibold ${trainedToday.length ? 'text-green-400' : 'text-gray-400'}`}>{trainedToday.length}</span> trained
+                      {dueToday.length > 0 && <> · <span className="font-semibold text-white">{dueToday.length}</span> still due</>}
+                      {weekTotals.planned > 0 && <> · <span className={`font-semibold ${pctColor(pct(weekTotals))}`}>{pct(weekTotals)}%</span> this week</>}
+                      {attention > 0 && <> · <span className="font-semibold text-amber-400">{attention}</span> need attention</>}
+                    </span>
+                  ) : (
+                    <span className="block mt-1.5 h-3 w-40 rounded bg-gray-800 animate-pulse" aria-label="Loading" />
+                  )}
+                </span>
+                <span className={`text-gray-500 text-sm transition-transform inline-block ${showTraining ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+              </button>
+              {/* Today's schedule (read-only, PT sessions by workout time): was its own card. Not for dojos (attendance instead) */}
+              {!dojo && (
+                <button type="button" data-nav onClick={() => router.push('/company/today')} data-testid="training-schedule"
+                  className="text-xs text-orange-400 hover:text-orange-300 shrink-0 pt-0.5">
+                  {coachCompany ? 'My day' : 'Schedule'} →
+                </button>
+              )}
             </div>
-            <ul className="mt-2 divide-y divide-gray-800">
-              {[...assignments.map(a => ({ id: a.coach.id, name: a.coach.full_name, off: !!a.coach.archived_at, clients: a.clients })),
-                ...(unassigned.length ? [{ id: 'none', name: `No primary ${sw.one.toLowerCase()}`, off: false, clients: unassigned }] : [])].map(row => {
-                const open = assignCoach === row.id
-                const trainedToday = row.clients.filter(c => trainedTodayIds.has(c.id)).length
-                return (
-                  <li key={row.id} className="py-2">
-                    <button type="button" onClick={() => setAssignCoach(open ? null : row.id)} aria-expanded={open} disabled={!row.clients.length}
-                      className="w-full text-left">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className={`text-sm truncate ${row.id === 'none' ? 'text-amber-300' : row.off ? 'text-gray-500' : 'text-white'}`}>
-                          {row.name}{row.off ? ' (login off)' : ''}
-                        </span>
-                        <span className="text-xs text-gray-400 shrink-0">
-                          <span className="text-lg font-bold text-white">{row.clients.length}</span> {dojo ? (row.clients.length === 1 ? 'student' : 'students') : `client${row.clients.length === 1 ? '' : 's'}`}
-                          {row.clients.length > 0 && !attendanceMode && <span className="text-gray-500"> · {trainedToday} trained today</span>}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
-                        <div className={`h-full rounded-full ${row.id === 'none' ? 'bg-amber-500' : row.off ? 'bg-gray-600' : 'bg-purple-500'}`}
-                          style={{ width: `${Math.round((row.clients.length / maxAssigned) * 100)}%` }} />
-                      </div>
-                    </button>
-                    {open && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {row.clients.map(c => (
-                          <button key={c.id} type="button" data-nav onClick={() => openClient(c.id)}
-                            className="text-xs px-2.5 py-1 rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:border-gray-500">
-                            {trainedTodayIds.has(c.id) ? '✓ ' : ''}{c.full_name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="text-[11px] text-gray-600 mt-2">Set the primary {sw.one.toLowerCase()} on Add {mw.one} or the {mw.one.toLowerCase()}&apos;s Profile tab. Any {sw.one.toLowerCase()} can still train any {mw.one.toLowerCase()}.</p>
-          </div>
-        </div>
-      )}
-
-      {/* Today's schedule: PT sessions by workout time, who trained (read-only). Not for dojos (attendance instead) */}
-      {trainModule && ptCount > 0 && !dojo && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/today')}
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            {coachCompany ? 'Who you’re training today, by time' : 'PT sessions by time and coach'} <span className="text-white font-medium">→ {coachCompany ? 'My day' : 'Today’s schedule'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Monthly reports (19 Nov, app/company/reports): in the ⋯ menu (8 Dec) */}
-
-      {trainModule && ptCount > 0 && !attendanceMode && (
-        <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
-            {/* Collapsed by default: a one-line summary; tap for Today / This week */}
-            <button type="button" onClick={() => setShowTraining(!showTraining)} aria-expanded={showTraining}
-              className="w-full flex items-baseline justify-between gap-3 text-left">
-              <p className="text-xs text-gray-500 uppercase tracking-wider">Training <span className="normal-case text-gray-600">({ptWord(businessType)}) · {formatDate(new Date(), country, 'weekday')}</span></p>
-              <span className="flex items-baseline gap-3 shrink-0">
-                {!showTraining && recent && (
-                  <span className="text-xs text-gray-500">
-                    <span className={`font-semibold ${trainedToday.length ? 'text-green-400' : 'text-gray-400'}`}>{trainedToday.length}</span> trained today
-                    {weekTotals.planned > 0 && <> · <span className={`font-semibold ${pctColor(pct(weekTotals))}`}>{pct(weekTotals)}%</span> this week</>}
-                  </span>
-                )}
-                {showTraining && fourWeeks && (
-                  <span className="text-xs text-gray-500">Last 4 weeks <span className={`font-semibold ${pctColor(pct(fourWeeks))}`}>{pct(fourWeeks)}%</span></span>
-                )}
-                <span className={`text-gray-500 text-sm transition-transform inline-block ${showTraining ? 'rotate-180' : ''}`}>▾</span>
-              </span>
-            </button>
-            {!showTraining ? null : !training || !recent ? (
-              <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
-            ) : (
+            {showTraining && (
               <>
+                <div className="mt-3 flex gap-1 flex-wrap" role="tablist" aria-label="Training">
+                  {views.map(([k, label]) => (
+                    <button key={k} type="button" role="tab" aria-selected={view === k} data-testid={`training-tab-${k}`}
+                      onClick={() => setTrainingView(k)}
+                      className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${view === k ? 'bg-white text-gray-900' : 'text-gray-400 hover:bg-gray-800 hover:text-white'} ${k === 'attention' && attention > 0 && view !== k ? 'text-amber-400' : ''}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {!training || !recent ? (
+                  <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
+                ) : view === 'today' ? (
+                  <>
                 {/* TODAY */}
                 <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-3">
@@ -2413,9 +2385,11 @@ export default function CompanyAdminPage() {
                     </div>
                   )}
                 </div>
-
+                  </>
+                ) : view === 'week' ? (
+                  <>
                 {/* THIS WEEK — each client's plan week (7 days from its start) */}
-                <div className="mt-3 border-t border-gray-800 pt-3">
+                <div className="mt-3">
                   <p className="text-[11px] text-gray-500 uppercase tracking-wider">This week <span className="normal-case text-gray-600">{dojo ? '(since Monday)' : <>(each client&apos;s plan week)</>}</span></p>
                   {/* Dojo: no plans (attendance replaces them later), so no plan progress, missed days or "no plan" list */}
                   {!dojo && <>
@@ -2477,45 +2451,21 @@ export default function CompanyAdminPage() {
                     </div>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Coach activity (#40): who trained whom, covering, and PT clients needing attention.
-          Doesn't repeat the Training card (Today / This week / Missed / Per coach). */}
-      {trainModule && !coachCompany && ptCount > 0 && coaches.length > 0 && !attendanceMode && (
-        <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <button type="button" onClick={() => setShowActivity(!showActivity)} aria-expanded={showActivity}
-                className="flex-1 min-w-0 flex items-baseline justify-between gap-3 text-left">
-                <p className="text-xs text-gray-500 uppercase tracking-wider">{sw.one} activity <span className="normal-case text-gray-600">({dojo ? 'students' : 'PT'} · today / since Mon)</span></p>
-                <span className="flex items-baseline gap-3 shrink-0">
-                  {!showActivity && recent && (() => {
-                    const coachSessionsToday = coachActivity.reduce((n, a) => n + a.today.sessions, 0)
-                    const attention = new Set([...idleClients, ...noPrimaryClients, ...membershipAttention.map(x => x.c)].map(c => c.id)).size
-                    return (
-                      <span className="text-xs text-gray-500">
-                        <span className="font-semibold text-white">{coachSessionsToday}</span> logged today
-                        {attention > 0 && <> · <span className="font-semibold text-amber-400">{attention}</span> need attention</>}
-                      </span>
-                    )
-                  })()}
-                  <span className={`text-gray-500 text-sm transition-transform inline-block ${showActivity ? 'rotate-180' : ''}`}>▾</span>
-                </span>
-              </button>
-              {showActivity && activityCoach && (
-                <button type="button" onClick={() => setActivityCoach(null)} className="text-xs text-orange-400 hover:text-orange-300 shrink-0">
-                  All {sw.many.toLowerCase()}
-                </button>
-              )}
-            </div>
-            {!showActivity ? null : !recent ? (
-              <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
-            ) : (
-              <>
+                    {fourWeeks && (
+                      <p className="text-xs text-gray-500 mt-3">Last 4 weeks <span className={`font-semibold ${pctColor(pct(fourWeeks))}`}>{pct(fourWeeks)}%</span></p>
+                    )}
+                  </>
+                ) : view === 'coaches' ? (
+                  <>
+                    {/* Coach activity (#40): who trained whom, covering. Tap a coach to filter (also filters Needs attention) */}
+                    <div className="mt-3 flex items-baseline justify-between gap-3">
+                      <p className="text-[11px] text-gray-500 uppercase tracking-wider">Activity <span className="normal-case text-gray-600">· sessions / {dojo ? 'students' : 'clients'} today / since Mon</span></p>
+                      {activityCoach && (
+                        <button type="button" onClick={() => setActivityCoach(null)} className="text-xs text-orange-400 hover:text-orange-300 shrink-0">
+                          All {sw.many.toLowerCase()}
+                        </button>
+                      )}
+                    </div>
                 <ul className="mt-2 divide-y divide-gray-800">
                   {coachActivity.filter(a => !activityCoach || a.coach.id === activityCoach).map(a => {
                     const open = activityCoach === a.coach.id
@@ -2558,10 +2508,62 @@ export default function CompanyAdminPage() {
                     )
                   })}
                 </ul>
-
+                    {/* Coach assignments (#40): how many PT clients each coach is primary coach for, and who has none */}
+                    <div className="mt-3 border-t border-gray-800 pt-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="text-[11px] text-gray-500 uppercase tracking-wider">Primary {sw.one.toLowerCase()} <span className="normal-case text-gray-600">({ptWord(businessType)} each)</span></p>
+                        <p className="text-xs text-gray-500 shrink-0">{ptCount - unassigned.length} of {ptCount} assigned</p>
+                      </div>
+            <ul className="mt-2 divide-y divide-gray-800">
+              {[...assignments.map(a => ({ id: a.coach.id, name: a.coach.full_name, off: !!a.coach.archived_at, clients: a.clients })),
+                ...(unassigned.length ? [{ id: 'none', name: `No primary ${sw.one.toLowerCase()}`, off: false, clients: unassigned }] : [])].map(row => {
+                const open = assignCoach === row.id
+                const trainedToday = row.clients.filter(c => trainedTodayIds.has(c.id)).length
+                return (
+                  <li key={row.id} className="py-2">
+                    <button type="button" onClick={() => setAssignCoach(open ? null : row.id)} aria-expanded={open} disabled={!row.clients.length}
+                      className="w-full text-left">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className={`text-sm truncate ${row.id === 'none' ? 'text-amber-300' : row.off ? 'text-gray-500' : 'text-white'}`}>
+                          {row.name}{row.off ? ' (login off)' : ''}
+                        </span>
+                        <span className="text-xs text-gray-400 shrink-0">
+                          <span className="text-lg font-bold text-white">{row.clients.length}</span> {dojo ? (row.clients.length === 1 ? 'student' : 'students') : `client${row.clients.length === 1 ? '' : 's'}`}
+                          {row.clients.length > 0 && !attendanceMode && <span className="text-gray-500"> · {trainedToday} trained today</span>}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
+                        <div className={`h-full rounded-full ${row.id === 'none' ? 'bg-amber-500' : row.off ? 'bg-gray-600' : 'bg-purple-500'}`}
+                          style={{ width: `${Math.round((row.clients.length / maxAssigned) * 100)}%` }} />
+                      </div>
+                    </button>
+                    {open && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {row.clients.map(c => (
+                          <button key={c.id} type="button" data-nav onClick={() => openClient(c.id)}
+                            className="text-xs px-2.5 py-1 rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:border-gray-500">
+                            {trainedTodayIds.has(c.id) ? '✓ ' : ''}{c.full_name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="text-[11px] text-gray-600 mt-2">Set the primary {sw.one.toLowerCase()} on Add {mw.one} or the {mw.one.toLowerCase()}&apos;s Profile tab. Any {sw.one.toLowerCase()} can still train any {mw.one.toLowerCase()}.</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {forCoach && (
+                      <p className="mt-3 text-xs text-gray-500">
+                        {forCoach.full_name}&apos;s {dojo ? 'students' : 'clients'} ·{' '}
+                        <button type="button" onClick={() => setActivityCoach(null)} className="text-orange-400 hover:text-orange-300">All {sw.many.toLowerCase()}</button>
+                      </p>
+                    )}
                 {(idleClients.length > 0 || noPrimaryClients.length > 0 || membershipAttention.length > 0) && (
-                  <div className="mt-3 border-t border-gray-800 pt-3 space-y-2.5">
-                    <p className="text-[11px] text-gray-500 uppercase tracking-wider">Needs attention</p>
+                  <div className="mt-3 space-y-2.5">
                     {idleClients.length > 0 && (
                       <div>
                         <p className="text-[11px] text-gray-500 mb-1.5">No session in 7+ days</p>
@@ -2606,11 +2608,15 @@ export default function CompanyAdminPage() {
                     )}
                   </div>
                 )}
+                    {attention === 0 && <p className="mt-3 text-sm text-gray-400">Nothing needs attention right now.</p>}
+                  </>
+                )}
               </>
             )}
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* Attendance (dojos, #78): today's batches across branches, each opens its roll call; month view link */}
       {attendanceMode && (
