@@ -5,12 +5,13 @@
 // Their password is not changed (it stays whatever it was, e.g. the old phone number).
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, forbidden } from '@/lib/auth-server'
+import { getCaller, STAFF, forbidden, callerCan, notPermitted } from '@/lib/auth-server'
 import { splitE164, loginEmailFor, isPhoneLogin, staffPhoneValue, PHONE_COUNTRIES, phoneCountry } from '@/lib/phone'
 
 export async function POST(request: Request) {
   const { caller, error: callerError } = await getCaller(STAFF)
   if (callerError) return callerError
+  if (!callerCan(caller, 'coaches')) return notPermitted('Managing coaches')
 
   const { coachId, full_name, phone } = await request.json()
   const name = typeof full_name === 'string' ? full_name.trim() : ''

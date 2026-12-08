@@ -31,6 +31,8 @@ import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn }
 import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
 import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
+import ManagersSection from './managers-section'
+import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
 import PlanMeterCard from '@/app/plan-meter-card'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
@@ -110,6 +112,8 @@ function fmtDate(d: string, country: Country | null) {
 
 // Gym owners don't edit the logo link; super admin uploads it (lib/branding-upload.ts).
 const SHOW_LOGO_URL_SETTING = false
+// Gym home → Training today card: the open tab (8 Dec)
+type TrainingView = 'today' | 'week' | 'coaches' | 'attention'
 
 export default function CompanyAdminPage() {
   const router = useRouter()
@@ -146,6 +150,15 @@ export default function CompanyAdminPage() {
   const [batchesChecked, setBatchesChecked] = useState(false)
   // profiles.role of the person logged in (company_admin = Owner, partner = Partner): shown on the dojo home
   const [myRole, setMyRole] = useState<string | null>(null)
+  // Manager switches (profiles.staff_permissions, lib/staff-permissions.ts; 8 Dec #125). The owner has everything;
+  // a manager (role partner) has what the owner allowed. The database enforces the same switches.
+  const [myPerms, setMyPerms] = useState<unknown>(null)
+  const can = (key: PermissionKey) => staffCan(myRole, myPerms, key)
+  // Memberships with amounts (money on) or plan + dates only from rpc('gym_membership_status') (money off)
+  const moneyRef = useRef(true)
+  // The gym's word for a manager (companies.partner_word, super admin) and how many it may have (partner_limit)
+  const [managerWord, setManagerWord] = useState({ one: 'Partner', many: 'Partners' })
+  const [partnerLimit, setPartnerLimit] = useState(2)
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
   // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
@@ -223,6 +236,17 @@ export default function CompanyAdminPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showRevenueDrillIn, setShowRevenueDrillIn] = useState(false)
   const [showPlanBreakdown, setShowPlanBreakdown] = useState(false)
+  // Gym home ⋯ menu (same pattern as the dojo home): links + the Manage area (Coaches, Managers, plan, Settings) at the bottom
+  const [gymMenuOpen, setGymMenuOpen] = useState(false)
+  const [gymManageOpen, setGymManageOpen] = useState(false)
+  const gymMenuRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!gymMenuOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setGymMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    gymMenuRef.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => window.removeEventListener('keydown', onKey)
+  }, [gymMenuOpen])
   // Train module: PT clients' plans and plan-linked sessions from the last 4 weeks (for adherence)
   const [trainModule, setTrainModule] = useState(false)
   const [training, setTraining] = useState<{ plans: (AdherencePlan & { client_id: string })[]; sessions: AdherenceSession[] } | null>(null)
@@ -242,7 +266,8 @@ export default function CompanyAdminPage() {
   const [coachMessage, setCoachMessage] = useState('')
   // Coach activity (#40): the coach tapped to filter the section (null = all coaches)
   const [activityCoach, setActivityCoach] = useState<string | null>(null)
-  const [showActivity, setShowActivity] = useState(false) // Coach activity: collapsed to a one-line summary by default
+  // Training today card (8 Dec): which tab is open (Coaches / Needs attention only for gyms with coach logins)
+  const [trainingView, setTrainingView] = useState<TrainingView>('today')
   // Training card is collapsed by default (Coach assignments sits above it); the coach row opened in Coach assignments
   const [showTraining, setShowTraining] = useState(false)
   const [assignCoach, setAssignCoach] = useState<string | null>(null)
@@ -273,8 +298,9 @@ export default function CompanyAdminPage() {
     // Profile + company in one request
     const { data: profile } = await supabase
       .from('profiles')
-      // companies(*) so the company_type column is read without breaking before its SQL runs
-      .select('company_id, role, full_name, companies:company_id(*)')
+      // * and companies(*) so new columns (company_type, staff_permissions, partner_word) are read without breaking
+      // before their SQL runs
+      .select('*, companies:company_id(*)')
       .eq('id', user.id)
       .single()
 
@@ -282,6 +308,13 @@ export default function CompanyAdminPage() {
 
     setCompanyId(profile.company_id)
     setMyRole((profile as { role?: string | null }).role ?? null)
+    const perms = (profile as { staff_permissions?: unknown }).staff_permissions ?? null
+    setMyPerms(perms)
+    const myRoleNow = (profile as { role?: string | null }).role ?? null
+    moneyRef.current = staffCan(myRoleNow, perms, 'money')
+    const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null } | null }).companies
+    setManagerWord({ one: partnerWord(companyWords), many: partnerWordPlural(companyWords) })
+    setPartnerLimit(companyWords?.partner_limit ?? 2)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     setMyId(user.id)
     // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there (an error = not yet)
@@ -292,10 +325,11 @@ export default function CompanyAdminPage() {
     })
     // Start loading members straight away, in parallel with setting up the header
     fetchClients(profile.company_id)
-    fetchLeadStats(profile.company_id)
+    if (staffCan(myRoleNow, perms, 'leads')) fetchLeadStats(profile.company_id)
     fetchCoaches(profile.company_id)
     // CoachBoard payments: only the latest period end, for the Plan card. An error = table not there yet: no line
-    supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
+    // (a manager without money: the database gives none, so nothing is asked)
+    if (moneyRef.current) supabase.from('subscription_payments').select('period_end').eq('company_id', profile.company_id)
       .is('voided_at', null).order('period_end', { ascending: false }).limit(1)
       .then(({ data, error }) => { if (!error) setPaidUntilDate((data?.[0] as { period_end?: string } | undefined)?.period_end ?? null) })
     // Do the guardian columns exist yet? A column error before db/2026-11-03-guardian.md runs (then the fields stay hidden)
@@ -411,6 +445,14 @@ export default function CompanyAdminPage() {
     setLeadStats({ summary: leadSummary(rows, localDateIso()), rows: rows.length })
   }
 
+  // The gym's memberships: every column (money on), or plan + dates without amounts (a manager without money;
+  // rpc('gym_membership_status'), supabase/migrations/20261208120000_manager_permissions.sql). amount_paid is then null.
+  const loadMembershipRows = async (cId: string): Promise<{ data: any[] | null; error: unknown }> => {
+    if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId) // * so memberships.currency is read once it exists
+    const { data, error } = await supabase.rpc('gym_membership_status')
+    return { data: ((data || []) as object[]).map(m => ({ ...m, amount_paid: null })), error }
+  }
+
   const fetchClients = async (cId: string) => {
     const [
       { data: profiles },
@@ -431,10 +473,7 @@ export default function CompanyAdminPage() {
         .eq('company_id', cId)
         .eq('role', 'client')
         .not('archived_at', 'is', null),
-      supabase
-        .from('memberships')
-        .select('*') // * so memberships.currency is read once it exists
-        .eq('company_id', cId),
+      loadMembershipRows(cId),
       loadHolds(supabase, cId),
     ])
 
@@ -615,10 +654,7 @@ export default function CompanyAdminPage() {
         .order('archived_at', { ascending: false }),
       knownMemberships
         ? Promise.resolve({ data: knownMemberships })
-        : supabase
-            .from('memberships')
-            .select('*') // * so memberships.currency is read once it exists
-            .eq('company_id', cId),
+        : loadMembershipRows(cId),
     ])
     const ms = (membershipsResult.data || []) as Membership[] & { profile_id?: string }[]
     setArchivedClients((archivedProfiles || []).map((p: Client) => ({
@@ -650,7 +686,7 @@ export default function CompanyAdminPage() {
   }
 
   // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big
-  const staffHead = staffHeader(myRole, myName)
+  const staffHead = staffHeader(myRole, myName, managerWord.one)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -681,7 +717,7 @@ export default function CompanyAdminPage() {
     // .select() so a save blocked by database rules (0 rows changed) isn't reported as saved
     const { data, error } = await supabase.from('companies').update({ logo_url: logoUrl }).eq('id', companyId!).select('id')
     if (error || !data?.length) {
-      showToast(error ? 'Could not save logo: ' + error.message : 'Only the gym owner login can change the logo', 'error')
+      showToast(error ? 'Could not save logo: ' + error.message : 'Only the owner can change the logo.', 'error')
       return
     }
     setLogoSaved(true)
@@ -1392,7 +1428,7 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   )
-  const coachesSection = trainModule && !coachCompany ? (
+  const coachesSection = trainModule && !coachCompany && can('coaches') ? (
         <div data-testid="coaches-section" className="px-4 sm:px-8 pt-3">
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
             <button type="button" onClick={() => setShowCoaches(!showCoaches)} aria-expanded={showCoaches}
@@ -1551,7 +1587,12 @@ export default function CompanyAdminPage() {
         </div>
   ) : null
   // Tap = /company/billing (plan + CoachBoard payments, read-only). Also shown with no end date once a payment exists
-  const subscriptionStatus = trialInfo?.trial_end ? (
+  // Managers (8 Dec, #125): the owner adds / turns off managers and picks what each may do. Gyms only, owner only
+  const managersSection = myRole === 'company_admin' && !coachCompany && companyId ? (
+    <ManagersSection companyId={companyId} country={country} partnerLimit={partnerLimit}
+      word={managerWord.one} words={managerWord.many} onToast={showToast} />
+  ) : null
+  const subscriptionStatus = !can('money') ? null : trialInfo?.trial_end ? (
         <div className="px-4 sm:px-8 pt-3">
           {(() => {
             // days left including today; 0 or less means the end date has passed
@@ -1636,7 +1677,7 @@ export default function CompanyAdminPage() {
       </div>
   )
   const membersTable = (
-      <div className="px-4 sm:px-8 py-6">
+      <div id="members-list" className="px-4 sm:px-8 py-6 scroll-mt-2">
 
 
         {/* Members Table */}
@@ -1656,7 +1697,7 @@ export default function CompanyAdminPage() {
               )}
               <div className="flex gap-1 flex-wrap">
                 {(['all', 'active', 'expiring', 'expired', ...(holdMap ? ['on_hold' as const] : [])] as const).map(f => (
-                  <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : undefined}
+                  <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : `members-filter-${f}`}
                     className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${
                       activeFilter === f ? 'bg-white text-gray-900' : 'text-gray-500 hover:bg-gray-800 hover:text-white'
                     }`}>
@@ -1745,7 +1786,7 @@ export default function CompanyAdminPage() {
                 <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
                   <th className="px-4 sm:px-6 py-3 text-left font-medium">{mw.one}</th>
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Plan</th>
-                  <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>
+                  {can('money') && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>}
                   <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Start → End</th>
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Status</th>
                   <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Days Left</th>
@@ -1882,9 +1923,9 @@ export default function CompanyAdminPage() {
                         </div>
                       </td>
                       <td className="hidden sm:table-cell px-4 py-4 text-sm text-gray-300">{m?.plan_type || '—'}</td>
-                      <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
+                      {can('money') && <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
                         {m ? formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency)) : '—'}
-                      </td>
+                      </td>}
                       <td className="hidden lg:table-cell px-4 py-4 text-sm text-gray-400">
                         {m ? `${fmtDate(m.start_date, country)} → ${fmtDate(m.end_date, country)}` : '—'}
                       </td>
@@ -1920,7 +1961,7 @@ export default function CompanyAdminPage() {
                         ) : <span className="text-gray-600 text-sm">—</span>}
                       </td>
                       <td className="px-3 sm:px-4 py-4 text-right sm:text-left whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                        {activeFilter === 'archived' ? (
+                        {activeFilter === 'archived' ? (!can('members') ? null :
                           <button
                             onClick={() => handleRestoreClient(client.id)}
                             className="text-xs px-3 py-1.5 rounded-lg border transition font-medium border-green-800 text-green-400 hover:bg-green-900/30">
@@ -1943,6 +1984,103 @@ export default function CompanyAdminPage() {
           )}
         </div>
       </div>
+  )
+
+  // ---- Gym home (not the dojo home): ⋯ menu + Manage area (8 Dec, same pattern as app/company/dojo-home.tsx) ----
+  const scrollToGymId = (id: string) => {
+    // After the section has rendered
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
+  // Stat cards → that tab of the member list
+  const showMembers = (f: 'expiring' | 'expired' | 'on_hold') => { setActiveFilter(f); scrollToGymId('members-list') }
+  const openGymManage = (id: string) => { setGymMenuOpen(false); setGymManageOpen(true); scrollToGymId(id) }
+  const gymGo = (path: string) => { setGymMenuOpen(false); router.push(path) }
+  const gymMenuItem = (label: string, onClick: () => void, opts: { hint?: string; testId?: string; nav?: boolean } = {}) => (
+    <li>
+      <button type="button" onClick={onClick} data-testid={opts.testId} {...(opts.nav ? { 'data-nav': true } : {})}
+        className="w-full min-h-[44px] flex items-center justify-between gap-3 px-4 py-3 text-left text-sm text-white hover:bg-gray-800 rounded-xl">
+        <span>{label}{opts.hint && <span className="block text-xs text-gray-500">{opts.hint}</span>}</span>
+        <span className="text-gray-500" aria-hidden="true">→</span>
+      </button>
+    </li>
+  )
+  const gymMenuTraining = [
+    trainModule && ptCount > 0 && !dojo && gymMenuItem(coachCompany ? 'My day' : 'Today’s schedule', () => gymGo('/company/today'), { hint: coachCompany ? 'Who you’re training today, by time' : 'PT sessions by time and coach', nav: true }),
+    trainModule && !dojo && gymMenuItem('Monthly reports', () => gymGo('/company/reports'), { hint: `Review a month, send each ${mw.one.toLowerCase()} their report`, testId: 'link-reports', nav: true }),
+    trainModule && !dojo && can('training') && gymMenuItem('Exercise list', () => gymGo('/company/exercises'), { hint: 'Exercises for plans', nav: true }),
+    can('leads') && gymMenuItem('Leads', () => gymGo('/company/leads'), { nav: true }),
+    dojo && batchesOn && gymMenuItem('Branches & batches', () => gymGo('/company/batches'), { nav: true }),
+    beltsOn && gymMenuItem('Belt grading', () => gymGo('/company/grading'), { nav: true }),
+  ].filter(Boolean)
+  const gymMenuTeam = [
+    coachesSection && gymMenuItem(sw.many, () => { setShowCoaches(true); openGymManage('manage-coaches') }, { hint: `${activeCoaches.length} active`, testId: 'menu-coaches' }),
+    managersSection && gymMenuItem(managerWord.many, () => openGymManage('manage-managers'), { testId: 'menu-managers' }),
+  ].filter(Boolean)
+  const gymMenu = gymMenuOpen ? (
+        <div className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center" onClick={() => setGymMenuOpen(false)}>
+          <div ref={gymMenuRef} role="dialog" aria-modal="true" aria-label="Menu" data-testid="gym-menu"
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-lg bg-gray-900 border-t border-gray-700 rounded-t-2xl px-3 pt-3 pb-6 max-h-[85vh] overflow-y-auto">
+            {gymMenuTraining.length > 0 && <>
+              <p className="px-4 pt-1 pb-1 text-xs text-gray-500 uppercase tracking-wider">{companyName || mw.many}</p>
+              <ul>{gymMenuTraining}</ul>
+            </>}
+            {gymMenuTeam.length > 0 && <>
+              <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Team</p>
+              <ul>{gymMenuTeam}</ul>
+            </>}
+            {can('money') && <>
+              <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Money</p>
+              <ul>
+                {gymMenuItem('Revenue & plan breakdown', () => { setGymMenuOpen(false); setShowRevenueDrillIn(true); scrollToGymId('gym-stats') })}
+                {subscriptionStatus && gymMenuItem('CoachBoard plan', () => openGymManage('manage-plan'), { hint: 'Days left, payments' })}
+              </ul>
+            </>}
+            <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
+            <ul>
+              {gymMenuItem('Settings', () => { setShowSettings(true); openGymManage('manage-settings') }, { hint: photosOn ? 'Your photo, change password' : 'Change password', testId: 'menu-settings' })}
+              <li>
+                <button type="button" data-nav onClick={() => { setGymMenuOpen(false); handleLogout() }}
+                  className="w-full min-h-[44px] px-4 py-3 text-left text-sm text-red-400 hover:bg-gray-800 rounded-xl">
+                  Log out
+                </button>
+              </li>
+            </ul>
+            <button type="button" onClick={() => setGymMenuOpen(false)}
+              className="w-full min-h-[44px] mt-3 bg-gray-800 hover:bg-gray-700 text-white text-sm rounded-xl">
+              Close
+            </button>
+          </div>
+        </div>
+  ) : null
+  // Manage area: the existing sections, unchanged, collapsed under the member list
+  const gymManageNames = [coachesSection && sw.many, managersSection && managerWord.many, subscriptionStatus && 'plan', 'settings'].filter(Boolean).join(', ')
+  const gymManage = (
+    <>
+      <div className="px-4 sm:px-8 pt-1 pb-2">
+        <button type="button" data-testid="gym-manage-toggle" onClick={() => setGymManageOpen(!gymManageOpen)} aria-expanded={gymManageOpen}
+          className="w-full min-h-[44px] flex items-center justify-between gap-3 text-left text-xs text-gray-500 uppercase tracking-wider border-t border-gray-800 pt-3">
+          <span>Manage <span className="normal-case tracking-normal text-gray-600">· {gymManageNames}</span></span>
+          <span className={`text-sm transition-transform inline-block ${gymManageOpen ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+        </button>
+      </div>
+      {gymManageOpen && (
+        <div className="pb-10">
+          {coachesSection && <div id="manage-coaches" className="scroll-mt-2">{coachesSection}</div>}
+          {managersSection && <div id="manage-managers" className="scroll-mt-2">{managersSection}</div>}
+          {!can('money') && planBreakdown}
+          {subscriptionStatus && <div id="manage-plan" className="scroll-mt-2">{subscriptionStatus}</div>}
+          <div id="manage-settings" className="px-4 sm:px-8 pt-3 scroll-mt-2">
+            <button type="button" onClick={() => setShowSettings(!showSettings)} aria-expanded={showSettings}
+              className="w-full bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 flex items-center justify-between text-left">
+              <span className="text-xs text-gray-500 uppercase tracking-wider">Settings</span>
+              <span className={`text-gray-500 text-sm transition-transform inline-block ${showSettings ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+            </button>
+          </div>
+          {showSettings && settingsPanel}
+        </div>
+      )}
+    </>
   )
 
   return (
@@ -1986,6 +2124,7 @@ export default function CompanyAdminPage() {
           branches={branchList} batches={batchList} branchFilter={branchFilter}
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn}
+          can={{ money: can('money'), members: can('members'), leads: can('leads'), training: can('training') }}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
           reminderUrl={reminderUrl}
           holdMap={holdMap}
@@ -2000,7 +2139,9 @@ export default function CompanyAdminPage() {
           manage={{
             senseis: coachesSection,
             onOpenSenseis: () => setShowCoaches(true),
-            revenue: <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</>,
+            managers: managersSection,
+            managersLabel: managerWord.many,
+            revenue: can('money') ? <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</> : null,
             onOpenRevenue: () => setShowRevenueDrillIn(true),
             plan: subscriptionStatus,
             settings: settingsPanel,
@@ -2040,91 +2181,76 @@ export default function CompanyAdminPage() {
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setShowSettings(!showSettings)}
-              className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
-              Settings
+            {/* Settings, Log out, Coaches, reports and the other links live in the ⋯ menu (gymMenu below) */}
+            <button type="button" data-testid="gym-menu-open" aria-label="Menu" aria-haspopup="dialog" aria-expanded={gymMenuOpen}
+              onClick={() => setGymMenuOpen(true)}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-white flex items-center justify-center text-lg leading-none transition">
+              ⋯
             </button>
-            <button data-nav onClick={handleLogout}
-              className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
-              Logout
-            </button>
-            <button data-testid="add-member-open"
+            {can('members') && <button data-testid="add-member-open"
               onClick={() => { setShowForm(!showForm); setFromLead(null); setMessage('') }}
               className="bg-white hover:bg-gray-100 text-gray-900 text-xs sm:text-sm px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg transition font-medium">
               + Add {mw.one}
-            </button>
+            </button>}
           </div>
         </div>
       </div>
 
-      {/* Settings Panel */}
-      {showSettings && settingsPanel}
-
       {subscriptionBanners}
       {planMeter}
 
-      {/* Expired members alert */}
-      {expiredClients.length > 0 && (
-        <div className="mx-4 sm:mx-8 mt-4 bg-amber-950 border border-amber-800 rounded-xl px-5 py-3 flex items-start gap-3">
-          <span className="text-amber-500 text-lg mt-0.5">⚠</span>
-          <div>
-            <p className="text-amber-400 font-semibold text-sm">
-              {expiredClients.length} membership{expiredClients.length > 1 ? 's' : ''} expired
-            </p>
-            <p className="text-amber-500 text-sm">
-              {expiredClients.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}
-              {expiredClients.length > 3 ? ` and ${expiredClients.length - 3} more` : ''} — follow up before they leave.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Stat cards */}
-      <div className="px-4 sm:px-8 pt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Stat cards. Expiring / Expired open that tab of the list; the expired names (the old amber alert) sit in the
+          Expired card and the On hold count (the old On hold card) in the Total card (8 Dec: fewer blocks above the list) */}
+      <div id="gym-stats" className="px-4 sm:px-8 pt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 scroll-mt-2">
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Total {mw.many}</p>
           <p className="text-3xl font-bold text-white">{clients.length}</p>
           <p data-testid="slots" data-used={clients.length} data-limit={clientLimit} className="text-xs text-gray-600 mt-1">{clients.length}/{clientLimit} slots{dojo ? '' : ptLimit !== null ? ` · ${ptCount}/${ptLimit} PT` : ptCount > 0 ? ` · ${ptCount} PT` : ''}</p>
+          {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
+          {holdMap && onHoldClients.length > 0 && (
+            <button type="button" data-testid="on-hold-card" onClick={() => showMembers('on_hold')}
+              className="block text-left text-xs mt-1 hover:underline">
+              <span className="text-orange-300 font-semibold">{onHoldClients.length} on hold</span>
+              {holdOverdue.length > 0 && (
+                <span className="block text-red-400 mt-0.5">{holdOverdue.length} past expected back: {holdOverdue.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}{holdOverdue.length > 3 ? ` and ${holdOverdue.length - 3} more` : ''}</span>
+              )}
+            </button>
+          )}
         </div>
-        <div className="bg-gray-900 border border-amber-900/50 rounded-2xl p-4">
+        <button type="button" data-testid="stat-expiring" onClick={() => showMembers('expiring')}
+          className="text-left bg-gray-900 border border-amber-900/50 hover:border-amber-700 rounded-2xl p-4 transition">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expiring Soon</p>
           <p className="text-3xl font-bold text-amber-400">{expiringSoonCount}</p>
           <p className="text-xs text-gray-600 mt-1">Within 7 days</p>
-          {expiringSoonRevenue > 0 && (
+          {expiringSoonRevenue > 0 && can('money') && (
             <p className="text-xs text-amber-700 mt-0.5">
               {expiringSoonByCurrency.length > 1
                 ? formatMoneyByCurrency(expiringSoonByCurrency, currency)
                 : formatMoney(expiringSoonRevenue, currency === null ? null : singleCurrency(expiringSoonByCurrency))} at risk
             </p>
           )}
-        </div>
-        <div className="bg-gray-900 border border-red-900/50 rounded-2xl p-4">
+        </button>
+        <button type="button" data-testid="stat-expired" onClick={() => showMembers('expired')}
+          className="text-left bg-gray-900 border border-red-900/50 hover:border-red-700 rounded-2xl p-4 transition">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expired</p>
           <p className="text-3xl font-bold text-red-400">{statusCounts.expired}</p>
-          <p className="text-xs text-gray-600 mt-1">Not renewed</p>
-        </div>
-        {thisMonthCard}
+          {expiredClients.length > 0 ? (
+            <p className="text-xs text-red-300/80 mt-1" data-testid="expired-names">
+              {expiredClients.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}
+              {expiredClients.length > 3 ? ` +${expiredClients.length - 3} more` : ''} · follow up
+            </p>
+          ) : (
+            <p className="text-xs text-gray-600 mt-1">Not renewed</p>
+          )}
+        </button>
+        {can('money') && thisMonthCard}
       </div>
 
-      {/* On hold (member_holds): count → the On hold list; red when someone's expected-back day has passed */}
-      {holdMap && onHoldClients.length > 0 && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-testid="on-hold-card" onClick={() => { setActiveFilter('on_hold'); document.querySelector('[data-testid="members-filter-on-hold"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}
-            className={`w-full text-left bg-gray-900 border rounded-2xl px-5 py-3 hover:border-gray-600 transition ${holdOverdue.length ? 'border-red-900/60' : 'border-orange-900/50'}`}>
-            <span className="text-sm text-white">On hold: <span className="font-semibold text-orange-300">{onHoldClients.length}</span></span>
-            {holdOverdue.length > 0 && (
-              <span className="block text-xs text-red-400 mt-0.5">{holdOverdue.length} past expected back: {holdOverdue.slice(0, 3).map(c => c.full_name.split(' ')[0]).join(', ')}{holdOverdue.length > 3 ? ` and ${holdOverdue.length - 3} more` : ''}</span>
-            )}
-          </button>
-        </div>
-      )}
+      {/* Revenue drill-in, with the plan breakdown under it (was its own card further down) */}
+      {showRevenueDrillIn && can('money') && <>{revenueDrillIn}{planBreakdown}</>}
 
-      {/* Revenue drill-in */}
-      {showRevenueDrillIn && revenueDrillIn}
-
-      {/* Leads (#52): follow-ups due, new this week, this month's joined / lost */}
-      <div className="px-4 sm:px-8 pt-3">
+      {/* Leads (#52): follow-ups due, new this week, this month's joined / lost (not for a manager without enquiries) */}
+      {can('leads') && <div className="px-4 sm:px-8 pt-3">
         {!leadStats ? (
           <div className="h-12 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-label="Loading" />
         ) : leadStats.rows === 0 ? (
@@ -2153,103 +2279,64 @@ export default function CompanyAdminPage() {
             </button>
           )
         })()}
-      </div>
+      </div>}
 
-      {/* Training — PT clients (Train module, #44): Today (trained, due) and This week (plan weeks: %, missed, no plan, per coach) */}
-      {/* Coach assignments (#40): how many PT clients each coach is primary coach for, and who has none */}
-      {trainModule && !coachCompany && ptCount > 0 && coaches.length > 0 && (
+      {/* Training today (8 Dec): one card for PT training instead of the separate Coach assignments, Today's schedule link,
+          Training and Coach activity cards. Closed = one summary line (+ Schedule →); open = tabs Today · This week ·
+          Coaches · Needs attention, each the same list as before. Coaches / Needs attention only for gyms with coach logins */}
+      {trainModule && ptCount > 0 && !attendanceMode && (() => {
+        const hasCoaches = !coachCompany && coaches.length > 0
+        const attention = hasCoaches ? new Set([...idleClients, ...noPrimaryClients, ...membershipAttention.map(x => x.c)].map(c => c.id)).size : 0
+        const views: [TrainingView, string][] = [
+          ['today', 'Today'], ['week', 'This week'],
+          ...(hasCoaches ? [['coaches', sw.many], ['attention', attention ? `Needs attention (${attention})` : 'Needs attention']] as [TrainingView, string][] : []),
+        ]
+        const view: TrainingView = views.some(([k]) => k === trainingView) ? trainingView : 'today'
+        const forCoach = activityCoach ? coaches.find(c => c.id === activityCoach) : null
+        return (
         <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-xs text-gray-500 uppercase tracking-wider">{sw.one} assignments <span className="normal-case text-gray-600">({ptWord(businessType)} by primary {sw.one.toLowerCase()})</span></p>
-              <p className="text-xs text-gray-500 shrink-0">{ptCount - unassigned.length} of {ptCount} assigned</p>
+          <div data-testid="training-card" className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
+            <div className="flex items-start justify-between gap-3">
+              <button type="button" onClick={() => setShowTraining(!showTraining)} aria-expanded={showTraining}
+                className="flex-1 min-w-0 flex items-start justify-between gap-3 text-left">
+                <span className="min-w-0">
+                  <span className="block text-xs text-gray-500 uppercase tracking-wider">Training today <span className="normal-case text-gray-600">({ptWord(businessType)}) · {formatDate(new Date(), country, 'weekday')}</span></span>
+                  {recent ? (
+                    <span className="block text-xs text-gray-500 mt-1" data-testid="training-summary">
+                      <span className={`font-semibold ${trainedToday.length ? 'text-green-400' : 'text-gray-400'}`}>{trainedToday.length}</span> trained
+                      {dueToday.length > 0 && <> · <span className="font-semibold text-white">{dueToday.length}</span> still due</>}
+                      {weekTotals.planned > 0 && <> · <span className={`font-semibold ${pctColor(pct(weekTotals))}`}>{pct(weekTotals)}%</span> this week</>}
+                      {attention > 0 && <> · <span className="font-semibold text-amber-400">{attention}</span> need attention</>}
+                    </span>
+                  ) : (
+                    <span className="block mt-1.5 h-3 w-40 rounded bg-gray-800 animate-pulse" aria-label="Loading" />
+                  )}
+                </span>
+                <span className={`text-gray-500 text-sm transition-transform inline-block ${showTraining ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+              </button>
+              {/* Today's schedule (read-only, PT sessions by workout time): was its own card. Not for dojos (attendance instead) */}
+              {!dojo && (
+                <button type="button" data-nav onClick={() => router.push('/company/today')} data-testid="training-schedule"
+                  className="text-xs text-orange-400 hover:text-orange-300 shrink-0 pt-0.5">
+                  {coachCompany ? 'My day' : 'Schedule'} →
+                </button>
+              )}
             </div>
-            <ul className="mt-2 divide-y divide-gray-800">
-              {[...assignments.map(a => ({ id: a.coach.id, name: a.coach.full_name, off: !!a.coach.archived_at, clients: a.clients })),
-                ...(unassigned.length ? [{ id: 'none', name: `No primary ${sw.one.toLowerCase()}`, off: false, clients: unassigned }] : [])].map(row => {
-                const open = assignCoach === row.id
-                const trainedToday = row.clients.filter(c => trainedTodayIds.has(c.id)).length
-                return (
-                  <li key={row.id} className="py-2">
-                    <button type="button" onClick={() => setAssignCoach(open ? null : row.id)} aria-expanded={open} disabled={!row.clients.length}
-                      className="w-full text-left">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className={`text-sm truncate ${row.id === 'none' ? 'text-amber-300' : row.off ? 'text-gray-500' : 'text-white'}`}>
-                          {row.name}{row.off ? ' (login off)' : ''}
-                        </span>
-                        <span className="text-xs text-gray-400 shrink-0">
-                          <span className="text-lg font-bold text-white">{row.clients.length}</span> {dojo ? (row.clients.length === 1 ? 'student' : 'students') : `client${row.clients.length === 1 ? '' : 's'}`}
-                          {row.clients.length > 0 && !attendanceMode && <span className="text-gray-500"> · {trainedToday} trained today</span>}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
-                        <div className={`h-full rounded-full ${row.id === 'none' ? 'bg-amber-500' : row.off ? 'bg-gray-600' : 'bg-purple-500'}`}
-                          style={{ width: `${Math.round((row.clients.length / maxAssigned) * 100)}%` }} />
-                      </div>
-                    </button>
-                    {open && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {row.clients.map(c => (
-                          <button key={c.id} type="button" data-nav onClick={() => openClient(c.id)}
-                            className="text-xs px-2.5 py-1 rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:border-gray-500">
-                            {trainedTodayIds.has(c.id) ? '✓ ' : ''}{c.full_name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="text-[11px] text-gray-600 mt-2">Set the primary {sw.one.toLowerCase()} on Add {mw.one} or the {mw.one.toLowerCase()}&apos;s Profile tab. Any {sw.one.toLowerCase()} can still train any {mw.one.toLowerCase()}.</p>
-          </div>
-        </div>
-      )}
-
-      {/* Today's schedule: PT sessions by workout time, who trained (read-only). Not for dojos (attendance instead) */}
-      {trainModule && ptCount > 0 && !dojo && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/today')}
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            {coachCompany ? 'Who you’re training today, by time' : 'PT sessions by time and coach'} <span className="text-white font-medium">→ {coachCompany ? 'My day' : 'Today’s schedule'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Monthly reports (19 Nov, app/company/reports): review a month per PT / self-training member, PDF + note */}
-      {trainModule && !dojo && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/reports')} data-testid="link-reports"
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            Review a month and send each {mw.one.toLowerCase()} their report <span className="text-white font-medium">→ Monthly reports</span>
-          </button>
-        </div>
-      )}
-
-      {trainModule && ptCount > 0 && !attendanceMode && (
-        <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-purple-900/50 rounded-2xl p-4">
-            {/* Collapsed by default: a one-line summary; tap for Today / This week */}
-            <button type="button" onClick={() => setShowTraining(!showTraining)} aria-expanded={showTraining}
-              className="w-full flex items-baseline justify-between gap-3 text-left">
-              <p className="text-xs text-gray-500 uppercase tracking-wider">Training <span className="normal-case text-gray-600">({ptWord(businessType)}) · {formatDate(new Date(), country, 'weekday')}</span></p>
-              <span className="flex items-baseline gap-3 shrink-0">
-                {!showTraining && recent && (
-                  <span className="text-xs text-gray-500">
-                    <span className={`font-semibold ${trainedToday.length ? 'text-green-400' : 'text-gray-400'}`}>{trainedToday.length}</span> trained today
-                    {weekTotals.planned > 0 && <> · <span className={`font-semibold ${pctColor(pct(weekTotals))}`}>{pct(weekTotals)}%</span> this week</>}
-                  </span>
-                )}
-                {showTraining && fourWeeks && (
-                  <span className="text-xs text-gray-500">Last 4 weeks <span className={`font-semibold ${pctColor(pct(fourWeeks))}`}>{pct(fourWeeks)}%</span></span>
-                )}
-                <span className={`text-gray-500 text-sm transition-transform inline-block ${showTraining ? 'rotate-180' : ''}`}>▾</span>
-              </span>
-            </button>
-            {!showTraining ? null : !training || !recent ? (
-              <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
-            ) : (
+            {showTraining && (
               <>
+                <div className="mt-3 flex gap-1 flex-wrap" role="tablist" aria-label="Training">
+                  {views.map(([k, label]) => (
+                    <button key={k} type="button" role="tab" aria-selected={view === k} data-testid={`training-tab-${k}`}
+                      onClick={() => setTrainingView(k)}
+                      className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${view === k ? 'bg-white text-gray-900' : 'text-gray-400 hover:bg-gray-800 hover:text-white'} ${k === 'attention' && attention > 0 && view !== k ? 'text-amber-400' : ''}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {!training || !recent ? (
+                  <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
+                ) : view === 'today' ? (
+                  <>
                 {/* TODAY */}
                 <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-3">
@@ -2298,9 +2385,11 @@ export default function CompanyAdminPage() {
                     </div>
                   )}
                 </div>
-
+                  </>
+                ) : view === 'week' ? (
+                  <>
                 {/* THIS WEEK — each client's plan week (7 days from its start) */}
-                <div className="mt-3 border-t border-gray-800 pt-3">
+                <div className="mt-3">
                   <p className="text-[11px] text-gray-500 uppercase tracking-wider">This week <span className="normal-case text-gray-600">{dojo ? '(since Monday)' : <>(each client&apos;s plan week)</>}</span></p>
                   {/* Dojo: no plans (attendance replaces them later), so no plan progress, missed days or "no plan" list */}
                   {!dojo && <>
@@ -2362,45 +2451,21 @@ export default function CompanyAdminPage() {
                     </div>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Coach activity (#40): who trained whom, covering, and PT clients needing attention.
-          Doesn't repeat the Training card (Today / This week / Missed / Per coach). */}
-      {trainModule && !coachCompany && ptCount > 0 && coaches.length > 0 && !attendanceMode && (
-        <div className="px-4 sm:px-8 pt-3">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <button type="button" onClick={() => setShowActivity(!showActivity)} aria-expanded={showActivity}
-                className="flex-1 min-w-0 flex items-baseline justify-between gap-3 text-left">
-                <p className="text-xs text-gray-500 uppercase tracking-wider">{sw.one} activity <span className="normal-case text-gray-600">({dojo ? 'students' : 'PT'} · today / since Mon)</span></p>
-                <span className="flex items-baseline gap-3 shrink-0">
-                  {!showActivity && recent && (() => {
-                    const coachSessionsToday = coachActivity.reduce((n, a) => n + a.today.sessions, 0)
-                    const attention = new Set([...idleClients, ...noPrimaryClients, ...membershipAttention.map(x => x.c)].map(c => c.id)).size
-                    return (
-                      <span className="text-xs text-gray-500">
-                        <span className="font-semibold text-white">{coachSessionsToday}</span> logged today
-                        {attention > 0 && <> · <span className="font-semibold text-amber-400">{attention}</span> need attention</>}
-                      </span>
-                    )
-                  })()}
-                  <span className={`text-gray-500 text-sm transition-transform inline-block ${showActivity ? 'rotate-180' : ''}`}>▾</span>
-                </span>
-              </button>
-              {showActivity && activityCoach && (
-                <button type="button" onClick={() => setActivityCoach(null)} className="text-xs text-orange-400 hover:text-orange-300 shrink-0">
-                  All {sw.many.toLowerCase()}
-                </button>
-              )}
-            </div>
-            {!showActivity ? null : !recent ? (
-              <div className="mt-3 h-10 rounded-lg bg-gray-800 animate-pulse" aria-label="Loading" />
-            ) : (
-              <>
+                    {fourWeeks && (
+                      <p className="text-xs text-gray-500 mt-3">Last 4 weeks <span className={`font-semibold ${pctColor(pct(fourWeeks))}`}>{pct(fourWeeks)}%</span></p>
+                    )}
+                  </>
+                ) : view === 'coaches' ? (
+                  <>
+                    {/* Coach activity (#40): who trained whom, covering. Tap a coach to filter (also filters Needs attention) */}
+                    <div className="mt-3 flex items-baseline justify-between gap-3">
+                      <p className="text-[11px] text-gray-500 uppercase tracking-wider">Activity <span className="normal-case text-gray-600">· sessions / {dojo ? 'students' : 'clients'} today / since Mon</span></p>
+                      {activityCoach && (
+                        <button type="button" onClick={() => setActivityCoach(null)} className="text-xs text-orange-400 hover:text-orange-300 shrink-0">
+                          All {sw.many.toLowerCase()}
+                        </button>
+                      )}
+                    </div>
                 <ul className="mt-2 divide-y divide-gray-800">
                   {coachActivity.filter(a => !activityCoach || a.coach.id === activityCoach).map(a => {
                     const open = activityCoach === a.coach.id
@@ -2443,10 +2508,62 @@ export default function CompanyAdminPage() {
                     )
                   })}
                 </ul>
-
+                    {/* Coach assignments (#40): how many PT clients each coach is primary coach for, and who has none */}
+                    <div className="mt-3 border-t border-gray-800 pt-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="text-[11px] text-gray-500 uppercase tracking-wider">Primary {sw.one.toLowerCase()} <span className="normal-case text-gray-600">({ptWord(businessType)} each)</span></p>
+                        <p className="text-xs text-gray-500 shrink-0">{ptCount - unassigned.length} of {ptCount} assigned</p>
+                      </div>
+            <ul className="mt-2 divide-y divide-gray-800">
+              {[...assignments.map(a => ({ id: a.coach.id, name: a.coach.full_name, off: !!a.coach.archived_at, clients: a.clients })),
+                ...(unassigned.length ? [{ id: 'none', name: `No primary ${sw.one.toLowerCase()}`, off: false, clients: unassigned }] : [])].map(row => {
+                const open = assignCoach === row.id
+                const trainedToday = row.clients.filter(c => trainedTodayIds.has(c.id)).length
+                return (
+                  <li key={row.id} className="py-2">
+                    <button type="button" onClick={() => setAssignCoach(open ? null : row.id)} aria-expanded={open} disabled={!row.clients.length}
+                      className="w-full text-left">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className={`text-sm truncate ${row.id === 'none' ? 'text-amber-300' : row.off ? 'text-gray-500' : 'text-white'}`}>
+                          {row.name}{row.off ? ' (login off)' : ''}
+                        </span>
+                        <span className="text-xs text-gray-400 shrink-0">
+                          <span className="text-lg font-bold text-white">{row.clients.length}</span> {dojo ? (row.clients.length === 1 ? 'student' : 'students') : `client${row.clients.length === 1 ? '' : 's'}`}
+                          {row.clients.length > 0 && !attendanceMode && <span className="text-gray-500"> · {trainedToday} trained today</span>}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
+                        <div className={`h-full rounded-full ${row.id === 'none' ? 'bg-amber-500' : row.off ? 'bg-gray-600' : 'bg-purple-500'}`}
+                          style={{ width: `${Math.round((row.clients.length / maxAssigned) * 100)}%` }} />
+                      </div>
+                    </button>
+                    {open && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {row.clients.map(c => (
+                          <button key={c.id} type="button" data-nav onClick={() => openClient(c.id)}
+                            className="text-xs px-2.5 py-1 rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:border-gray-500">
+                            {trainedTodayIds.has(c.id) ? '✓ ' : ''}{c.full_name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="text-[11px] text-gray-600 mt-2">Set the primary {sw.one.toLowerCase()} on Add {mw.one} or the {mw.one.toLowerCase()}&apos;s Profile tab. Any {sw.one.toLowerCase()} can still train any {mw.one.toLowerCase()}.</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {forCoach && (
+                      <p className="mt-3 text-xs text-gray-500">
+                        {forCoach.full_name}&apos;s {dojo ? 'students' : 'clients'} ·{' '}
+                        <button type="button" onClick={() => setActivityCoach(null)} className="text-orange-400 hover:text-orange-300">All {sw.many.toLowerCase()}</button>
+                      </p>
+                    )}
                 {(idleClients.length > 0 || noPrimaryClients.length > 0 || membershipAttention.length > 0) && (
-                  <div className="mt-3 border-t border-gray-800 pt-3 space-y-2.5">
-                    <p className="text-[11px] text-gray-500 uppercase tracking-wider">Needs attention</p>
+                  <div className="mt-3 space-y-2.5">
                     {idleClients.length > 0 && (
                       <div>
                         <p className="text-[11px] text-gray-500 mb-1.5">No session in 7+ days</p>
@@ -2491,11 +2608,15 @@ export default function CompanyAdminPage() {
                     )}
                   </div>
                 )}
+                    {attention === 0 && <p className="mt-3 text-sm text-gray-400">Nothing needs attention right now.</p>}
+                  </>
+                )}
               </>
             )}
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* Attendance (dojos, #78): today's batches across branches, each opens its roll call; month view link */}
       {attendanceMode && (
@@ -2549,26 +2670,13 @@ export default function CompanyAdminPage() {
         </div>
       )}
 
-      {/* Exercise list: the gym's own exercises for the plan builder (rename / archive). Not shown to dojos */}
-      {trainModule && !dojo && (
-        <div className="px-4 sm:px-8 pt-3">
-          <button type="button" data-nav onClick={() => router.push('/company/exercises')}
-            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-5 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
-            Exercises for plans <span className="text-white font-medium">→ Exercise list</span>
-          </button>
-        </div>
-      )}
-
-      {/* Coaches (#40): coach logins, added by the owner or a partner; turned off, never deleted. Gyms only */}
-      {coachesSection}
-
-      {/* CoachBoard subscription status */}
-      {subscriptionStatus}
-
-      {/* Plan breakdown */}
-      {planBreakdown}
+      {/* Exercise list, Coaches (#40), Managers (#125), CoachBoard plan and Settings: in the ⋯ menu and the Manage
+          area under the list (8 Dec). Plan breakdown: under the revenue drill-in (or in Manage without money) */}
 
       {membersTable}
+
+      {gymManage}
+      {gymMenu}
       </>)}
       {/* Add Member Modal */}
       {showForm && (

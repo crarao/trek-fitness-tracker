@@ -7,6 +7,7 @@
 // ?date=YYYY-MM-DD opens another day (past days can be corrected; no future days).
 
 import PageNav from '@/app/page-nav'
+import { canTrain, TRAINING_OFF_MESSAGE } from '@/lib/staff-permissions'
 import { rememberBranch, rememberedBranch } from '@/lib/branch-memory'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -46,7 +47,7 @@ function TodayAttendance() {
 
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState('')
-  const [me, setMe] = useState<{ id: string; role: string; companyId: string } | null>(null)
+  const [me, setMe] = useState<{ id: string; role: string; companyId: string; canTrain: boolean } | null>(null)
   const [country, setCountry] = useState<Country>('IN')
   const [businessType, setBusinessType] = useState<string | null>(null)
   // Belt grading on: the gym's belts by id (one read); empty = no chips
@@ -86,7 +87,7 @@ function TodayAttendance() {
       const user = session?.user
       if (!user) { router.push('/login'); return }
       const { data: profile } = await supabase.from('profiles')
-        .select('id, role, company_id, companies:company_id(*)').eq('id', user.id).single()
+        .select('*, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       const cId = profile.company_id as string
@@ -109,7 +110,8 @@ function TodayAttendance() {
         loadHolds(supabase, cId),
       ])
       if (!live) return
-      setMe({ id: user.id, role: profile.role as string, companyId: cId })
+      setMe({ id: user.id, role: profile.role as string, companyId: cId,
+        canTrain: canTrain(profile.role as string, (profile as { staff_permissions?: unknown }).staff_permissions) })
       setCountry(normalizeCountry(co?.country))
       setBusinessType(co?.business_type ?? null)
       if (att.error || br.error || ba.error) { setProblem("Attendance isn't set up yet."); setLoading(false); return }
@@ -162,7 +164,9 @@ function TodayAttendance() {
   const oldDay = classByBatch !== null && olderThanLock(date, today)
   // A holiday for the batch's branch (or all branches) closes it: no ticks
   const holidayOf = (batchId: string) => (holidays && batchById[batchId] ? holidayFor(holidays, batchById[batchId].branch_id, date) : null)
-  const closed = (batchId: string) => isLocked(batchId) || !!holidayOf(batchId)
+  // A manager whose training switch is off sees the day view only (lib/staff-permissions.ts)
+  const viewOnly = !!me && !me.canTrain
+  const closed = (batchId: string) => viewOnly || isLocked(batchId) || !!holidayOf(batchId)
 
   const tap = async (batch: Batch, entry: DayEntry) => {
     const s = entry.student
@@ -299,7 +303,12 @@ function TodayAttendance() {
                 {me?.role === 'company_admin' ? 'To change a batch, open it and tap Unlock.' : 'Ask the owner to unlock a batch.'}
               </p>
             )}
-            <p className="text-xs text-gray-500">Tick each {mw.one.toLowerCase()} who came. Tick again to undo. Not ticked = absent. ⚠ = already marked in another batch today.</p>
+            {viewOnly && (
+              <p data-testid="view-only-banner" className="text-sm text-gray-300 bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5">
+                👁 {TRAINING_OFF_MESSAGE}
+              </p>
+            )}
+            {!viewOnly && <p className="text-xs text-gray-500">Tick each {mw.one.toLowerCase()} who came. Tick again to undo. Not ticked = absent. ⚠ = already marked in another batch today.</p>}
 
             {board.groups.length === 0 && <p className="bg-gray-900 border border-gray-800 rounded-2xl p-5 text-sm text-gray-400">No batches on this day.</p>}
 
@@ -319,7 +328,7 @@ function TodayAttendance() {
                     ) : isLocked(g.batch.id) ? (
                       <button type="button" data-nav onClick={() => router.push(`/company/attendance/${g.batch.id}?date=${date}`)}
                         className="text-xs text-gray-300 hover:text-white">🔒 {me?.role === 'company_admin' ? 'Unlock →' : 'Locked'}</button>
-                    ) : (
+                    ) : viewOnly ? null : (
                       <button type="button" data-nav onClick={() => router.push(`/company/attendance/${g.batch.id}${date === today ? '' : `?date=${date}`}`)}
                         className="text-xs text-sky-300 hover:text-sky-200">+ Drop-in</button>
                     )}
