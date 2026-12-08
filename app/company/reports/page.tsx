@@ -25,12 +25,16 @@ import { type ProgressLog, strengthReport } from '@/lib/progress'
 import { expandOwnPlans, ownPlanOn } from '@/lib/self-training'
 import { loadHolds } from '@/lib/holds'
 import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
+import { staffCan } from '@/lib/staff-permissions'
+import GymReport from './gym-report'
 
-type Company = { id: string; name: string; country?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string }
+type Company = { id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string; membership_reports_enabled?: boolean | null }
 type Member = ShareClient & { id: string; client_type?: string | null; self_training?: boolean | null; weight_kg?: number | null; created_at?: string }
 type Plan = { id: string; client_id: string; week_start: string; plan_details: string; plan_json?: unknown; created_by?: string | null; created_at?: string | null }
 type Session = { id: string; client_id: string; session_date: string; duration_minutes: number; weekly_plan_id: string | null; plan_day?: string | null; activity?: string | null }
 type Made = { text: string; toPhone: string | null; toLabel: string }
+// The month picker offers every month since the gym was created (gym report, 8 Dec), not only the last 12
+const ALL_MONTHS = 600
 
 export default function ReportsPage() {
   return <Suspense fallback={<div className="min-h-screen bg-gray-950" />}><Reports /></Suspense>
@@ -47,6 +51,7 @@ function Reports() {
   const [month, setMonth] = useState('')
   const [heldInMonth, setHeldInMonth] = useState<number | null>(null)   // members on hold some time in the month (lib/holds.ts)
   const [viewerName, setViewerName] = useState('')
+  const [viewer, setViewer] = useState<{ id: string; role: string; canMoney: boolean } | null>(null)   // for the gym report (8 Dec)
   const [openId, setOpenId] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [allNote, setAllNote] = useState('')
@@ -68,7 +73,8 @@ function Reports() {
       const { data: { session } } = await supabase.auth.getSession()
       const user = session?.user
       if (!user) { router.push('/login'); return }
-      const { data: me } = await supabase.from('profiles').select('id, role, company_id, full_name').eq('id', user.id).single()
+      // '*' so staff_permissions is read once it exists (managers' money switch, lib/staff-permissions.ts)
+      const { data: me } = await supabase.from('profiles').select('*').eq('id', user.id).single()
       if (!me) { router.push('/login'); return }
       const cid = me.role === 'super_admin' ? params.get('company') : me.company_id
       if (!cid) { setProblem('Pick a company from Super Admin → Companies.'); return }
@@ -76,6 +82,7 @@ function Reports() {
       if (!live) return
       if (error || !co) { setProblem("Couldn't load the gym. Refresh to try again."); return }
       setViewerName(me.role === 'super_admin' ? '' : me.full_name || '')
+      setViewer({ id: me.id, role: me.role, canMoney: staffCan(me.role, me.staff_permissions, 'money') })
       setCompany(co as Company)
       const s = getClientSettings(co)
       setSettings(s)
@@ -85,7 +92,7 @@ function Reports() {
       if (mErr) { setProblem("Couldn't load the members. Refresh to try again."); return }
       // PT members, and self-training members when the gym has self-training on
       setMembers(((list || []) as Member[]).filter(m => m.client_type === 'pt' || isSelfTraining(m, s)))
-      const options = monthOptions({ since: (co as Company).created_at ?? null, country: normalizeCountry(co.country) })
+      const options = monthOptions({ since: (co as Company).created_at ?? null, country: normalizeCountry(co.country), max: ALL_MONTHS })
       setMonth(defaultMonth(options))
     })()
     return () => { live = false }
@@ -203,7 +210,7 @@ function Reports() {
     say(failed ? `Done, but ${failed} report${failed === 1 ? '' : 's'} couldn't be made. Try those one by one.` : `✓ ${members.length} reports downloaded`, failed ? 'error' : 'success')
   }
 
-  const options = company ? monthOptions({ since: company.created_at ?? null, country }) : []
+  const options = company ? monthOptions({ since: company.created_at ?? null, country, max: ALL_MONTHS }) : []
   const card = 'bg-gray-900 rounded-2xl border border-gray-800'
 
   return (
@@ -217,7 +224,7 @@ function Reports() {
       <div className="max-w-2xl mx-auto px-4 py-5 space-y-4">
         <div>
           <h1 className="text-lg font-bold">Monthly reports</h1>
-          <p className="text-xs text-gray-500 mt-0.5">{company?.name ? `${company.name} · ` : ''}Review a month, add your note, and send the PDF. {mw.many} don&apos;t see this until you send it.</p>
+          <p className="text-xs text-gray-500 mt-0.5">{company?.name ? `${company.name} · ` : ''}How the month went for the gym, then a PDF per {mw.one.toLowerCase()} with your note. {mw.many} don&apos;t see this until you send it.</p>
         </div>
 
         {problem ? <p className="text-sm text-amber-400">{problem}</p> : !company || !month ? (
@@ -230,25 +237,32 @@ function Reports() {
               <label htmlFor="report-month" className="text-xs text-gray-500 uppercase tracking-wider block">Month</label>
               <select id="report-month" value={month} onChange={e => { setMonth(e.target.value); setMade({}) }}
                 className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:ring-2 focus:ring-orange-500">
-                {options.map(o => <option key={o.month} value={o.month}>{o.label}{o.current ? ' (so far)' : ''}</option>)}
+                {options.map(o => <option key={o.month} value={o.month}>{o.label}</option>)}
               </select>
               {heldInMonth !== null && heldInMonth > 0 && (
                 <p className="text-xs text-orange-300" data-testid="report-on-hold">On hold this month: {heldInMonth} {heldInMonth === 1 ? mw.one.toLowerCase() : mw.many.toLowerCase()}</p>
               )}
-              {members.length > 1 && (
-                <div className="space-y-2 border-t border-gray-800 pt-3">
-                  <p className="text-xs text-gray-400">Generate all: one note for everyone, then a PDF each.</p>
-                  <textarea value={allNote} onChange={e => setAllNote(e.target.value)} rows={2} maxLength={600}
-                    placeholder="Note for everyone (optional), e.g. Great month. New classes start on the 1st."
-                    className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-orange-500 resize-none" />
-                  <button type="button" disabled={!!busy} onClick={generateAll}
-                    className="w-full min-h-[44px] bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl text-sm font-semibold disabled:opacity-50">
-                    {busy === 'all' ? `Making ${allDone} of ${members.length}…` : `Generate all (${members.length})`}
-                  </button>
-                </div>
-              )}
             </div>
 
+            {viewer && <GymReport company={company} month={month} country={country} meId={viewer.id} role={viewer.role} canMoney={viewer.canMoney} />}
+
+            <div className="pt-2">
+              <h2 className="text-base font-bold">{mw.one} reports</h2>
+              <p className="text-xs text-gray-500 mt-0.5">One PDF per {mw.one.toLowerCase()}, with your note, to send on WhatsApp.</p>
+            </div>
+
+            {members.length > 1 && (
+              <div className={`${card} p-4 space-y-2`}>
+                <p className="text-xs text-gray-400">Generate all: one note for everyone, then a PDF each.</p>
+                <textarea value={allNote} onChange={e => setAllNote(e.target.value)} rows={2} maxLength={600}
+                  placeholder="Note for everyone (optional), e.g. Great month. New classes start on the 1st."
+                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-orange-500 resize-none" />
+                <button type="button" disabled={!!busy} onClick={generateAll}
+                  className="w-full min-h-[44px] bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl text-sm font-semibold disabled:opacity-50">
+                  {busy === 'all' ? `Making ${allDone} of ${members.length}…` : `Generate all (${members.length})`}
+                </button>
+              </div>
+            )}
             {members.length === 0 ? (
               <p className="text-sm text-gray-500">
                 No PT{settings?.self_training_enabled ? ' or self-training' : ''} {mw.many.toLowerCase()} yet.
