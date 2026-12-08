@@ -103,4 +103,4 @@ commit;
 --
 -- Run log:
 -- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 8 Dec 2026. Step 2: 5 rules (active RESTRICTIVE ALL, delete, insert, select, update) as expected.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Mumbai (nptxjfvkqjuekgkspemu): Step 1 run by Anand on 8 Dec 2026 (after 20261208120000_manager_permissions.sql). Step 2: 5 rules.

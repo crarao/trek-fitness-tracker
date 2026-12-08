@@ -237,4 +237,4 @@ commit;
 --   select count(*) from public.gym_membership_status();            -- the gym's rows (no amounts)
 --   rollback;
 --
--- Run on: Dev (nnxrmaiinbmxfwzefbwx) 8 Dec 2026 (step 5 re-run on dev 8 Dec for the "Ask the owner" wording). Mumbai: not yet (run when it ships to main).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 8 Dec 2026 (step 5 re-run on dev 8 Dec for the "Ask the owner" wording). Mumbai (nptxjfvkqjuekgkspemu): run by Anand on 8 Dec 2026 after the Step 0 check (helpers as expected); 35 manager rules.
