@@ -162,18 +162,18 @@ begin
   v_role := public.get_my_role();
   if v_role = 'super_admin' then return new; end if;
   if new.staff_permissions is distinct from old.staff_permissions then
-    raise exception 'Only the gym owner can change what a login may do';
+    raise exception 'Only the owner can change what a login may do';
   end if;
   if old.role = 'partner' and new.archived_at is distinct from old.archived_at then
-    raise exception 'Only the gym owner can turn this login on or off';
+    raise exception 'Only the owner can turn this login on or off';
   end if;
   if v_role = 'partner' and old.role = 'client' then
     if (to_jsonb(new) - 'diet_plan' - 'updated_at') is distinct from (to_jsonb(old) - 'diet_plan' - 'updated_at')
        and not public.staff_can('members') then
-      raise exception 'Editing members is turned off for your login. Ask the gym owner.';
+      raise exception 'Editing members is turned off for your login. Ask the owner.';
     end if;
     if new.diet_plan is distinct from old.diet_plan and not public.staff_can('training') then
-      raise exception 'Plans and training are turned off for your login. Ask the gym owner.';
+      raise exception 'Plans and training are turned off for your login. Ask the owner.';
     end if;
   end if;
   return new;
@@ -237,4 +237,4 @@ commit;
 --   select count(*) from public.gym_membership_status();            -- the gym's rows (no amounts)
 --   rollback;
 --
--- Run on: Dev (nnxrmaiinbmxfwzefbwx) 8 Dec 2026. Mumbai: not yet (run when it ships to main).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 8 Dec 2026 (step 5 re-run 8 Dec for the "Ask the owner" wording). Mumbai: not yet (run when it ships to main).

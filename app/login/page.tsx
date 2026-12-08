@@ -11,7 +11,7 @@ import { getClientSettings, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
 
 const COACH_OFF_MESSAGE = 'Your coach login is turned off. Ask the gym owner.'
 // A manager (partner) the owner turned off (/api/managers; lib/staff-permissions.ts PARTNER_OFF_MESSAGE)
-const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the gym owner.'
+const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 // Same text as lib/auth-server.ts CLIENT_OFF_MESSAGE (an archived client)
 const CLIENT_OFF_MESSAGE = 'Your account is inactive. Please contact your gym.'
 // The address and the remembered gym don't change while the page is open, so nothing to subscribe to

@@ -602,7 +602,7 @@ export default function ClientDetailPage() {
   // A manager with Plans and training off: say so instead of opening a form the database would refuse
   const trainingOff = () => {
     if (canTraining) return false
-    showToast('Plans and training are turned off for your login. Ask the gym owner.', 'error')
+    showToast('Plans and training are turned off for your login. Ask the owner.', 'error')
     return true
   }
   const showToast = (text: string, kind: 'success' | 'error' = 'success') => {

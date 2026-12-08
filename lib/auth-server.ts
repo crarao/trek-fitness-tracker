@@ -106,7 +106,7 @@ export function callerCan(caller: Caller, key: PermissionKey): boolean {
 
 // Ready-made 403 for a manager whose switch is off
 export function notPermitted(what: string) {
-  return NextResponse.json({ error: `${what} is turned off for your login. Ask the gym owner.` }, { status: 403 })
+  return NextResponse.json({ error: `${what} is turned off for your login. Ask the owner.` }, { status: 403 })
 }
 
 export function forbidden() {

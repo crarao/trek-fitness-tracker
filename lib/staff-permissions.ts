@@ -68,11 +68,11 @@ export function partnerWordProblem(word: string): string | null {
 }
 
 // Shown when a manager whose login was turned off still has an open session
-export const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the gym owner.'
+export const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 
 // Plans, sessions and attendance: a coach always (their own rules apply), the owner always, a partner by the switch.
 // Pages that save training (roll call, All of today) open view only when this is false.
 export function canTrain(role: string | null | undefined, permissions: unknown): boolean {
   return role === 'coach' || staffCan(role, permissions, 'training')
 }
-export const TRAINING_OFF_MESSAGE = 'View only: plans, sessions and attendance are turned off for your login. Ask the gym owner.'
+export const TRAINING_OFF_MESSAGE = 'View only: plans, sessions and attendance are turned off for your login. Ask the owner.'
