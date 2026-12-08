@@ -58,6 +58,7 @@ companies
   ├── client_limit, pt_limit
   ├── partner_limit (default 2)       ← owner-level partner logins; super admin only
   ├── partner_word (text, null = "Partner") ← the gym's word for a partner login ("Manager"); super admin only (#125)
+  ├── membership_reports_enabled (bool, default false) ← super admin switch: membership section in the gym monthly report (#126)
   ├── feedback_enabled, ai_insights_enabled, session_notes_enabled
   ├── client_module_enabled
   ├── country (IN | AE | US | CA, default IN) ← HOME country: date format, phone code, client login method (Super Admin label "Home country")
@@ -186,6 +187,11 @@ subscription_payments (what a gym paid CoachBoard, #118; db/2026-12-06-subscript
   ├── created_by, created_at, voided_at / voided_by (void = hidden from the gym, super admin sees it struck through)
   └── RLS: super admin reads / adds / edits; owner + partners read their gym's; nobody deletes
 
+monthly_reports (gym monthly report, #126; supabase/migrations/20261208150000_monthly_reports.sql; never deleted)
+  ├── company_id, month (date, the 1st; unique together), data jsonb (lib/gym-report.ts GymReportData: PT section only, never fee amounts)
+  ├── generated_at, generated_by (= the person saving), report_version (REPORT_VERSION; an older one is recalculated on open)
+  └── RLS: owner / partner of the gym read / add / edit, PAST months only (before this month in IST); super admin all; coaches / clients nothing; nobody deletes
+
 exercise_logs (weight / reps per exercise per session, #80)
   ├── session_id → logged_sessions, client_id → profiles, company_id → companies (copies, checked by RLS)
   ├── exercise_id → exercises (null = name not in the library), exercise_name (copy), name_key (generated)
@@ -253,6 +259,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Set rows under a ticked exercise (coach plan day + self-training day) | `app/set-rows.tsx` |
 | Monthly reports (owner / partner, super admin `?company=`): month, Generate / Generate all, coach note, PDF + WhatsApp to the member | `app/company/reports/page.tsx` |
 | Reviewed monthly report numbers (weeks, new bests, stalled, not done, plateau line) | `lib/review-report.ts` |
+| Gym monthly report (top of Monthly reports, #126): numbers + lists (`buildGymReport`, `membershipSection`, `tileChange`, `capped`; check: `scripts/check-gym-report.ts`) / reads / PDF / screen | `lib/gym-report.ts` / `lib/gym-report-load.ts` / `lib/gym-report-pdf.ts` / `app/company/reports/gym-report.tsx` |
 | CoachBoard payments: super admin editor (Companies → Edit) / the gym's read-only page (from the CoachBoard Plan card) / rules (`durationText`, `periodEndFor`, `paidUntil`, `paymentProblem`, `paymentBanner` = home page banner 7 days before the paid period ends (amber) and after it (red), replaces the 20-day "Subscription renews" banner once a payment exists; check: `scripts/check-subscription-payments.ts`) | `app/subscription-payments-editor.tsx` / `app/company/billing/page.tsx` / `lib/subscription-payments.ts` |
 | Super Admin → **Money** tab: CoachBoard income per month (Earned = each payment spread **by months** over its period, a billing month counts in the calendar month it starts in; periods that aren't whole months by days; Cash in = by date paid), run-rate, paid in advance, renewals due (30 days), lapsed, paid customers with no payment recorded; currencies never added together; no GST (not registered); expenses later / rules (`monthSlices`, `earnedByMonth`, `cashByMonth`, `gymStatuses`, `runRate`, `paidInAdvance`; check: `scripts/check-platform-income.ts`) | `app/admin/money-tab.tsx` / `lib/platform-income.ts` |
 | Coach home (today's training list) | `app/coach/page.tsx` |
@@ -575,6 +582,8 @@ The old Tokyo project `rzndxzhmgxkxihnwqnoy` was deleted on 10 Nov; never refer 
 **Joined on, date of birth, past members (7 Dec, ROADMAP #120, `supabase/migrations/20261207120000_joined_dob_left.sql`):** Joined on (`joined_on`) is for display; tracking uses `created_at`. Read them with `joinedOn(p)` (falls back to `created_at`) and `trackingSince(p)` from `lib/member-dates.ts`; never switch `monthStats` `since`, `notSeen`, the progress-report month list or Month by month to `joined_on`. Age is read via `ageOf(p, today)` (from `date_of_birth`, else `age`; `age` is still saved from the DOB for older readers); dojos require DOB on Add and Edit (`dobProblem`, also enforced by `create-user`). **Past member** (Add form toggle, `past: true` to `create-user`): Joined on + Left on required, no membership, created archived, skips the client / PT limit checks. Archive (client page) asks an optional Left on; Restore keeps `left_on`. Clients / coaches can't change `joined_on` / `left_on` (trigger `protect_member_dates`); `date_of_birth` follows the `age` rule (the client app shows it read-only). Pages probe the columns (`select('date_of_birth')` / `'date_of_birth' in client`) and work as before until the SQL runs. Check: `scripts/check-member-dates.ts`; regression R45–R47.
 
 **Billable students + plans (#122, phase 1, `supabase/migrations/20261207180000_billable_counts.sql`, `lib/billing-plans.ts`):** billable = active + on hold (every non-archived client); archived never counts. Count only through the `dojo_billable_counts` view or `take_student_count_snapshots()`, never by hand in a page. Money for CoachBoard plans is **integer paise** (`price_paise`, `discount_paise`), shown with `formatPaise`; never floats (the older `subscription_payments.amount` is numeric rupees, untouched). Meter states from `meterState(billable, limit, grace)` only. Snapshots are dated in IST and taken by Vercel Cron (`vercel.json`, 18:35 UTC = 00:05 IST; runs on Production deployments only, so dev uses Take snapshot now) calling `/api/cron/snapshots` with `Authorization: Bearer <CRON_SECRET>`; pg_cron is an optional step in the SQL file (use one or the other). **Owners and partners see only the count** ("Students counted": billable, active · on hold, sparkline), never the plan, limit, price or meter state (Anand, 7 Dec: plans and prices are agreed per dojo); `plans` and `dojo_subscriptions` are super admin only in RLS, so never read them from an owner page. Phase 1 only counts and shows: no invoices, payments, billing cron or plan changes (#123, #124). Pages probe the tables: an error = hidden / "not set up yet".
+
+**Monthly reports (#126, 8 Dec):** past months are saved once as JSON in `monthly_reports` and read from there; the current month is live and never saved. No AI in reports. PDFs are drawn from the data, not stored. Months are calendar months in India time (`istToday`; no company timezone is stored). Only the PT section is saved; the membership section (`companies.membership_reports_enabled`, people with the money switch) is always worked out live, so saved reports never hold fee amounts. Bump `REPORT_VERSION` when `GymReportData` changes shape (older saved rows are recalculated on open). Exercises in the report match on `exerciseKey` (trimmed, lower case). Opening a past month writes (first save), so there is no smoke check for it; regression R50–R51.
 
 **Membership latest record:** Always sort by `start_date DESC`, take index `[0]`. This is the active plan.
 
