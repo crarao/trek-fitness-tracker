@@ -237,4 +237,4 @@ commit;
 --   select count(*) from public.gym_membership_status();            -- the gym's rows (no amounts)
 --   rollback;
 --
--- Run on: (not yet)
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 8 Dec 2026. Mumbai: not yet (run when it ships to main).
