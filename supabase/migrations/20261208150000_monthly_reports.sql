@@ -102,5 +102,5 @@ commit;
 -- without saving when it's missing. The table and column stay (Rule #1).
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): Step 1 run by Anand on 8 Dec 2026. Step 2: 5 rules (active RESTRICTIVE ALL, delete, insert, select, update) as expected.
 -- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
