@@ -11,7 +11,7 @@ import { submitLogin } from '../e2e/fixtures'
 import { fakeIndianMobile } from './helpers'
 
 const CLIENT_OFF = 'Your account is inactive. Please contact your gym.'
-const COACH_OFF = 'Your coach login is turned off. Ask the gym owner.'
+const COACH_OFF = 'Your login is turned off. Ask the owner.'
 const PASSWORD = 'e2e-pass-123'
 const uname = (tag: string) => `e2e${tag}${Date.now().toString(36)}`.slice(0, 20)
 

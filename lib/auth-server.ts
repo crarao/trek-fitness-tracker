@@ -22,7 +22,7 @@ export const STAFF: Role[] = ['super_admin', 'company_admin', 'partner']
 export const PLAN_ROLES: Role[] = [...STAFF, 'coach']
 
 // Shown when a coach whose login was turned off still has an open session
-export const COACH_OFF_MESSAGE = 'Your coach login is turned off. Ask the gym owner.'
+export const COACH_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 
 // Shown when an archived client (profiles.archived_at set) still has an open session or tries to log in.
 // Restore (archived_at back to null) gives access back on the next request: no Auth ban for clients.

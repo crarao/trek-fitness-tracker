@@ -9,7 +9,7 @@ import { type PhoneCountry, phoneCountry, validLocalDigits, loginEmailFor, phone
 import CountryCodePicker from '@/app/country-code-picker'
 import { getClientSettings, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
 
-const COACH_OFF_MESSAGE = 'Your coach login is turned off. Ask the gym owner.'
+const COACH_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 // A manager (partner) the owner turned off (/api/managers; lib/staff-permissions.ts PARTNER_OFF_MESSAGE)
 const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 // Same text as lib/auth-server.ts CLIENT_OFF_MESSAGE (an archived client)
@@ -160,7 +160,7 @@ function LoginForm() {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
 
     if (error) {
-      // A turned-off coach is banned in Supabase Auth (set-coach-active)
+      // A turned-off coach or manager is banned in Supabase Auth (set-coach-active, /api/managers)
       setError(/banned/i.test(error.message) ? COACH_OFF_MESSAGE : error.message)
       setLoading(false)
       return
