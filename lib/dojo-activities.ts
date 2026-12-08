@@ -156,5 +156,7 @@ export function saveErrorText(error: { message?: string } | null | undefined): s
   const m = (error?.message || '').trim()
   if (!m) return "Couldn't save: not allowed for this login"
   if (/locked|unlock|logged_by must be|can't be moved|can''t be moved/i.test(m)) return m
+  // Refused by a database rule (e.g. a manager whose training switch is off, ROADMAP #125)
+  if (/row-level security|permission denied|turned off for your login/i.test(m)) return "Couldn't save: not allowed for your login. Ask the gym owner."
   return 'Could not save: ' + m
 }

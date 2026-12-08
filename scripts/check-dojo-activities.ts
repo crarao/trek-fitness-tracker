@@ -69,6 +69,7 @@ check('trigger text shown as is', saveErrorText({ message: 'Attendance for 2026-
   'Attendance for 2026-11-01 is locked (older than 7 days). Ask the owner to unlock it.')
 check('other errors prefixed', saveErrorText({ message: 'network down' }), 'Could not save: network down')
 check('no rows back', saveErrorText(null), "Couldn't save: not allowed for this login")
+check('RLS refusal friendly', saveErrorText({ message: 'new row violates row-level security policy for table "attendance"' }), "Couldn't save: not allowed for your login. Ask the gym owner.")
 
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll checks passed')
 if (failed) process.exit(1)

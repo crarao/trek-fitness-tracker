@@ -2,7 +2,7 @@
 //   npx tsc scripts/check-staff-permissions.ts --outDir /tmp/csp --module commonjs --target es2020 --skipLibCheck && node /tmp/csp/scripts/check-staff-permissions.js
 import { strict as assert } from 'node:assert'
 import {
-  staffCan, normalizePermissions, permissionSummary, partnerWord, partnerWordPlural, partnerWordProblem, PERMISSION_KEYS,
+  staffCan, normalizePermissions, permissionSummary, partnerWord, partnerWordPlural, partnerWordProblem, PERMISSION_KEYS, canTrain,
 } from '../lib/staff-permissions'
 import { staffHeader } from '../lib/owner-name'
 
@@ -50,5 +50,12 @@ assert.ok(partnerWordProblem('A very long name for a role'))
 assert.deepEqual(staffHeader('partner', 'Ravi Kumar', 'Manager'), { name: 'Ravi Kumar', role: 'Manager' })
 assert.deepEqual(staffHeader('partner', 'Ravi Kumar'), { name: 'Ravi Kumar', role: 'Partner' })
 assert.deepEqual(staffHeader('company_admin', 'Anand', 'Manager'), { name: 'Anand', role: 'Owner' })
+
+// Roll call / All of today: who may save training
+assert.equal(canTrain('coach', null), true)
+assert.equal(canTrain('company_admin', { training: false }), true)
+assert.equal(canTrain('partner', null), true)
+assert.equal(canTrain('partner', { training: false }), false)
+assert.equal(canTrain('client', null), false)
 
 console.log('check-staff-permissions: all passed')

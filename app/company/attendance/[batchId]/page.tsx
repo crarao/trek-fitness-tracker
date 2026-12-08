@@ -17,6 +17,7 @@
 // (cancelled_at, never deleted). "Attends: Mon, Wed, Fri" under the name when available_days narrows the batch days.
 
 import PageNav from '@/app/page-nav'
+import { canTrain, TRAINING_OFF_MESSAGE } from '@/lib/staff-permissions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -48,7 +49,7 @@ export default function RollCallPage() {
 
   const [loading, setLoading] = useState(true)
   const [problem, setProblem] = useState('')
-  const [me, setMe] = useState<{ id: string; role: string; companyId: string } | null>(null)
+  const [me, setMe] = useState<{ id: string; role: string; companyId: string; canTrain: boolean } | null>(null)
   const [country, setCountry] = useState<Country>('IN')
   // Belt grading on: the gym's belts by id (one read); empty = no chips
   const [beltById, setBeltById] = useState<Record<string, BeltRank>>({})
@@ -97,7 +98,7 @@ export default function RollCallPage() {
       const user = session?.user
       if (!user) { router.push('/login'); return }
       const { data: profile } = await supabase.from('profiles')
-        .select('id, role, company_id, companies:company_id(*)').eq('id', user.id).single()
+        .select('*, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       const [ba, people, att, gymBatches, staffList, ranks, acts, classRow, leaveRes, holidayRes, holdRes] = await Promise.all([
@@ -122,7 +123,8 @@ export default function RollCallPage() {
         loadHolds(supabase, profile.company_id as string),
       ])
       if (!live) return
-      setMe({ id: user.id, role: profile.role as string, companyId: profile.company_id as string })
+      setMe({ id: user.id, role: profile.role as string, companyId: profile.company_id as string,
+        canTrain: canTrain(profile.role as string, (profile as { staff_permissions?: unknown }).staff_permissions) })
       setCountry(normalizeCountry(co?.country))
       setBusinessType(co?.business_type ?? null)
       if (att.error) { setProblem("Attendance isn't set up yet."); setLoading(false); return }
@@ -209,7 +211,9 @@ export default function RollCallPage() {
   const locked = activities !== null && dayLocked(date, today, cls)
   // A holiday for this batch's branch (or all branches) closes the day: nothing saves (lib/holidays.ts)
   const holiday = holidays && batch ? holidayFor(holidays, batch.branch_id, date) : null
-  const blocked = locked || !!holiday
+  // A manager whose training switch is off (lib/staff-permissions.ts) sees the roll call view only
+  const viewOnly = !!me && !me.canTrain
+  const blocked = locked || !!holiday || viewOnly
   const lockMove = activities !== null && me ? lockAction({ date, today, cls, role: me.role }) : null
 
   // Save the class (logged now, by me) and these ticks, once. A row may already exist (made by Unlock, or by
@@ -383,7 +387,7 @@ export default function RollCallPage() {
   }
 
   const activityCard = () => {
-    const canSetUp = me && (me.role === 'company_admin' || me.role === 'partner')
+    const canSetUp = me && me.canTrain && (me.role === 'company_admin' || me.role === 'partner')
     if (!items.length) {
       return canSetUp ? (
         <button type="button" data-nav onClick={() => router.push('/company/activities')}
@@ -496,7 +500,12 @@ export default function RollCallPage() {
                 🏖 {noClassesText(holiday)}. Nothing is saved for this day.
               </p>
             )}
-            {activities !== null && !holiday && olderLockBanner()}
+            {viewOnly && !holiday && (
+              <p data-testid="view-only-banner" className="text-sm text-gray-300 bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5">
+                👁 {TRAINING_OFF_MESSAGE}
+              </p>
+            )}
+            {activities !== null && !holiday && !viewOnly && olderLockBanner()}
             {activities !== null && activityCard()}
             {notClassDay && <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded-xl px-3 py-2">This batch doesn&apos;t usually meet on {weekdayOf(date)}. You can still mark an extra class.</p>}
             {!blocked && <p className="text-xs text-gray-500">Tap each {mw.one.toLowerCase()} who came. Tap again to undo. Not tapped = absent.</p>}
