@@ -29,7 +29,7 @@ export default async function globalSetup() {
         await page.waitForURL(u => u.pathname === ROLE_HOME[role], { timeout: 45_000 })
       } catch {
         const err = await page.getByTestId('login-error').textContent().catch(() => null)
-        throw new Error(`${role} could not log in on ${baseUrl}${err ? `: ${err}` : ''}` +
+        throw new Error(`${role} could not log in on ${baseUrl}${err ? `: ${err}` : ''} (page now: ${page.url()})` +
           (foreign.length ? `\nThe app called another Supabase project: ${foreign[0]}` : ''))
       }
       await page.waitForLoadState('networkidle').catch(() => {})

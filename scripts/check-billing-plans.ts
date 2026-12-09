@@ -2,8 +2,7 @@
 //   npx tsc scripts/check-billing-plans.ts --outDir /tmp/cbp --module commonjs --target es2020 --skipLibCheck && node /tmp/cbp/scripts/check-billing-plans.js
 
 import {
-  meterState, nextPlan, monthlyPaise, formatPaise, rupeesToPaise, stateMessage, planLine, recentSnapshots, istToday, type Plan,
-} from '../lib/billing-plans'
+  meterState, nextPlan, monthlyPaise, formatPaise, rupeesToPaise, stateMessage, planLine, recentSnapshots, istToday, type Plan, placesNotice } from '../lib/billing-plans'
 
 let failed = 0
 const eq = (label: string, got: unknown, want: unknown) => {
@@ -57,6 +56,15 @@ const snaps = ['2026-11-01', '2026-11-08', '2026-12-07', '2026-12-08'].map(d => 
 eq('30 days to 7 Dec, oldest first', recentSnapshots(snaps, '2026-12-07', 30).map(s => s.snapshot_date), ['2026-11-08', '2026-12-07'])
 eq('IST date: 18:35 UTC = next day 00:05 IST', istToday(new Date('2026-12-07T18:35:00Z')), '2026-12-08')
 eq('IST date: 18:00 UTC = same day', istToday(new Date('2026-12-07T18:00:00Z')), '2026-12-07')
+
+// Owner home: near the client limit (places)
+eq('places 54 of 60: nothing', placesNotice(54, 60), null)
+eq('places 55 of 60: near', placesNotice(55, 60), { level: 'near', text: '55 of 60 places used. Contact CoachBoard for more.' })
+eq('places 59 of 60: near', placesNotice(59, 60)?.level, 'near')
+eq('places 60 of 60: full', placesNotice(60, 60), { level: 'full', text: 'All 60 places used. Contact CoachBoard to add more students.' })
+eq('places 62 of 60: full', placesNotice(62, 60)?.level, 'full')
+eq('places, members wording', placesNotice(50, 50, 'members')?.text, 'All 50 places used. Contact CoachBoard to add more members.')
+eq('no limit: nothing', placesNotice(10, null), null)
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed')
 if (failed) process.exit(1)

@@ -186,7 +186,9 @@ export default function AbsenteesPage() {
             className="text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition shrink-0">← Back</button>
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-white">Today&apos;s absentees</h1>
-            <p className="text-xs text-gray-500 truncate">{formatDate(today, country, 'weekday')}{companyName ? ` · ${companyName}` : ''}</p>
+            {/* Only after loading: the page is pre-built at deploy time, so a date in the first render would be the
+                deploy day's and not match the phone's (React error 418) */}
+            <p className="text-xs text-gray-500 truncate">{loading ? ' ' : `${formatDate(today, country, 'weekday')}${companyName ? ` · ${companyName}` : ''}`}</p>
           </div>
         </div>
       </div>

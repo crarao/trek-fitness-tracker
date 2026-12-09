@@ -29,7 +29,13 @@ test('R44 month by month: this month shows the class and its activities; opens t
   // Student page → Progress: one month (they joined today), 1 of 1 class, the warm-up listed
   await page.goto(`/company/client/${studentId}?tab=progress`)
   const months = page.getByTestId('student-months')
-  await expect(months).toBeVisible()
+  try {
+    await expect(months).toBeVisible()
+  } catch (e) {
+    // Say what the Progress tab showed instead (the card hides itself when one of its reads fails)
+    const shown = (await page.getByTestId('page-client').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600)
+    throw new Error(`Month by month card not shown on ${page.url()}. The page showed: ${shown}`, { cause: e })
+  }
   const row = months.locator(`[data-testid="month-row"][data-month="${todayIST().slice(0, 7)}-01"]`)
   await expect(row.getByTestId('month-came')).toHaveText('1')
   await expect(row).toContainText('of 1 class')

@@ -11,6 +11,8 @@ const datedRow = async (role: 'dojoOwner' | 'gymOwner', id: string) =>
   (await rest(role).get<Dated>(`profiles?select=id,joined_on,date_of_birth,left_on,archived_at,age&id=eq.${id}`)).rows[0]
 
 test.describe.serial('Joined on, date of birth, past members', () => {
+  // R45 asks the server for a dojo student without a date of birth on purpose: that 400 is expected
+  test.use({ allowedConsoleErrors: /\/api\/create-user\b/ })
   const made: { role: 'dojoOwner' | 'gymOwner'; id: string }[] = []
 
   test.afterAll(async () => {
