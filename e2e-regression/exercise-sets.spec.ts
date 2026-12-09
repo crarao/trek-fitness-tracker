@@ -34,7 +34,7 @@ test('R30 per-set weights: set rows, + Set / ✕, Save bar, saved as set_details
       client_id: id, week_start: mondayOf(today), plan_details: `${day}: ${exercise} 3x10`, workout_time: '',
       plan_json: { version: 1, days, note: '' },
     })
-    expect(plan.status, 'adding this week\'s plan').toBe(201)
+    expect(plan.status, `adding this week's plan: ${plan.error ?? ''}`).toBe(201)
 
     await owner.goto(`/company/client/${id}?tab=plans`)
     await expect(owner.getByTestId('page-client')).toContainText(name)

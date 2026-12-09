@@ -1,5 +1,5 @@
 // UI steps shared by several regression tests
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect } from './fixtures'
 
 export const memberRow = (page: Page, name: string) => page.locator(`[data-testid="member-row"][data-name="${name}"]`)
@@ -12,9 +12,27 @@ export async function addMemberViaUI(page: Page, name: string, amount = '1000') 
   const form = page.getByTestId('add-member-form')
   await form.getByPlaceholder('Full name').fill(name)
   await form.getByPlaceholder(/^Amount/).fill(amount)
+  await pickTrainingIfAsked(form)
   await form.getByTestId('add-member-save').click()
-  await expect(form).toBeHidden({ timeout: 30_000 })
+  await expectFormSaved(form)
   await expect(memberRow(page, name)).toBeVisible()
+}
+
+// Gyms with self-training on ask PT / Self-training / Membership only on Add member (required, 24 Nov).
+// Pick Membership only (a plain member, as before) when the choice is there.
+export async function pickTrainingIfAsked(form: Locator) {
+  const member = form.getByTestId('training-member')
+  if (await member.isVisible().catch(() => false)) await member.click()
+}
+
+// The Add member form closes on a save; if it doesn't, fail with the form's own message
+export async function expectFormSaved(form: Locator) {
+  try {
+    await expect(form).toBeHidden({ timeout: 30_000 })
+  } catch (e) {
+    const msg = await form.getByTestId('add-member-message').textContent().catch(() => null)
+    throw new Error(`Add member form did not save${msg ? `: ${msg}` : ''}`, { cause: e })
+  }
 }
 
 // Dashboard row → client page

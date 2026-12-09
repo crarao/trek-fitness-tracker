@@ -158,9 +158,9 @@ export { expect }
 
 export type Rest = {
   userId: string
-  get: <T = Record<string, unknown>>(pathAndQuery: string) => Promise<{ status: number; rows: T[] }>
-  patch: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[] }>
-  post: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[] }>
+  get: <T = Record<string, unknown>>(pathAndQuery: string) => Promise<{ status: number; rows: T[]; error?: string }>
+  patch: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[]; error?: string }>
+  post: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[]; error?: string }>
 }
 
 export function rest(role: Role): Rest {
@@ -179,7 +179,8 @@ export function rest(role: Role): Rest {
     const text = await res.text()
     let rows: unknown = []
     try { rows = text ? JSON.parse(text) : [] } catch { rows = [] }
-    return { status: res.status, rows: Array.isArray(rows) ? rows : [] }
+    // On an error PostgREST answers with an object (message, code, details): keep its text for test messages
+    return { status: res.status, rows: Array.isArray(rows) ? rows : [], error: res.ok ? undefined : text.slice(0, 500) }
   }
   return {
     userId: t.userId,

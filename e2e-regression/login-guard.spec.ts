@@ -163,6 +163,7 @@ test.describe.serial('Login guards', () => {
     const child = await ok('dojo child', dojo, {
       no_login: true, full_name: e2eName('dojo child'), company_id: dojoId, role: 'client', phone: null,
       guardian_name: 'E2E Parent', guardian_phone: '+91' + fakeIndianMobile(), guardian_relation: 'Mother',
+      date_of_birth: '2016-05-01', // dojos require one (7 Dec)
     })
     const { rows: c } = await rest('dojoOwner').get<{ email: string }>(`profiles?select=email&id=eq.${child}`)
     expect(c[0]?.email).toMatch(/^student-[a-z0-9]{8}@getcoachboard\.in$/)

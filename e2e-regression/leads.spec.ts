@@ -1,6 +1,6 @@
 // Leads (QA Gym owner): add an enquiry, mark it trial, convert it to a member.
 import { test, expect, rest, e2eName, archiveMember } from './fixtures'
-import { memberRow, fakeIndianMobile } from './helpers'
+import { memberRow, fakeIndianMobile, pickTrainingIfAsked, expectFormSaved } from './helpers'
 
 type Lead = { id: string; status: string; converted_profile_id: string | null }
 const leadByName = async (name: string) =>
@@ -43,7 +43,9 @@ test.describe.serial('Leads', () => {
     const form = page.getByTestId('add-member-form')
     await expect(form.getByPlaceholder('Full name')).toHaveValue(name)
     await form.getByPlaceholder(/^Amount/).fill('2000')
+    await pickTrainingIfAsked(form)
     await form.getByTestId('add-member-save').click()
+    await expectFormSaved(form)
     await expect(page.getByText(/enquiry marked Joined/)).toBeVisible()
     await expect(memberRow(page, name)).toBeVisible()
     const lead = await leadByName(name)
