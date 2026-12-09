@@ -141,11 +141,20 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error: userError } = await supabase.auth.getUser()
 
   if (!user) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    // A turned-off coach / manager is also banned in Supabase Auth, so getUser fails for their open session and
+    // the archived_at checks below never run. Send them to the login page with its "turned off" message (it signs
+    // the session out). The session cookie is only read to pick the message; nothing is let through.
+    if (userError?.code === 'user_banned' || /banned/i.test(userError?.message ?? '')) {
+      const { data: { session } } = await supabase.auth.getSession()
+      const id = session?.user?.id
+      const { data: p } = id ? await adminClient().from('profiles').select('role').eq('id', id).maybeSingle() : { data: null }
+      url.search = p?.role === 'partner' ? '?off=partner' : '?off=coach'
+    }
     return NextResponse.redirect(url)
   }
 
