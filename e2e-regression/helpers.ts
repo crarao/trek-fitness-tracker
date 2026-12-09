@@ -21,8 +21,9 @@ export async function addMemberViaUI(page: Page, name: string, amount = '1000') 
 // Gyms with self-training on ask PT / Self-training / Membership only on Add member (required, 24 Nov).
 // Pick Membership only (a plain member, as before) when the choice is there.
 export async function pickTrainingIfAsked(form: Locator) {
+  // The choice appears once the gym's settings have loaded (the lead → member form opens straight away)
   const member = form.getByTestId('training-member')
-  if (await member.isVisible().catch(() => false)) await member.click()
+  if (await member.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) await member.click()
 }
 
 // The Add member form closes on a save; if it doesn't, fail with the form's own message
