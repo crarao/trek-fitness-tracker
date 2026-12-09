@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starter Plans for GigaGym</title>
+<meta name="claude:search" content="A printable proposal of starter workout plans for new gym members' first three weeks, sent by CoachBoard to a gym for confirmation. Five plan packages with exercises, sets and reps by week, a summary grid of how each plan progresses, and a sign-off sheet with questions and tick boxes. Looks like a printed coach's programme card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a proposal a gym owner reads, marks up on paper and signs
+   IDEA the printed programme card a coach hands a new member on day one
+   PICTURE a 5 × 3 grid: each plan's Week 1 → 2 → 3, how the work grows
+   COLOUR white card, black ink, CoachBoard orange for headers and week marks; night = charcoal
+   TYPE Archivo 800 for titles and numbers, Inter for text
+   LAYOUT title + ask across the top, progression grid full width, then one card per plan, sign-off sheet last; each plan prints on its own page */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#141414,#f1efec);--mute:light-dark(#5c5a57,#a9a6a1);--line:light-dark(#dedad5,#34322f);--card:light-dark(#faf8f5,#1c1c1b);--or:#f26b1d;--orsoft:light-dark(#fde6d7,#3a2416);--orink:light-dark(#b2470b,#ffa772)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,50px);text-wrap:balance;max-width:16ch}
+h2{font-size:clamp(24px,3vw,32px)}
+h3{font-size:18px;letter-spacing:-.01em}
+p{margin:.5em 0;max-width:68ch}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.top{background:var(--or);color:#fff}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end}
+.top p{font-size:17px}
+.brand{font:600 14px Inter,sans-serif;opacity:.9;margin-bottom:14px}
+.how{background:rgba(255,255,255,.14);border-radius:10px;padding:18px 20px}
+.how ol{margin:0;padding-left:1.2em}
+.how li{margin:.35em 0}
+.nav{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(5vw,16px);display:flex;gap:8px;overflow-x:auto}
+.nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:6px 12px;border:1px solid var(--line);border-radius:99px}
+.nav a:hover,.nav a:focus-visible{border-color:var(--or);outline:none}
+.grid{display:grid;grid-template-columns:minmax(150px,1.1fr) repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:20px}
+.grid>div{padding:12px 14px;border-top:1px solid var(--line)}
+.grid .h{border-top:0;font:800 15px Archivo,sans-serif;background:var(--card)}
+.grid .h.w{color:var(--orink)}
+.grid .pk{font-weight:600}
+.grid .pk small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.cell{display:flex;flex-direction:column;gap:6px}
+.meter{height:10px;border-radius:5px;background:var(--orsoft);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--or);border-radius:5px}
+.cell span{font-size:14px}
+.cap{color:var(--mute);font-size:14px;margin-top:8px}
+.plan{border-top:1px solid var(--line)}
+.plan .head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:start;margin-bottom:18px}
+.badge{font:800 34px/1 Archivo,sans-serif;width:58px;height:58px;border-radius:10px;background:var(--or);color:#fff;display:grid;place-items:center}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mute);font-size:14px;margin-top:6px}
+.meta b{color:var(--ink);font-weight:600}
+.verdict{display:flex;gap:10px;flex-wrap:wrap;font-size:14px}
+.box{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.box::before{content:"";width:18px;height:18px;border:2px solid var(--ink);border-radius:3px}
+.sec{margin:20px 0 6px}
+.sec h3 span{color:var(--orink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 6px}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+td.note{color:var(--mute);font-size:14px}
+.tip{background:var(--card);border-left:4px solid var(--or);padding:10px 14px;margin:12px 0;font-size:15px;max-width:none}
+.lines{margin-top:16px;font-size:14px;color:var(--mute)}
+.lines div{border-bottom:1px solid var(--line);height:34px}
+.sign{background:var(--card)}
+.qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 32px;margin-top:20px}
+.q{border-top:2px solid var(--ink);padding-top:10px}
+.q p{margin:0 0 8px;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px}
+.q .lines div{height:28px}
+.sig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:36px}
+.sig div{border-top:1px solid var(--ink);padding-top:6px;font-size:14px;color:var(--mute)}
+.foot{color:var(--mute);font-size:13px}
+@media(max-width:760px){.top .wrap{grid-template-columns:minmax(0,1fr)}.qs,.sig{grid-template-columns:minmax(0,1fr)}.plan .head{grid-template-columns:auto minmax(0,1fr)}.verdict{grid-column:1/-1}}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,.8fr))}.grid>div{padding:10px 8px}.cell span{font-size:13px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+@media print{
+  :root{color-scheme:light}
+  body{background:#fff;color:#141414;font-size:12.5px}
+  .nav{display:none}
+  .band{padding:18px 0}
+  .top{background:#fff;color:#141414;border-bottom:3px solid var(--or);padding-top:0}
+  .how{background:#fdf1e9}
+  .plan,.sign{break-before:page;border:0}
+  tr,.q,.tip{break-inside:avoid}
+  .cap{display:none}
+  td{padding:4px 8px}th{padding:4px 8px}
+  .sec{margin:10px 0 4px}.tip{margin:6px 0;padding:6px 10px}
+  .plan .head{margin-bottom:8px}
+  .lines{margin-top:8px}.lines div{height:22px}.plan .lines div:nth-of-type(3){display:none}
+  body{font-size:12px}.plan{padding-block:0 4px}.plan td{padding-block:3px}
+  h1{font-size:30px}h2{font-size:22px}
+  .badge{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .meter,.meter i{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  @page{margin:14mm 14mm 16mm}
+}
+@media(prefers-reduced-motion:no-preference){.meter i{animation:grow .7s ease-out both}@keyframes grow{from{width:0}}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <div class="brand">CoachBoard · prepared for GigaGym · 8 Dec 2026 · draft for discussion</div>
+      <h1>Starter plans for your new members' first 3 weeks</h1>
+      <p>Ready-made weekly plans your coaches pick for a new member instead of building one from scratch. Please mark each plan Keep, Change or Drop, answer the questions on the last page, and send it back.</p>
+    </div>
+    <div class="how">
+      <ol>
+        <li>CoachBoard sets up 3–4 standard plans in your gym. They become <b>your</b> plans.</li>
+        <li>You change them to fit your machines and style, or add your own, up to <b>7 plans</b>.</li>
+        <li>A coach starts a member from a plan and adjusts it for that person before assigning.</li>
+        <li>Weights, sets and progress are recorded as usual from the first session.</li>
+      </ol>
+    </div>
+  </div>
+</header>
+
+<nav class="nav" id="nav"></nav>
+
+<section class="band" id="overview">
+  <div class="wrap">
+    <h2>Each plan builds over three weeks</h2>
+    <p>Week 1 teaches the movements on machines, Week 2 adds sets, Week 3 moves to free weights or harder versions. After Week 3 the coach writes a personal plan.</p>
+    <div class="grid" id="grid"></div>
+    <p class="cap">Bars show the amount of work per session (total sets) relative to the hardest week in this proposal.</p>
+  </div>
+</section>
+
+<main id="plans"></main>
+
+<section class="band sign" id="confirm">
+  <div class="wrap">
+    <h2>Your answers</h2>
+    <p>Tick an option or write in the space. Anything you change here, we'll set up for you.</p>
+    <div class="qs">
+      <div class="q"><p>1. Which plans should we set up for GigaGym?</p><div class="opts"><span class="box">A</span><span class="box">B</span><span class="box">C</span><span class="box">D</span><span class="box">E</span></div><div class="lines"><div></div></div></div>
+      <div class="q"><p>2. Do you already have your own Week 1–3 lists? We can enter them as your plans.</p><div class="opts"><span class="box">Yes, attached</span><span class="box">No</span></div><div class="lines"><div></div></div></div>
+      <div class="q"><p>3. Same plan for every new member, or one per goal?</p><div class="opts"><span class="box">Same for everyone</span><span class="box">By goal</span></div><div class="lines"><div></div></div></div>
+      <div class="q"><p>4. When should a new member get their starter plan?</p><div class="opts"><span class="box">When they're added</span><span class="box">At the first session</span></div><div class="lines"><div></div></div></div>
+      <div class="q"><p>5. Give all three weeks at once, or one week at a time?</p><div class="opts"><span class="box">All three</span><span class="box">One at a time</span></div><div class="lines"><div></div></div></div>
+      <div class="q"><p>6. Any machines in the plans you don't have? (We'll swap them.)</p><div class="lines"><div></div><div></div></div></div>
+    </div>
+    <div class="sig"><div>Name</div><div>Signature</div><div>Date</div></div>
+    <p class="foot" style="margin-top:28px">Draft for discussion. Exercises are general starter suggestions; coaches adjust them for each member's health and fitness. Prepared by CoachBoard.</p>
+  </div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=(name,amt,rest,note)=>({name,amt,rest:rest||'',note:note||''});
+
+const plans=[
+{id:'a',letter:'A',name:'Full body, 3 days',who:'Most new members, any goal',days:'Mon · Wed · Fri',level:'Beginner',
+ weeks:[{sets:16,t:'Machines · 2 × 12'},{sets:27,t:'3 × 12 + 2 exercises'},{sets:19,t:'Free weights · 3 × 10'}],
+ secs:[
+  {h:'Week 1',sub:'learn the movements, same workout all three days',cols:['Exercise','Sets × reps','Rest','Note'],rows:[
+   R('Treadmill Walk','1 × 5 min','','Warm-up, brisk pace'),R('Cat-Cow Stretch','1 × 10'),
+   R('Leg Press','2 × 12','60 s','Pick a weight you could do 15 times'),R('Machine Chest Press','2 × 12','60 s'),
+   R('Lat Pulldown','2 × 12','60 s','Pull to upper chest'),R('Seated Leg Curl','2 × 12','60 s'),
+   R('Machine Shoulder Press','2 × 12','60 s'),R('Seated Cable Row','2 × 12','60 s','Chest up, squeeze shoulder blades'),
+   R('Plank','2 × 20 s','30 s'),R('Hamstring Stretch','1 × 30 s','','Cool-down')]},
+  {h:'Week 2',sub:'more work',tip:'Every strength exercise goes to 3 × 12 and Plank to 3 × 30 s. Add Glute Bridge 2 × 15 after Seated Leg Curl, and Dead Bug 2 × 10 at the end.'},
+  {h:'Week 3',sub:'first free weights · Day A on Mon and Fri, Day B on Wed',cols:['Day A','Sets × reps','Day B','Sets × reps'],pairs:[
+   ['Treadmill Walk','1 × 5 min','Stationary Bike','1 × 5 min'],['World’s Greatest Stretch','1 × 5 each side','Cat-Cow Stretch','1 × 10'],
+   ['Goblet Squat','3 × 10','Dumbbell Romanian Deadlift','3 × 10'],['Dumbbell Bench Press','3 × 10','Lat Pulldown','3 × 10'],
+   ['One-Arm Dumbbell Row','3 × 10 each','Seated Dumbbell Shoulder Press','3 × 10'],['Leg Extension','2 × 12','Reverse Lunge','2 × 10 each'],
+   ['Face Pull','2 × 15','Seated Cable Row','3 × 10'],['Plank','3 × 30 s','Side Plank','2 × 20 s each'],
+   ['Child’s Pose','1 × 30 s','Hip Flexor Stretch','1 × 30 s each']]}]},
+{id:'b',letter:'B',name:'Fat loss, 4 days',who:'Beginners whose goal is weight loss',days:'Mon · Tue · Thu · Fri',level:'Beginner',
+ weeks:[{sets:16,t:'Circuit × 2 rounds'},{sets:24,t:'Circuit × 3 rounds'},{sets:24,t:'3 rounds, shorter rest'}],
+ secs:[
+  {h:'Strength circuit',sub:'Mon and Thu · do the list once, rest 90 s, repeat',tip:'Week 1: 2 rounds. Week 2: 3 rounds. Week 3: 3 rounds with 45 s rest between rounds.',cols:['Exercise','Reps','','Note'],rows:[
+   R('Treadmill Walk','5 min','','Warm-up'),R('Bodyweight Squat','15','','Week 3: Goblet Squat × 12'),
+   R('Incline Push-Up','10','','Week 3: Push-Up or Knee Push-Up'),R('Lat Pulldown','12'),R('Step-Up','10 each'),
+   R('Seated Cable Row','12'),R('Glute Bridge','15'),R('Mountain Climber','20')]},
+  {h:'Cardio + core',sub:'Tue and Fri',cols:['Exercise','Week 1','Week 2','Week 3'],pairs:[
+   ['Elliptical or Stationary Bike','15 min easy','20 min','20 min, 1 min fast / 2 min easy'],['Rowing Machine','5 min','8 min','10 min'],
+   ['Dead Bug','2 × 10','3 × 10','3 × 12'],['Bird Dog','2 × 10','3 × 10','3 × 12'],['Plank','2 × 20 s','3 × 30 s','3 × 40 s'],
+   ['Treadmill Walk (incline)','—','10 min','15 min']],tip2:'Plan note for the member: walk 7,000+ steps on rest days.'}]},
+{id:'c',letter:'C',name:'Returning lifter, Upper / Lower, 4 days',who:'Members who have trained before',days:'Mon Upper 1 · Tue Lower 1 · Thu Upper 2 · Fri Lower 2',level:'Returning',
+ weeks:[{sets:23,t:'3 × 10, comfortable'},{sets:23,t:'3 × 8, heavier'},{sets:30,t:'4 × 8'}],
+ secs:[
+  {h:'The four days',sub:'warm-up every day: Rowing Machine 5 min + World’s Greatest Stretch 1 × 5 each side',tip:'Week 1: 3 × 10 at a comfortable weight. Week 2: 3 × 8, heavier. Week 3: 4 × 8.',cols:['Upper 1','Lower 1','Upper 2','Lower 2'],pairs:[
+   ['Barbell Bench Press','Barbell Back Squat','Barbell Overhead Press','Romanian Deadlift'],
+   ['Barbell Bent-Over Row','Leg Press','Lat Pulldown','Bulgarian Split Squat'],
+   ['Incline Dumbbell Press','Seated Leg Curl','Dumbbell Bench Press','Barbell Hip Thrust'],
+   ['Seated Cable Row','Leg Extension','One-Arm Dumbbell Row','Lying Leg Curl'],
+   ['Dumbbell Lateral Raise','Standing Calf Raise','Face Pull','Seated Calf Raise'],
+   ['Triceps Pushdown + Dumbbell Curl','Hanging Leg Raise','Overhead Triceps Extension + Hammer Curl','Pallof Press']],plain:true}]},
+{id:'d',letter:'D',name:'Gentle start, 50+ / low impact, 3 days',who:'Older members, or knee or back history',days:'Mon · Wed · Fri',level:'Gentle',
+ weeks:[{sets:20,t:'2 × 10'},{sets:20,t:'2 × 12'},{sets:28,t:'3 × 12'}],
+ secs:[
+  {h:'Same workout all three weeks',sub:'machines and bodyweight, no jumping',tip:'Week 1: 2 × 10. Week 2: 2 × 12. Week 3: 3 × 12.',cols:['Exercise','Sets × reps','','Note'],rows:[
+   R('Stationary Bike','8 min','','Warm-up, easy'),R('Cat-Cow Stretch','10'),R('Leg Press','as above','',"Feet high and wide, don't lock the knees"),
+   R('Machine Chest Press','as above'),R('Seated Cable Row','as above'),R('Step-Up','as above','','Low step, hold the rail'),
+   R('Machine Shoulder Press','as above','','Light; skip if shoulder pain'),R('Glute Bridge','as above'),R('Bird Dog','as above'),
+   R('Wall Sit','20 s','','Week 3: 30 s'),R('Seated Calf Raise','as above'),R('Deep Breathing','2 min','','Cool-down')]},
+  {tip:'Plan note for the member: tell your coach about any pain. Medical conditions on your profile are shown to the coach before every session.'}]},
+{id:'e',letter:'E',name:'Lower body & core, 3 days',who:'Toning and glutes, beginners',days:'Mon · Wed · Fri',level:'Beginner',
+ weeks:[{sets:14,t:'2 × 12'},{sets:20,t:'3 × 12'},{sets:20,t:'3 × 10, heavier'}],
+ secs:[
+  {h:'Three different days',sub:'one upper-body exercise each day so it isn’t skipped',tip:'Week 1: 2 × 12. Week 2: 3 × 12. Week 3: 3 × 10 heavier, with Barbell Hip Thrust in place of Glute Bridge.',cols:['Day 1','Day 2','Day 3'],pairs:[
+   ['Treadmill Walk 5 min','Stationary Bike 5 min','Treadmill Walk 5 min'],['Goblet Squat','Leg Press','Sumo Squat'],
+   ['Glute Bridge','Dumbbell Romanian Deadlift','Walking Lunge'],['Hip Abduction Machine','Cable Kickback','Step-Up'],
+   ['Seated Leg Curl','Leg Extension','Banded Lateral Walk'],['Lat Pulldown','Machine Chest Press','Seated Cable Row'],
+   ['Dead Bug','Side Plank','Plank'],['Pigeon Stretch','Hip Flexor Stretch','Hamstring Stretch']],plain:true}]}
+];
+
+const max=Math.max(...plans.flatMap(p=>p.weeks.map(w=>w.sets)));
+document.getElementById('nav').innerHTML=['<a href="#overview">Overview</a>',...plans.map(p=>`<a href="#plan-${p.id}">${p.letter} · ${esc(p.name.split(',')[0])}</a>`),'<a href="#confirm">Your answers</a>'].join('');
+
+document.getElementById('grid').innerHTML='<div class="h">Plan</div><div class="h w">Week 1</div><div class="h w">Week 2</div><div class="h w">Week 3</div>'+
+ plans.map(p=>`<div class="pk">${p.letter} · ${esc(p.name)}<small>${esc(p.who)}</small></div>`+
+  p.weeks.map(w=>`<div class="cell"><div class="meter"><i style="width:${Math.round(w.sets/max*100)}%"></i></div><span>${esc(w.t)}</span></div>`).join('')).join('');
+
+const table=s=>{
+ if(s.rows){
+  return `<div class="scroll"><table class="stack"><thead><tr>${s.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${
+   s.rows.map(r=>`<tr><td data-l="${esc(s.cols[0])}"><b>${esc(r.name)}</b></td><td class="n" data-l="${esc(s.cols[1])}">${esc(r.amt)}</td><td class="n" data-l="Rest">${esc(r.rest)}</td><td class="note" data-l="Note">${esc(r.note)}</td></tr>`).join('')}</tbody></table></div>`;
+ }
+ if(s.pairs){
+  return `<div class="scroll"><table class="stack"><thead><tr>${s.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${
+   s.pairs.map(r=>`<tr>${r.map((c,i)=>`<td data-l="${esc(s.cols[i])}"${!s.plain&&i%2===1&&s.cols.length===4&&s.cols[1].startsWith('Sets')?' class="n"':''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+ }
+ return '';
+};
+
+document.getElementById('plans').innerHTML=plans.map(p=>`
+<section class="band plan" id="plan-${p.id}"><div class="wrap">
+ <div class="head">
+  <div class="badge">${p.letter}</div>
+  <div><h2>${esc(p.name)}</h2><div class="meta"><span>For: <b>${esc(p.who)}</b></span><span>Days: <b>${esc(p.days)}</b></span><span>Level: <b>${esc(p.level)}</b></span></div></div>
+  <div class="verdict"><span class="box">Keep</span><span class="box">Change</span><span class="box">Drop</span></div>
+ </div>
+ ${p.secs.map(s=>`<div class="sec">${s.h?`<h3>${esc(s.h)}${s.sub?` <span>· ${esc(s.sub)}</span>`:''}</h3>`:''}${s.tip?`<p class="tip">${esc(s.tip)}</p>`:''}${table(s)}${s.tip2?`<p class="tip">${esc(s.tip2)}</p>`:''}</div>`).join('')}
+ <div class="lines">Changes for GigaGym (swap exercises, sets, days):<div></div><div></div><div></div></div>
+</div></section>`).join('');
+}
+</script>
+</body>
+</html>
