@@ -547,6 +547,8 @@ export default function ClientDetailPage() {
   useEffect(() => {
     if (linkApplied.current || loading || !client) return
     linkApplied.current = true
+    // "?tab=progress" / "?tab=profile" (links and tests): open that tab
+    if (linkTab === 'progress' || linkTab === 'profile') { setActiveTab(linkTab); return }
     // Dojo: no Plans tab (attendance replaces plans later): plan links open Sessions, "today" opens Log session
     if (isDojo((client as { companies?: { business_type?: string | null } }).companies?.business_type) && (linkTab === 'plans' || linkTab === 'sessions')) {
       setActiveTab('sessions')
