@@ -48,7 +48,7 @@ export const test = base.extend<Fixtures>({
     }
 
     // 2. Console errors and uncaught exceptions
-    page.on('pageerror', err => errors.push(`pageerror: ${err.message}`))
+    page.on('pageerror', err => errors.push(`pageerror: ${err.message} (on ${page.url()})`))
     page.on('console', msg => {
       if (msg.type() !== 'error') return
       const text = msg.text()
