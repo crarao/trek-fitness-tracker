@@ -33,7 +33,7 @@ import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expec
 import DojoHome from './dojo-home'
 import ManagersSection from './managers-section'
 import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
-import PlanMeterCard from '@/app/plan-meter-card'
+import { placesNotice } from '@/lib/billing-plans'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
 type Membership = {
@@ -1283,8 +1283,17 @@ export default function CompanyAdminPage() {
           </div>
         </div>
   )
-  // Students on your plan (ROADMAP #122, owner / partner; hides itself without a dojo_subscriptions row or the SQL)
-  const planMeter = <PlanMeterCard className="px-4 sm:px-8 pt-3" companyId={companyId} role={myRole} businessType={businessType} country={country} />
+  // Near the client limit (9 Dec, Anand chose this over the "Students counted" card, app/plan-meter-card.tsx, which
+  // stays in the repo but isn't shown): one line from 5 places before the limit, red when every place is used.
+  // Places = active + on hold (the same count as "N of M places" on the student list)
+  const places = loading ? null : placesNotice(clients.length, clientLimit, mw.many.toLowerCase())
+  const placesLine = places && (
+    <div data-testid="places-notice" data-level={places.level}
+      className={`mx-4 sm:mx-8 mt-3 rounded-xl px-4 py-2.5 text-sm border ${places.level === 'full'
+        ? 'bg-red-950 border-red-800 text-red-300' : 'bg-amber-950 border-amber-800 text-amber-300'}`}>
+      {places.text}
+    </div>
+  )
   const subscriptionBanners = (
     <>
       {/* Subscription banners. Once a CoachBoard payment exists, the paid period's banner below replaces the 20-day
@@ -2134,7 +2143,7 @@ export default function CompanyAdminPage() {
           onOpenClient={id => openClient(id)}
           onShowTab={tab => setActiveFilter(tab)}
           onLogout={handleLogout}
-          banners={<>{subscriptionBanners}{planMeter}</>}
+          banners={<>{subscriptionBanners}{placesLine}</>}
           studentList={membersTable}
           manage={{
             senseis: coachesSection,
@@ -2197,7 +2206,7 @@ export default function CompanyAdminPage() {
       </div>
 
       {subscriptionBanners}
-      {planMeter}
+      {placesLine}
 
       {/* Stat cards. Expiring / Expired open that tab of the list; the expired names (the old amber alert) sit in the
           Expired card and the On hold count (the old On hold card) in the Total card (8 Dec: fewer blocks above the list) */}
