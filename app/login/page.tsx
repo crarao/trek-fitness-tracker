@@ -9,7 +9,9 @@ import { type PhoneCountry, phoneCountry, validLocalDigits, loginEmailFor, phone
 import CountryCodePicker from '@/app/country-code-picker'
 import { getClientSettings, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
 
-const COACH_OFF_MESSAGE = 'Your coach login is turned off. Ask the gym owner.'
+const COACH_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
+// A manager (partner) the owner turned off (/api/managers; lib/staff-permissions.ts PARTNER_OFF_MESSAGE)
+const PARTNER_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 // Same text as lib/auth-server.ts CLIENT_OFF_MESSAGE (an archived client)
 const CLIENT_OFF_MESSAGE = 'Your account is inactive. Please contact your gym.'
 // The address and the remembered gym don't change while the page is open, so nothing to subscribe to
@@ -41,6 +43,7 @@ function LoginForm() {
   const coachOff = searchParams.get('off') === 'coach'
   const otherGym = searchParams.get('off') === 'gym'
   const clientOff = searchParams.get('off') === 'client'
+  const partnerOff = searchParams.get('off') === 'partner'
   // Which gym's branding to show: the address (syedfitness.getcoachboard.com), else a ?company=<slug>
   // link, else the gym of the last login on this device. null while pre-rendering (no window there).
   const hostSlug = useSyncExternalStore(noSubscribe, () => tenantSlugFromHost(window.location.host), () => null)
@@ -69,6 +72,14 @@ function LoginForm() {
       setError(COACH_OFF_MESSAGE)
     }
   }, [coachOff])
+
+  // Sent here by proxy.ts because the owner turned this manager login off
+  useEffect(() => {
+    if (partnerOff) {
+      supabase.auth.signOut()
+      setError(PARTNER_OFF_MESSAGE)
+    }
+  }, [partnerOff])
 
   // Sent here by proxy.ts because this client is archived: end the open session (the message is shownError below)
   useEffect(() => {
@@ -149,7 +160,7 @@ function LoginForm() {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
 
     if (error) {
-      // A turned-off coach is banned in Supabase Auth (set-coach-active)
+      // A turned-off coach or manager is banned in Supabase Auth (set-coach-active, /api/managers)
       setError(/banned/i.test(error.message) ? COACH_OFF_MESSAGE : error.message)
       setLoading(false)
       return
@@ -169,9 +180,9 @@ function LoginForm() {
 
     // Archived client / turned-off coach: signed straight out again. Checked first: the database gives an archived
     // login nothing but its own profile row (db/2026-11-17-archived-logins-rls.md), so the gym check below can't run
-    if ((profile.role === 'client' || profile.role === 'coach') && profile.archived_at) {
+    if ((profile.role === 'client' || profile.role === 'coach' || profile.role === 'partner') && profile.archived_at) {
       await supabase.auth.signOut()
-      setError(profile.role === 'coach' ? COACH_OFF_MESSAGE : CLIENT_OFF_MESSAGE)
+      setError(profile.role === 'coach' ? COACH_OFF_MESSAGE : profile.role === 'partner' ? PARTNER_OFF_MESSAGE : CLIENT_OFF_MESSAGE)
       setLoading(false)
       return
     }

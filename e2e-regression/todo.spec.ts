@@ -11,3 +11,8 @@ test.describe('To do (needs a fake today)', () => {
   test.fixme('T6 attendance month counts from the day the student joined (monthStats)', async () => {})
   test.fixme('T7 a plan starting next week is "upcoming" and not on today\'s coach list', async () => {})
 })
+
+// To do: needs a QA Dojo manager login (a dojoPartner role in QA_LOGINS and e2e-regression/session.ts)
+test.describe('To do (needs a dojo manager login)', () => {
+  test.fixme('T8 dojo manager with training off: roll call and All of today open view only (view-only-banner, no ticks, no On leave, no Drop-in)', async () => {})
+})

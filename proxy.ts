@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { tenantSlugFromHost, rootHost } from '@/lib/tenant'
+import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 
 // Next.js 16 "proxy" (formerly middleware): runs on the server before app pages load.
 // 1. Must be logged in (Supabase session cookie, verified with Supabase).
@@ -24,6 +25,7 @@ import { tenantSlugFromHost, rootHost } from '@/lib/tenant'
 //   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
+//   A manager (partner) also needs the page's switch: PAGE_PERMISSIONS below.
 
 type Role = 'super_admin' | 'company_admin' | 'partner' | 'client' | 'coach'
 
@@ -59,6 +61,15 @@ const SECTIONS: { prefix: string; roles: Role[] }[] = [
   { prefix: '/company/absentees', roles: ['company_admin', 'partner'] },
   { prefix: '/company', roles: ['company_admin', 'partner'] },
   { prefix: '/client', roles: ['client'] },
+]
+
+// Pages a manager (partner) opens only with that switch on (lib/staff-permissions.ts, 8 Dec #125); otherwise home.
+// The database refuses the data anyway; this just avoids an empty page.
+const PAGE_PERMISSIONS: { prefix: string; key: PermissionKey }[] = [
+  { prefix: '/company/leads', key: 'leads' },
+  { prefix: '/company/billing', key: 'money' },
+  { prefix: '/company/exercises', key: 'training' },
+  { prefix: '/company/activities', key: 'training' },
 ]
 
 const adminClient = () => createClient(
@@ -144,7 +155,8 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
   const section = SECTIONS.find(s => path === s.prefix || path.startsWith(s.prefix + '/'))
 
   // Role lookup with the server key so it keeps working once RLS is switched on
-  const { data: profile } = await adminClient().from('profiles').select('role, archived_at, company_id').eq('id', user.id).single()
+  // '*' so staff_permissions is read once its column exists (manager switches)
+  const { data: profile } = await adminClient().from('profiles').select('*').eq('id', user.id).single()
   const role = profile?.role as Role | undefined
 
   if (!role || !HOME[role]) {
@@ -158,6 +170,14 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     url.search = '?off=coach'
+    return NextResponse.redirect(url)
+  }
+
+  // Manager (partner) the owner turned off: same, with ?off=partner
+  if (role === 'partner' && profile?.archived_at) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    url.search = '?off=partner'
     return NextResponse.redirect(url)
   }
 
@@ -188,6 +208,14 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
   }
 
   if (!section.roles.includes(role)) {
+    const url = request.nextUrl.clone()
+    url.pathname = HOME[role]
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
+  const needs = role === 'partner' ? PAGE_PERMISSIONS.find(p => path === p.prefix || path.startsWith(p.prefix + '/')) : undefined
+  if (needs && !staffCan(role, profile?.staff_permissions, needs.key)) {
     const url = request.nextUrl.clone()
     url.pathname = HOME[role]
     url.search = ''

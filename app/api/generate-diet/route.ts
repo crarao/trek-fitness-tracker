@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, checkCanManageClient } from '@/lib/auth-server'
+import { getCaller, STAFF, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 import { recordAiUsage } from '@/lib/ai-usage'
 import { ageOf } from '@/lib/member-dates'
 
@@ -15,6 +15,7 @@ const anthropic = new Anthropic()
 export async function POST(request: Request) {
   const { caller, error: authError } = await getCaller(STAFF)
   if (authError) return authError
+  if (!callerCan(caller, 'training')) return notPermitted('Plans and training')
 
   try {
     const { clientId } = await request.json()

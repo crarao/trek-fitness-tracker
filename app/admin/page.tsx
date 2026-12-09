@@ -23,6 +23,7 @@ import { CLIENT_SETTING_ROWS, CLIENT_SETTING_GROUPS, getClientSettings, clientSe
 import { type BrandingKind, uploadBranding } from '@/lib/branding-upload'
 import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding'
 import { isPlaceholderOwnerName } from '@/lib/owner-name'
+import { partnerWordProblem, DEFAULT_PARTNER_WORD } from '@/lib/staff-permissions'
 import { type UsagePlan, type UsageMembership, type Health, type CompanyUsage, companyUsage, actionsFor, sortActions, onePerGym, sortUsage } from '@/lib/platform-usage'
 
 type Company = {
@@ -37,6 +38,7 @@ type Company = {
   feedback_enabled: boolean
   ai_insights_enabled: boolean
   ai_diet_enabled?: boolean | null   // AI diet chart on/off (column added 25 Oct; absent before the SQL)
+  membership_reports_enabled?: boolean | null   // membership section in the gym monthly report (supabase/migrations/20261208150000_monthly_reports.sql; absent before the SQL, default off)
   staff_photos_enabled?: boolean | null   // owner / partner / sensei photos (db/2026-12-07-staff-photos.md; absent before the SQL, default off)
   ai_plans_enabled?: boolean | null  // AI weekly plans on/off (column added 26 Oct; absent before the SQL)
   session_notes_enabled: boolean
@@ -46,6 +48,7 @@ type Company = {
   client_module_enabled: boolean
   pt_limit: number | null
   partner_limit?: number | null   // owner-level partner logins allowed (column added 30 Oct, default 2)
+  partner_word?: string | null    // the gym's word for a partner login, e.g. "Manager" (null = "Partner"; 8 Dec, #125)
   country: string | null          // home country (IN | AE | US | CA)
   currency?: string | null        // base currency; always one of allowed_currencies
   multi_country_enabled?: boolean | null  // clients from several countries / currencies (absent before db/2026-11-01-multi-country.md)
@@ -235,6 +238,8 @@ export default function AdminPage() {
   const [savingPartner, setSavingPartner] = useState(false)
   const [partnerMessage, setPartnerMessage] = useState('')
   const [partnerLimitInput, setPartnerLimitInput] = useState('')
+  const [partnerWordInput, setPartnerWordInput] = useState('')
+  const [savingPartnerWord, setSavingPartnerWord] = useState(false)
   const [savingPartnerLimit, setSavingPartnerLimit] = useState(false)
 
   // Big centred messages (same style as the coach screens)
@@ -287,6 +292,7 @@ export default function AdminPage() {
     setLimitInput(editingCompany.client_limit ? String(editingCompany.client_limit) : '')
     setPtLimitInput(editingCompany.pt_limit != null ? String(editingCompany.pt_limit) : '')
     setPartnerLimitInput(String(editingCompany.partner_limit ?? 2))
+    setPartnerWordInput(editingCompany.partner_word ?? '')
     setResetTarget(null)
     setResetPasswordValue('')
   }, [editingCompany?.id])
@@ -601,6 +607,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
         ...('ai_diet_enabled' in editingCompany ? { ai_diet_enabled: editingCompany.ai_diet_enabled !== false } : {}),
         ...('ai_plans_enabled' in editingCompany ? { ai_plans_enabled: editingCompany.ai_plans_enabled !== false } : {}),
         ...('staff_photos_enabled' in editingCompany ? { staff_photos_enabled: !!editingCompany.staff_photos_enabled } : {}),
+        ...('membership_reports_enabled' in editingCompany ? { membership_reports_enabled: !!editingCompany.membership_reports_enabled } : {}),
         session_notes_enabled: editingCompany.session_notes_enabled,
         client_module_enabled: editingCompany.client_module_enabled,
         pt_limit: ptLimit,
@@ -763,6 +770,23 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
     setEditingCompany({ ...editingCompany, partner_limit: limit })
     setCompanies(prev => prev.map(c => c.id === editingCompany.id ? { ...c, partner_limit: limit } : c))
     showToast(`Partner limit set to ${limit} ✓`)
+  }
+
+  // The gym's word for a partner login (companies.partner_word; lib/staff-permissions.ts). Empty = "Partner".
+  // Only the visible word changes: the login type stays 'partner'. Saves on its own, like the limit.
+  const handleSavePartnerWord = async () => {
+    if (!editingCompany) return
+    const word = partnerWordInput.trim().replace(/\s+/g, ' ')
+    const problem = partnerWordProblem(word)
+    if (problem) { showToast(problem, 'error'); return }
+    setSavingPartnerWord(true)
+    const { data, error } = await supabase.from('companies')
+      .update({ partner_word: word || null }).eq('id', editingCompany.id).select('id')
+    setSavingPartnerWord(false)
+    if (error || !data?.length) { showToast('Could not save: ' + (error?.message ?? 'not allowed by database rules'), 'error'); return }
+    setEditingCompany({ ...editingCompany, partner_word: word || null })
+    setCompanies(prev => prev.map(c => c.id === editingCompany.id ? { ...c, partner_word: word || null } : c))
+    showToast(`Called "${word || DEFAULT_PARTNER_WORD}" in this gym ✓`)
   }
 
   // Owner login's name (profiles.full_name). Super admin may update any profile (RLS); .select() so a
@@ -1660,6 +1684,10 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                                 help={'staff_photos_enabled' in editingCompany ? 'Owner, partners and coaches / senseis add their own photo; it shows in their header. Never members.' : 'Needs the SQL first (db/2026-12-07-staff-photos.md)'}
                                 on={!!editingCompany.staff_photos_enabled} disabled={!('staff_photos_enabled' in editingCompany)}
                                 onClick={() => setEditingCompany({ ...editingCompany, staff_photos_enabled: !editingCompany.staff_photos_enabled })} />
+                              <SwitchRow label="Membership in monthly report" testId="switch-membership-reports"
+                                help={'membership_reports_enabled' in editingCompany ? 'Monthly reports show fees collected, overdue and renewals due (live, only to people who see money). Off for PT-only gyms.' : 'Needs the SQL first (supabase/migrations/20261208150000_monthly_reports.sql)'}
+                                on={!!editingCompany.membership_reports_enabled} disabled={!('membership_reports_enabled' in editingCompany)}
+                                onClick={() => setEditingCompany({ ...editingCompany, membership_reports_enabled: !editingCompany.membership_reports_enabled })} />
                             </div>
                           </SettingsCard>
                         </div>
@@ -1866,6 +1894,23 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                               {savingPartnerLimit ? 'Saving...' : 'Save limit'}
                             </button>
                           </div>
+                          {/* Shown once the SQL added companies.partner_word (supabase/migrations/20261208120000_manager_permissions.sql) */}
+                          {'partner_word' in editingCompany && (
+                          <div className="mb-3">
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs text-gray-500 shrink-0" htmlFor="partner-word">Called</label>
+                              <input id="partner-word" type="text" maxLength={20} placeholder={DEFAULT_PARTNER_WORD} value={partnerWordInput}
+                                onChange={e => setPartnerWordInput(e.target.value)} data-testid="partner-word"
+                                className="w-36 bg-gray-800 text-white rounded-xl px-3 py-1.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+                              <button onClick={handleSavePartnerWord}
+                                disabled={savingPartnerWord || partnerWordInput.trim() === (editingCompany.partner_word ?? '')}
+                                className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 px-3 py-1.5 rounded-xl border border-gray-700 transition disabled:opacity-40">
+                                {savingPartnerWord ? 'Saving...' : 'Save'}
+                              </button>
+                            </div>
+                            <p className="text-xs text-gray-600 mt-1">What the gym sees, e.g. Manager. Empty = Partner. The owner adds them and picks what each may do.</p>
+                          </div>
+                          )}
                           </>)}
                           {companyPartners.length === 0 ? (
                             <p className="text-xs text-gray-600 mb-3">No partners yet.</p>
@@ -1874,7 +1919,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                               {companyPartners.map(p => (
                                 <div key={p.id} className="flex justify-between items-center bg-gray-800 rounded-xl px-3 py-2.5">
                                   <div>
-                                    <p className="text-sm text-white">{p.full_name}</p>
+                                    <p className="text-sm text-white">{p.full_name}{p.archived_at ? <span className="text-xs text-gray-500"> · Off (turned off by the owner)</span> : null}</p>
                                     <p className="text-xs text-gray-500">
                                       {/* Shows what they log in with: email for US-style logins, else phone */}
                                       {p.email && !isPhoneLogin(p.email) ? p.email : displayPhone(p.phone, editingCompany.country)}

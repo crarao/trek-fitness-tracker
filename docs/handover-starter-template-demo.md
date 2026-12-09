@@ -1,14 +1,14 @@
-# Handover — starter plan template demo (ROADMAP #125, 9 Dec 2026)
+# Handover — starter plan template demo (ROADMAP #127, 9 Dec 2026)
 
 Paste this into a new chat: "Read `docs/handover-starter-template-demo.md` and build it."
 
 ## Goal
 
-A **small demo on dev** of how starter plan templates will work in the app, to show GigaGym (and Anand) before the full #125 is built. One template, **5 exercises**, picked from the client page's **+ New plan**. Not the full feature.
+A **small demo on dev** of how starter plan templates will work in the app, to show GigaGym (and Anand) before the full #127 is built. One template, **5 exercises**, picked from the client page's **+ New plan**. Not the full feature.
 
 ## Background (already decided, don't re-discuss)
 
-- Proposal: `docs/starter-plans-proposal.md`. GigaGym sheet: `docs/starter-plans-gigagym.html` / `docs/GigaGym-starter-plans.pdf`. ROADMAP **#125**.
+- Proposal: `docs/starter-plans-proposal.md`. GigaGym sheet: `docs/starter-plans-gigagym.html` / `docs/GigaGym-starter-plans.pdf`. ROADMAP **#127**.
 - Final design (later, not this demo): gyms own their templates (3–4 CoachBoard standards copied in at setup, owner / partner edit, max 7 per gym), new `plan_templates` table.
 - Order on + New plan, decided 8 Dec: **Start from a template** first, Copy a recent plan second, Generate with AI third. AI stays, just moves down. Nothing is removed.
 
@@ -37,7 +37,7 @@ Hard-code the template in code (Option 1 in the proposal), so nothing needs runn
 - Branch off **`origin/dev`**, PR targets **`dev`** (never `main`).
 - Visible wording via `memberWord()` / `staffWord()`, never a hard-coded "Member".
 - `data-testid` on the new choice (e.g. `start-from-template`) and the list rows; add a check script `scripts/check-starter-plans.ts` that asserts every template exercise name resolves in the starter library (`findExercise`, exact), 7 days, Mon…Sun.
-- Update CLAUDE.md Key Files (one row for `lib/starter-plans.ts`) and note under #125 in ROADMAP.md that the demo shipped (PR number).
+- Update CLAUDE.md Key Files (one row for `lib/starter-plans.ts`) and note under #127 in ROADMAP.md that the demo shipped (PR number).
 - Run `npx tsc --noEmit`, lint and the new check script before pushing.
 
 ## Done when

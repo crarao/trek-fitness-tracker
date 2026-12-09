@@ -34,7 +34,11 @@ export type DojoStudent = FeeStudent & {
   batch_id?: string | null
 }
 
-type ManageKey = 'senseis' | 'revenue' | 'plan' | 'settings'
+type ManageKey = 'senseis' | 'managers' | 'revenue' | 'plan' | 'settings'
+
+// What the person logged in may use (owner: everything; a manager by their switches, lib/staff-permissions.ts)
+export type DojoCan = { money: boolean; members: boolean; leads: boolean; training: boolean }
+const ALL_CAN: DojoCan = { money: true, members: true, leads: true, training: true }
 
 type Props<S extends DojoStudent> = {
   companyId: string | null
@@ -57,6 +61,7 @@ type Props<S extends DojoStudent> = {
   todaysBatches: Batch[]             // batches meeting today (all branches), start-time order
   attToday: AttendanceRow[]          // today's present rows
   beltsOn: boolean
+  can?: DojoCan                      // missing = everything (the owner)
   leadSummary: LeadSummary | null
   monthByCurrency: { currency: string; amount: number }[]
   reminderUrl: (s: S) => string | null   // exactly the link the row's Remind / Send reminder opens (null = opens the student)
@@ -73,7 +78,9 @@ type Props<S extends DojoStudent> = {
   manage: {
     senseis: ReactNode | null        // the Coaches section (coaches-section); null = not shown for this gym
     onOpenSenseis: () => void
-    revenue: ReactNode               // This month card + revenue drill-in + Plan breakdown
+    managers?: ReactNode | null      // the owner's Managers section (8 Dec, #125); null = not the owner
+    managersLabel?: string           // the gym's word for them, plural ("Managers")
+    revenue: ReactNode | null        // This month card + revenue drill-in + Plan breakdown; null = no money for this login
     onOpenRevenue: () => void
     plan: ReactNode | null           // CoachBoard subscription status card
     settings: ReactNode              // the Settings panel (shown while settingsOpen)
@@ -89,6 +96,7 @@ const linkBtn = 'text-xs text-orange-400 hover:text-orange-300 py-2'
 
 export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   const router = useRouter()
+  const can = p.can ?? ALL_CAN
   const mw = memberWord(p.businessType)
   const sw = staffWord(p.businessType)
   const many = mw.many.toLowerCase()
@@ -264,7 +272,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
 
   const feeRow = (r: FeeRow<S>, kind: 'due' | 'lapsed') => {
     const first = r.students[0]
-    const sub = [r.line, money(r.amount, r.currency),
+    const sub = [r.line, can.money ? money(r.amount, r.currency) : '',
       kind === 'due' ? `due ${formatDate(r.dueDate, p.country, 'dayMonth')}` : `lapsed ${formatDate(r.dueDate, p.country, 'dayMonth')}`]
       .filter(Boolean).join(' · ')
     const wa = kind === 'due' ? p.reminderUrl(first) : null
@@ -278,10 +286,12 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <span className="block text-xs text-gray-400 truncate">{sub}</span>
           </span>
         </button>
+        {can.members && (
         <button type="button" data-testid="fee-mark-paid" onClick={() => openPaid(r)} aria-label={`Mark ${r.name}'s fee paid`}
           className="h-11 px-3 flex-shrink-0 rounded-xl border border-gray-700 text-xs font-semibold text-gray-200 hover:bg-gray-800">
           Paid
         </button>
+        )}
         {kind === 'due' ? (
           <button type="button" aria-label={`WhatsApp ${r.name}`}
             onClick={() => { if (wa) window.open(wa, '_blank'); else p.onOpenClient(first.id) }}
@@ -356,10 +366,12 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             ))}
           </div>
         )}
+        {can.members && (
         <button type="button" data-testid="add-member-open" onClick={p.onAddStudent}
           className="w-full min-h-[44px] bg-white hover:bg-gray-100 text-gray-900 text-sm font-semibold rounded-xl transition">
           + Add {mw.one}
         </button>
+        )}
       </div>
 
       {p.banners}
@@ -431,8 +443,12 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                 <p className="text-sm text-gray-400 mt-1">All fees are up to date.</p>
               ) : (
                 <>
+                  {can.money ? (<>
                   <p className="text-2xl font-bold text-amber-400 mt-1">{formatMoneyByCurrency(fees.totals.byCurrency, p.currency)}</p>
                   <p className="text-xs text-gray-500">from {fees.totals.parents} parent{fees.totals.parents === 1 ? '' : 's'}</p>
+                  </>) : (
+                  <p className="text-xs text-gray-500 mt-1">{fees.totals.parents} parent{fees.totals.parents === 1 ? '' : 's'} to follow up</p>
+                  )}
                   {fees.dueThisWeek.length > 0 && (
                     <div className="mt-3">
                       <p className="text-xs text-gray-500 uppercase tracking-wider">Due this week · {fees.dueThisWeek.length}</p>
@@ -549,12 +565,12 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       {/* 5. Month line */}
       <div className="px-4 sm:px-8 pb-2 text-center text-xs text-gray-500 space-y-1">
         <p>
-          {formatDate(now, p.country, 'monthLong')} so far: {formatMoneyByCurrency(p.monthByCurrency, p.currency)} collected
+          {formatDate(now, p.country, 'monthLong')} so far{can.money ? <>: {formatMoneyByCurrency(p.monthByCurrency, p.currency)} collected</> : ''}
           {p.leadSummary && <> · {p.leadSummary.joinedThisMonth} {p.leadSummary.joinedThisMonth === 1 ? 'enquiry' : 'enquiries'} joined · {p.leadSummary.lostThisMonth} lost</>}
           {heldThisMonth > 0 && <span data-testid="month-on-hold"> · On hold this month: {heldThisMonth} {heldThisMonth === 1 ? one : many}</span>}
         </p>
         <button type="button" onClick={() => setSheetOpen(true)} className="text-orange-400 hover:text-orange-300 py-2">
-          Revenue, {sw.many.toLowerCase()}, batches → Manage
+          {can.money ? 'Revenue, ' : ''}{sw.many.toLowerCase()}, batches → Manage
         </button>
       </div>
 
@@ -569,7 +585,8 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       {manageOpen && (
         <div className="pb-10">
           {p.manage.senseis && <div id="manage-senseis" className="scroll-mt-2">{p.manage.senseis}</div>}
-          <div id="manage-revenue" className="scroll-mt-2">{p.manage.revenue}</div>
+          {p.manage.managers && <div id="manage-managers" className="scroll-mt-2">{p.manage.managers}</div>}
+          {p.manage.revenue && <div id="manage-revenue" className="scroll-mt-2">{p.manage.revenue}</div>}
           {p.manage.plan && <div id="manage-plan" className="scroll-mt-2">{p.manage.plan}</div>}
           <div id="manage-settings" className="px-4 sm:px-8 pt-3 scroll-mt-2">
             <button type="button" onClick={() => p.manage.onToggleSettings(!p.manage.settingsOpen)} aria-expanded={p.manage.settingsOpen}
@@ -641,14 +658,15 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <p className="px-4 pt-1 pb-1 text-xs text-gray-500 uppercase tracking-wider">Dojo</p>
             <ul>
               {p.manage.senseis && sheetItem(sw.many, () => openManage('senseis'))}
+              {p.manage.managers && sheetItem(p.manage.managersLabel || 'Managers', () => openManage('managers'))}
               {sheetItem('Branches & batches', () => go('/company/batches'))}
               {sheetItem('Attendance this month', () => go('/company/attendance'))}
-              {sheetItem('Class activities', () => go('/company/activities'))}
+              {can.training && sheetItem('Class activities', () => go('/company/activities'))}
               {sheetItem('Holidays', () => go('/company/holidays'))}
               {sheetItem('Class reports', () => go('/company/attendance/reports'))}
               {p.beltsOn && sheetItem('Grading exams', () => go('/company/grading'))}
-              {sheetItem('Enquiries', () => go('/company/leads'))}
-              {sheetItem('Revenue & fee plans', () => openManage('revenue'))}
+              {can.leads && sheetItem('Enquiries', () => go('/company/leads'))}
+              {p.manage.revenue && sheetItem('Revenue & fee plans', () => openManage('revenue'))}
             </ul>
             <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
             <ul>

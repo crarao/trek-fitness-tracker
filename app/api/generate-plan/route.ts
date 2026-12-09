@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { isGymType } from '@/lib/leads'
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { getCaller, PLAN_ROLES, forbidden, checkCanManageClient } from '@/lib/auth-server'
+import { getCaller, PLAN_ROLES, forbidden, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 import { normalizePlan, planToText, workoutDays, parseAvailableDays, daysPerWeekMentioned, WEEKDAYS, type PlanJson, type Weekday } from '@/lib/plan-structure'
 import { recordAiUsage } from '@/lib/ai-usage'
 import { ageOf } from '@/lib/member-dates'
@@ -94,6 +94,8 @@ export async function POST(request: Request) {
   // Only gym staff, coaches (PT clients only) or super admin can generate plans — protects Anthropic credits
   const { caller, error: authError } = await getCaller(PLAN_ROLES)
   if (authError) return authError
+  // A manager with Plans and training turned off (lib/staff-permissions.ts)
+  if (!callerCan(caller, 'training')) return notPermitted('Plans and training')
 
   try {
     const { profile } = await request.json()

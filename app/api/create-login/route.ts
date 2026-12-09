@@ -4,7 +4,7 @@
 // Body: { userId, username, password }
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, checkCanManageClient } from '@/lib/auth-server'
+import { getCaller, STAFF, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 import { isNoLogin, normalizeUsername, usernameEmail, usernameProblem } from '@/lib/phone'
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
 import { passwordProblem, authErrorMessage } from '@/lib/login-rules'
@@ -12,6 +12,7 @@ import { passwordProblem, authErrorMessage } from '@/lib/login-rules'
 export async function POST(request: Request) {
   const { caller, error: callerError } = await getCaller(STAFF)
   if (callerError) return callerError
+  if (!callerCan(caller, 'members')) return notPermitted('Editing members')
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
   })

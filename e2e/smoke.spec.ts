@@ -52,7 +52,11 @@ test.describe('@smoke', () => {
     await loginAs(page, 'gymOwner')
     await expect(page.getByTestId('page-company')).toBeVisible()
     await expect(page.locator(member('QA Active'))).toBeVisible()
+    // Coaches, Managers, CoachBoard plan and Settings sit in the Manage area under the list (8 Dec)
+    await page.getByTestId('gym-manage-toggle').click()
     await expect(page.getByTestId('coaches-section')).toBeVisible()
+    // Managers (#125): only the owner adds managers and picks what they may do
+    await expect(page.getByTestId('managers-section')).toBeVisible()
     // Header names who is logged in: "<first name> · Owner"
     await expect(page.getByTestId('signed-in-as')).toContainText(/\bOwner$/)
   })
@@ -73,7 +77,11 @@ test.describe('@smoke', () => {
   test('S9 partner @smoke', async ({ page }) => {
     await loginAs(page, 'gymPartner')
     await expect(page.getByTestId('page-company')).toBeVisible()
+    // QA Gym keeps the default word (Super Admin → Companies → Edit → Called: empty)
     await expect(page.getByTestId('signed-in-as')).toContainText(/\bPartner$/)
+    // A manager never sees the Managers section (owner only), not even in the Manage area
+    await page.getByTestId('gym-manage-toggle').click()
+    await expect(page.getByTestId('managers-section')).toHaveCount(0)
   })
 
   test('S10 coach home + role guard @smoke', async ({ page }) => {
@@ -104,6 +112,7 @@ test.describe('@smoke', () => {
     await loginAs(page, 'soloOwner')
     await expect(page.getByTestId('page-company')).toBeVisible()
     await expect(page.locator(member('QA Solo Client'))).toBeVisible()
+    await page.getByTestId('gym-manage-toggle').click()
     await expect(page.getByTestId('coaches-section')).toHaveCount(0)
   })
 

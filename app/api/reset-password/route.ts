@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { getCaller, STAFF, checkCanManageClient } from '@/lib/auth-server'
+import { getCaller, STAFF, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 
 export async function POST(request: Request) {
   try {
@@ -31,7 +31,14 @@ export async function POST(request: Request) {
       if (caller.role !== 'super_admin' && (!caller.companyId || target.company_id !== caller.companyId)) {
         return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
       }
+      if (!callerCan(caller, 'coaches')) return notPermitted('Managing coaches')
+    } else if (target?.role === 'partner') {
+      // A manager's password: the owner of their gym (super admin: any) — never another manager (8 Dec, #125)
+      if (caller.role !== 'super_admin' && (caller.role !== 'company_admin' || target.company_id !== caller.companyId)) {
+        return NextResponse.json({ error: 'Not allowed' }, { status: 403 })
+      }
     } else {
+      if (!callerCan(caller, 'members')) return notPermitted('Editing members')
       const notAllowed = await checkCanManageClient(caller, userId)
       if (notAllowed) return notAllowed
     }
