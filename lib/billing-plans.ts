@@ -135,6 +135,17 @@ export function daysBefore(iso: string, n: number): string {
   return new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - n * 86_400_000).toISOString().slice(0, 10)
 }
 
+// Owner / partner home line near the client limit (companies.client_limit = the places the app allows; active + on
+// hold use one each, archived don't). Shown from 5 places before the limit (amber), red once every place is used.
+// null = not near: show nothing. The owner never sees the CoachBoard plan or price, only their places.
+export type PlacesNotice = { level: 'near' | 'full'; text: string }
+export function placesNotice(used: number, limit: number | null | undefined, word = 'students'): PlacesNotice | null {
+  if (!limit || limit <= 0) return null
+  if (used >= limit) return { level: 'full', text: `All ${limit} places used. Contact CoachBoard to add more ${word}.` }
+  if (used >= limit - APPROACHING_WINDOW) return { level: 'near', text: `${used} of ${limit} places used. Contact CoachBoard for more.` }
+  return null
+}
+
 // Today in India ('YYYY-MM-DD'): snapshots are dated in IST
 export function istToday(now: Date = new Date()): string {
   return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10)
