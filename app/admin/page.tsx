@@ -386,6 +386,11 @@ export default function AdminPage() {
     if (!error) setRequests(prev => prev.map(x => (x.id === r.id ? { ...x, status } : x)))
   }
 
+  // Not archived, real (non-test) companies: the Active Clients card and the Clients tab count
+  // (the tab lists the same people unless "Show test accounts" is ticked)
+  const testCompanyIds = new Set(companies.filter(c => c.is_test).map(c => c.id))
+  const activeClientCount = clients.filter(c => !c.archived_at && !testCompanyIds.has(c.company_id)).length
+
   const handleLogout = async () => {
     await supabase.auth.signOut()
     router.push('/login')
@@ -415,12 +420,24 @@ const handleChangePassword = async () => {
   }
 }
 
-const handleToggleActive = async (companyId: string, currentStatus: boolean) => {
-  await supabase
-    .from('companies')
-    .update({ is_active: !currentStatus })
-    .eq('id', companyId)
-  fetchAll()
+// Deactivate / activate a company (Dashboard action, Companies row). Nothing is deleted: is_active only;
+// an inactive company is left out of the Dashboard. Asks first; a blocked update (0 rows) shows an error.
+const handleToggleActive = (companyId: string, currentStatus: boolean) => {
+  const name = companies.find(c => c.id === companyId)?.name || 'this company'
+  setConfirmBox({
+    title: currentStatus ? `Deactivate "${name}"?` : `Activate "${name}"?`,
+    body: currentStatus
+      ? 'It is marked Inactive and left out of the Dashboard. Nothing is deleted: its members, data and logins stay, and you can activate it again from the Companies tab.'
+      : 'It is marked Active and shows on the Dashboard again.',
+    action: currentStatus ? 'Deactivate' : 'Activate',
+    onConfirm: async () => {
+      const { data, error } = await supabase.from('companies').update({ is_active: !currentStatus }).eq('id', companyId).select('id')
+      if (error || !data?.length) { showToast('Could not save: ' + (error?.message || 'not allowed'), 'error'); return }
+      showToast(currentStatus ? `${name} deactivated` : `${name} activated`, 'success')
+      if (editingCompany?.id === companyId) setEditingCompany({ ...editingCompany, is_active: !currentStatus })
+      fetchAll()
+    },
+  })
 }
 
   // The base currency is always allowed (DB check companies_base_currency_allowed backs this up)
@@ -941,7 +958,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
           <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
             <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Active Clients</p>
             {/* Not archived, real (non-test) companies only; the Clients tab still lists everyone */}
-            <p className="text-4xl font-bold text-orange-500">{clients.filter(c => !c.archived_at && !companies.find(co => co.id === c.company_id)?.is_test).length}</p>
+            <p className="text-4xl font-bold text-orange-500">{activeClientCount}</p>
           </div>
         </div>
 
@@ -965,7 +982,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                 : tab === 'companies'
                 ? `Companies (${companies.length})`
                 : tab === 'clients'
-                  ? `Clients (${clients.length})`
+                  ? `Clients (${activeClientCount})`
                   : `Requests${requests.filter(r => r.status === 'new').length ? ` (${requests.filter(r => r.status === 'new').length} new)` : ''}`}
             </button>
           ))}
@@ -977,7 +994,9 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
         {/* DASHBOARD TAB — real (non-test) companies: are they using it, and what to do next */}
         {activeTab === 'dashboard' && (() => {
           if (loading) return <p className="text-gray-500 text-sm">Loading...</p>
-          const real = companies.filter(c => dashIncludeTest || !c.is_test)
+          // Inactive (deactivated) companies are left out of the Dashboard; listed in a line at the bottom
+          const inactive = companies.filter(c => !c.is_active && (dashIncludeTest || !c.is_test))
+          const real = companies.filter(c => c.is_active && (dashIncludeTest || !c.is_test))
           const usage: CompanyUsage[] = real.map(c => companyUsage(c, clients, memberships, planRows || [], Date.now(), activity?.work, activity?.lastLogin[c.id] ?? null))
           // AI cost this calendar month and last, per gym (USD; shown in ₹ at a fixed rate)
           const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()
@@ -1053,7 +1072,8 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                 ) : (
                   <div className="space-y-2">
                     {actions.map((a, i) => (
-                      <button key={i} type="button" onClick={() => openCompany(a.usage.company.id)}
+                      <button key={i} type="button" data-testid={`admin-action-${a.kind}`}
+                        onClick={() => a.kind === 'deactivate' ? handleToggleActive(a.usage.company.id, true) : openCompany(a.usage.company.id)}
                         className={`w-full text-left rounded-2xl border px-4 py-3 flex items-center gap-3 ${toneCls[a.tone]}`}>
                         <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${HEALTH_STYLE[a.usage.health].dot}`} title={HEALTH_STYLE[a.usage.health].label} />
                         <span className="flex-1 min-w-0">
@@ -1260,6 +1280,13 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                   {testCount > 0 ? (dashIncludeTest ? ` Including ${testCount} test ${testCount === 1 ? 'company' : 'companies'}.` : ` ${testCount} test ${testCount === 1 ? 'company is' : 'companies are'} left out.`) : ' Mark test companies in their edit panel to leave them out.'}
                   {planLoadError ? ` ${planLoadError}.` : ''}
                 </p>
+                {inactive.length > 0 && (
+                  <p data-testid="admin-inactive-companies" className="text-[11px] text-gray-500 mt-1">
+                    Inactive, not shown: {inactive.map((c, i) => (
+                      <span key={c.id}>{i > 0 && ', '}<button type="button" onClick={() => openCompany(c.id)} className="text-gray-400 underline">{c.name}</button></span>
+                    ))}
+                  </p>
+                )}
               </div>
             </div>
           )
@@ -1448,12 +1475,17 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0 pl-12 sm:pl-0">
+                      <div className="flex flex-wrap items-center gap-3 shrink-0 pl-12 sm:pl-0">
                         <p className="text-xs text-gray-600 whitespace-nowrap mr-auto sm:mr-0">Added {formatDate(company.created_at, normalizeCountry(company.country), 'medium')}</p>
                         <button
                           onClick={() => setEditingCompany(editingCompany?.id === company.id ? null : { ...company })}
                           className="text-xs text-orange-500 hover:text-orange-400 border border-orange-900 hover:border-orange-500 px-3 py-1.5 rounded-lg transition">
                           {editingCompany?.id === company.id ? 'Close' : 'Edit'}
+                        </button>
+                        <button type="button" data-testid={`company-active-${company.id}`}
+                          onClick={() => handleToggleActive(company.id, company.is_active)}
+                          className={`text-xs px-3 py-1.5 rounded-lg border transition ${company.is_active ? 'text-gray-400 border-gray-700 hover:border-red-500 hover:text-red-400' : 'text-green-400 border-green-900 hover:border-green-500'}`}>
+                          {company.is_active ? 'Deactivate' : 'Activate'}
                         </button>
                         <button
                           onClick={() => handleDeleteCompany(company.id, company.name)}

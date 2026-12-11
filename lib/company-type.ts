@@ -30,3 +30,11 @@ export function companyTypeLabel(company: { company_type?: string | null } | nul
 
 // Shown by the APIs that refuse coach / partner logins for an individual coach's company
 export const COACH_COMPANY_NO_STAFF = 'This is an individual coach account: it has no coach or partner logins. Super admin can change the company type to Gym.'
+
+// A company the super admin deactivated (companies.is_active false, Super Admin → Companies → Deactivate):
+// every login of that company is locked out (proxy.ts → /login?off=company, getCaller 403, login page).
+// Nothing is deleted; Activate lets them in again on their next request. Missing value = active.
+export const COMPANY_OFF_MESSAGE = 'This account is inactive. Please contact CoachBoard.'
+export function companyOff(company: { is_active?: boolean | null } | null | undefined): boolean {
+  return company?.is_active === false
+}
