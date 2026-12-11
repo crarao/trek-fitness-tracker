@@ -25,6 +25,7 @@ import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding
 import { isPlaceholderOwnerName } from '@/lib/owner-name'
 import { partnerWordProblem, DEFAULT_PARTNER_WORD } from '@/lib/staff-permissions'
 import { type UsagePlan, type UsageMembership, type Health, type CompanyUsage, companyUsage, actionsFor, sortActions, onePerGym, sortUsage } from '@/lib/platform-usage'
+import { type CompanyCounts, flagLabel, trend, billable } from '@/lib/admin-activity'
 
 type Company = {
   id: string
@@ -178,7 +179,9 @@ export default function AdminPage() {
   const [memberships, setMemberships] = useState<AdminMembership[]>([])
   const [planRows, setPlanRows] = useState<UsagePlan[] | null>(null)
   // Sessions / attendance / leads per gym and each gym's last sign-in (server route)
-  const [activity, setActivity] = useState<{ work: UsagePlan[]; lastLogin: Record<string, string> } | null>(null)
+  const [activity, setActivity] = useState<{ work: UsagePlan[]; lastLogin: Record<string, string>; counts: Record<string, CompanyCounts> } | null>(null)
+  const [activityError, setActivityError] = useState(false)
+  const [companySort, setCompanySort] = useState<'attention' | 'name'>('attention')
   const [planLoadError, setPlanLoadError] = useState('')
   // AI cost rows (this + last month) and estimated data stored, per gym — from /api/admin/costs
   const [costs, setCosts] = useState<{
@@ -306,6 +309,19 @@ export default function AdminPage() {
     setTimeout(() => document.getElementById(`company-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
 
+  // Work, sign-ins and activity counts per company (ROADMAP #127). A failure leaves the list as it
+  // is (members, plans) with "Activity couldn't load" and Retry.
+  const loadActivity = () => {
+    setActivityError(false)
+    fetch('/api/admin/activity')
+      .then(async r => {
+        const body = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`)
+        setActivity({ work: body.work || [], lastLogin: body.lastLogin || {}, counts: body.counts || {} })
+      })
+      .catch(() => { setActivity(null); setActivityError(true) })
+  }
+
   const fetchAll = async () => {
     const { data: companiesData } = await supabase
       .from('companies')
@@ -344,13 +360,7 @@ export default function AdminPage() {
         setPlanLoadError('')
       })
       .catch(e => { setPlanRows([]); setPlanLoadError('Plans assigned could not be loaded (' + e.message + ')') })
-    fetch('/api/admin/activity')
-      .then(async r => {
-        const body = await r.json().catch(() => ({}))
-        if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`)
-        setActivity({ work: body.work || [], lastLogin: body.lastLogin || {} })
-      })
-      .catch(() => setActivity({ work: [], lastLogin: {} }))
+    loadActivity()
     fetch('/api/admin/costs')
       .then(async r => {
         const body = await r.json().catch(() => ({}))
@@ -1016,7 +1026,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                 {[
                   { label: 'Paying gyms', value: paying, cls: 'text-green-400' },
                   { label: 'On trial', value: trials, cls: 'text-blue-400' },
-                  { label: 'Members', value: members, cls: 'text-white' },
+                  { label: 'Billable members', value: members, cls: 'text-white' },
                   { label: 'Actions waiting', value: actions.length, cls: actions.length ? 'text-orange-400' : 'text-gray-500' },
                 ].map(k => (
                   <div key={k.label} className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
@@ -1025,6 +1035,16 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                   </div>
                 ))}
               </div>
+
+              {usage.length > 0 && (() => {
+                // Summary of the Companies list below: work in the last 7 days (today included) or not
+                const thisWeek = usage.filter(u => u.lastWorkDays != null && u.lastWorkDays <= 6).length
+                return (
+                  <p data-testid="admin-activity-summary" className="text-xs text-gray-400 -mt-3">
+                    Companies {usage.length} · Active this week {activity ? thisWeek : '…'} · Quiet {activity ? usage.length - thisWeek : '…'} · Billable members {members}
+                  </p>
+                )
+              })()}
 
               <div>
                 <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">Actions</h2>
@@ -1130,43 +1150,94 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
               </div>
 
               <div>
-                <div className="flex items-baseline justify-between gap-3 mb-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
                   <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Companies</h2>
                   <p className="text-[11px] text-gray-500">
-                    <span className="text-green-400">●</span> work in 7 days · <span className="text-amber-400">●</span> 8–15 days · <span className="text-red-400">●</span> over 15 days
+                    <span className="text-green-400">●</span> work in 3 days · <span className="text-amber-400">●</span> 4–10 days · <span className="text-red-400">●</span> over 10 days
                   </p>
+                  <div className="w-full flex items-center gap-1 text-[11px]" role="group" aria-label="Sort companies">
+                    <span className="text-gray-500 mr-1">Sort:</span>
+                    {([['attention', 'Needs attention'], ['name', 'Name']] as const).map(([k, label]) => (
+                      <button key={k} type="button" data-testid={`admin-sort-${k}`} onClick={() => setCompanySort(k)}
+                        className={`px-2 py-0.5 rounded-md border ${companySort === k ? 'border-orange-600 bg-orange-950/40 text-orange-200' : 'border-gray-800 text-gray-400'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                {activityError && (
+                  <div data-testid="admin-activity-error" className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+                    <span>Activity couldn&apos;t load. Members and plans below are still right.</span>
+                    <button type="button" onClick={loadActivity} className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-gray-950">Retry</button>
+                  </div>
+                )}
                 {usage.length === 0 ? (
                   <div className="bg-gray-900 rounded-2xl p-6 text-center text-sm text-gray-500 border border-gray-800">No real companies yet.</div>
                 ) : (
                   <div className="bg-gray-900 rounded-2xl border border-gray-800 divide-y divide-gray-800">
-                    {sortUsage(usage).map(u => {
+                    {(companySort === 'name' ? [...usage].sort((a, b) => a.company.name.localeCompare(b.company.name)) : sortUsage(usage)).map(u => {
+                      const co = companies.find(c => c.id === u.company.id) || (u.company as Company)
+                      const dojo = isDojo(co.business_type)
+                      const typeTag = isCoachCompany(co) ? 'Coach' : dojo ? 'Dojo' : 'Gym'
                       const h = HEALTH_STYLE[u.health]
+                      // A company with no staff, classes or sessions has no row: all zero
+                      const counts: CompanyCounts | undefined = activity ? (activity.counts[u.company.id] ?? {
+                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, staff: 0, lastStaffLogin: null,
+                      }) : undefined
+                      const loadingActivity = !activity && !activityError
                       const plan = !u.company.is_active ? 'Inactive'
                         : u.daysLeft == null ? (u.status === 'trial' ? 'Trial' : 'Paid')
                         : u.daysLeft <= 0 ? `${u.status === 'trial' ? 'Trial' : 'Paid'} · ended`
                         : `${u.status === 'trial' ? 'Trial' : 'Paid'} · ${u.daysLeft}d left`
+                      const archived = clients.filter(c => c.company_id === u.company.id && c.archived_at).length
+                      const held = heldIds ? clients.filter(c => c.company_id === u.company.id && !c.archived_at && heldIds.has(c.id)).length : 0
+                      const daysAgo = (iso: string | null) => {
+                        if (!iso) return 'never'
+                        const mid = (t: number) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime() }
+                        const d = Math.max(0, Math.round((mid(Date.now()) - mid(new Date(iso).getTime())) / 86400000))
+                        return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`
+                      }
                       return (
-                        <button key={u.company.id} type="button" onClick={() => openCompany(u.company.id)}
-                          className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-gray-800/50">
-                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${h.dot}`} />
+                        <button key={u.company.id} type="button" data-testid="admin-activity-card" onClick={() => openCompany(u.company.id)}
+                          className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-gray-800/50">
+                          <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${loadingActivity ? 'bg-gray-600 animate-pulse' : h.dot}`} />
                           <span className="flex-1 min-w-0">
                             <span className="flex items-baseline justify-between gap-2">
-                              <span className="text-sm font-medium text-white truncate">{u.company.name}{u.company.is_test && <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-gray-300 bg-gray-700 px-1 py-0.5 rounded align-middle">TEST</span>}</span>
+                              <span className="text-sm font-medium text-white min-w-0 break-words">
+                                {u.company.name}
+                                {u.company.is_test && <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-gray-300 bg-gray-700 px-1 py-0.5 rounded align-middle">TEST</span>}
+                                <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-gray-400 bg-gray-800 border border-gray-700 px-1 py-0.5 rounded align-middle">{typeTag.toUpperCase()}</span>
+                              </span>
                               <span className={`text-[11px] shrink-0 ${u.daysLeft != null && u.daysLeft <= 0 ? 'text-red-400' : u.status === 'trial' ? 'text-blue-300' : 'text-gray-400'}`}>{plan}</span>
                             </span>
-                            <span className="block text-xs text-gray-500 mt-0.5">
-                              {u.members}{u.company.client_limit ? ` / ${u.company.client_limit}` : ''} members{u.pt ? ` · ${u.pt} PT` : ''}
-                              {heldIds && (() => {
-                                // Active N · On hold N · Billable N (billable = not archived = active + on hold)
-                                const held = clients.filter(c => c.company_id === u.company.id && !c.archived_at && heldIds.has(c.id)).length
-                                return <span data-testid="admin-billable" className="text-gray-400"> · Active {u.members - held} · On hold {held} · Billable {u.members}</span>
-                              })()}
-                              <span className="text-gray-600"> · 30d: </span>
-                              {u.membersAdded30} added · {u.renewals30} renewed · {planRows ? `${u.plans30} plans` : '… plans'}
-                              <span className={h.text}> · {u.lastWorkDays == null ? 'no activity yet' : u.lastWorkDays === 0 ? 'active today' : `last ${u.lastWorkDays}d ago`}</span>
-                              {activity && <span className="text-gray-500"> · {u.lastLoginDays == null ? 'never signed in' : u.lastLoginDays === 0 ? 'signed in today' : `signed in ${u.lastLoginDays}d ago`}</span>}
+                            <span data-testid="admin-activity-flag" className={`block text-xs mt-0.5 ${loadingActivity ? 'text-gray-500' : h.text}`}>
+                              {loadingActivity ? 'Checking activity…' : `● ${flagLabel(u.lastWorkDays)}`}
                             </span>
+                            {/* Members: billable = active + on hold; archived is not billed */}
+                            <span data-testid="admin-billable" className="block text-xs text-gray-400 mt-0.5">
+                              Active {u.members - held}{heldIds ? ` · On hold ${held}` : ''} · Archived {archived} · <span className="text-white font-semibold">Billable {billable(u.members - held, held)}</span>
+                              {u.company.client_limit ? <span className="text-gray-500"> / {u.company.client_limit}</span> : ''}
+                              {!dojo && u.pt ? ` · ${u.pt} PT` : ''}
+                              <span className="text-gray-500"> · +{u.membersAdded30} in 30 days{u.renewals30 ? ` · ${u.renewals30} renewed` : ''}</span>
+                            </span>
+                            {/* Usage: dojos count roll calls and gradings, gyms / coaches sessions and plans */}
+                            <span data-testid="admin-usage" className="block text-xs text-gray-400 mt-0.5">
+                              {loadingActivity ? <span className="inline-block h-3 w-48 max-w-full rounded bg-gray-800 animate-pulse align-middle" />
+                                : !counts ? `Plans ${planRows ? u.plans30 : '…'} (30 days)`
+                                : dojo ? <>
+                                    Classes this week <span className="text-white font-semibold">{trend(counts.classes7, counts.classesPrev7)}</span> · {counts.marks7} present marks
+                                    {counts.gradings30 != null && <span className="text-gray-500"> · Gradings {counts.gradings30} (30 days)</span>}
+                                  </>
+                                : <>
+                                    Sessions this week <span className="text-white font-semibold">{trend(counts.sessions7, counts.sessionsPrev7)}</span> · Plans {planRows ? u.plans30 : '…'} (30 days)
+                                  </>}
+                            </span>
+                            {counts && (
+                              <span data-testid="admin-staff" className="block text-xs text-gray-500 mt-0.5">
+                                {counts.staff} staff · last staff login {daysAgo(counts.lastStaffLogin)}
+                                {u.lastLoginDays != null && <> · anyone {u.lastLoginDays === 0 ? 'today' : `${u.lastLoginDays}d ago`}</>}
+                              </span>
+                            )}
                             {costs && (
                               <span className="block text-[11px] text-gray-500 mt-0.5">
                                 {costs.aiReady ? <>AI {inr(aiThis[u.company.id]?.usd || 0)} this month ({aiThis[u.company.id]?.calls || 0})</> : 'AI not recording yet'}
@@ -1180,7 +1251,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                   </div>
                 )}
                 <p className="text-[11px] text-gray-500 mt-2">
-                  Activity = members added, memberships recorded and plans assigned by the gym&apos;s staff.
+                  Activity = members added, memberships recorded, plans assigned, sessions logged, roll calls, grading results and leads, by the gym&apos;s staff (not super admin). This week = today and the 6 days before; arrows compare with the 7 days before that.
                   {testCount > 0 ? (dashIncludeTest ? ` Including ${testCount} test ${testCount === 1 ? 'company' : 'companies'}.` : ` ${testCount} test ${testCount === 1 ? 'company is' : 'companies are'} left out.`) : ' Mark test companies in their edit panel to leave them out.'}
                   {planLoadError ? ` ${planLoadError}.` : ''}
                 </p>
