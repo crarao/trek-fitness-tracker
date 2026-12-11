@@ -42,6 +42,7 @@ import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
+import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
@@ -275,6 +276,8 @@ export default function ClientDetailPage() {
   const beltsOn = beltRanks.length > 0
   // Belt history (student_grades, newest first): staff and senseis read it; null = not loaded / couldn't be read
   const [beltHistory, setBeltHistory] = useState<StudentGrade[] | null>(null)
+  // Certificates (lib/certificates.ts): "Cert #2801" / "Cert no. not entered" on the belt line; null = nothing to say
+  const [certBeltText, setCertBeltText] = useState<string | null>(null)
   // Dojo branches & batches (db/2026-11-03-branches-batches.md): loaded with the client; empty / off before the SQL
   const [branchList, setBranchList] = useState<Branch[]>([])
   const [batchList, setBatchList] = useState<Batch[]>([])
@@ -4865,6 +4868,7 @@ const handleResetPassword = async () => {
                 <p className="text-sm text-white">
                   {rank ? beltLabel(rank) : <span className="text-gray-400">Belt not set</span>}
                   {rank && <span className="text-gray-400"> · since {client.rank_achieved_on ? formatDate(client.rank_achieved_on, country, 'medium') : '—'}</span>}
+                  {rank && dojo && certBeltText && <span data-testid="belt-cert" className={certBeltText.startsWith('Cert #') ? 'text-gray-400' : 'text-amber-300'}> · {certBeltText}</span>}
                 </p>
                 {/* Next belt eligible: belt date + gap + days on hold (lib/holds.ts beltEligibleOn) */}
                 {(() => {
@@ -4902,6 +4906,12 @@ const handleResetPassword = async () => {
                       })}
                     </ul>
                   </div>
+                )}
+                {/* Certificates (dojos): own reads; owner / partner add and edit, senseis read */}
+                {dojo && companyId && (
+                  <StudentCertificates companyId={companyId} student={{ id: clientId, full_name: client.full_name, current_rank_id: client.current_rank_id }} ranks={beltRanks} country={country}
+                    canEdit={!!viewerAccess && ['company_admin', 'partner', 'super_admin'].includes(viewerAccess.role)}
+                    onBeltText={setCertBeltText} />
                 )}
               </div>
             )

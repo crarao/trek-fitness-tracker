@@ -20,7 +20,8 @@ import { type Branch, type Batch, timeLabel } from '@/lib/batches'
 import { type AttendanceRow } from '@/lib/attendance'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor } from '@/lib/holidays'
 import { type LeadSummary } from '@/lib/leads'
-import { type GradingExam, GRADING_EXAM_COLUMNS } from '@/lib/belts'
+import { type GradingExam, GRADING_EXAM_COLUMNS, type BeltRank } from '@/lib/belts'
+import { type PassedResult, PASSED_RESULT_SELECT, passedResults, pendingResults } from '@/lib/certificates'
 import {
   type FeeStudent, type FeeRow, type BatchState, type StaffName,
   batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, notSeen, lastPresentDates,
@@ -61,6 +62,7 @@ type Props<S extends DojoStudent> = {
   todaysBatches: Batch[]             // batches meeting today (all branches), start-time order
   attToday: AttendanceRow[]          // today's present rows
   beltsOn: boolean
+  beltRanks?: BeltRank[]             // the gym's belts (certificates nudge: belt passed)
   can?: DojoCan                      // missing = everything (the owner)
   leadSummary: LeadSummary | null
   monthByCurrency: { currency: string; amount: number }[]
@@ -179,6 +181,31 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     })()
     return () => { off = true }
   }, [p.companyId, p.beltsOn])
+  // Certificates nudge (lib/certificates.ts): passed grading results (completed exams) with no certificate linked.
+  // null = the certificates table isn't there yet (row hidden). Paged: 1,000 rows a page
+  const [certPending, setCertPending] = useState<PassedResult[] | null>(null)
+  useEffect(() => {
+    if (!p.companyId || !p.beltsOn) return
+    let off = false
+    ;(async () => {
+      const certs = await supabase.from('student_certificates').select('grading_result_id')
+        .eq('company_id', p.companyId as string).not('grading_result_id', 'is', null)
+      if (off || certs.error) return
+      const rows: Parameters<typeof passedResults>[0] = []
+      for (let page = 0; page < 20; page++) {
+        const { data, error } = await supabase.from('grading_exam_candidates').select(PASSED_RESULT_SELECT)
+          .eq('company_id', p.companyId as string).eq('result', 'pass').is('removed_at', null)
+          .order('id').range(page * 1000, page * 1000 + 999)
+        if (off) return
+        if (error) { console.error('Passed results error:', error); return }
+        rows.push(...((data || []) as unknown as Parameters<typeof passedResults>[0]))
+        if ((data || []).length < 1000) break
+      }
+      setCertPending(pendingResults(passedResults(rows), (certs.data || []) as { grading_result_id: string | null }[]))
+    })()
+    return () => { off = true }
+  }, [p.companyId, p.beltsOn])
+  const [showCertPending, setShowCertPending] = useState(false)
   // Picked = ticked (not removed) and still an active student, as on the exam page
   const pickedCount = candidates.filter(c => !c.removed_at && activeIds.has(c.student_id)).length
 
@@ -206,6 +233,10 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
 
   // ---- 3. Needs attention ----
   const notSeenRows = presence ? notSeen({ students, lastPresentByStudent: presence.last, attendanceSince: presence.since, today: todayIso, holds: p.allHolds || {} }) : []
+  // Passed students without a certificate (this branch, active students): one row per passed result
+  const studentById = new Map(students.map(s => [s.id, s]))
+  const certPendingRows = (certPending || []).flatMap(r => { const s = studentById.get(r.student_id); return s ? [{ result: r, student: s }] : [] })
+  const certStudents = new Set(certPendingRows.map(r => r.student.id)).size
   // On hold (this branch): count → the On hold list; flags anyone past their expected-back day
   const heldStudents = students.filter(s => p.holdMap?.[s.id])
   // Monthly line: on hold some time this month (hold days inside the month)
@@ -334,7 +365,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   )
 
   const skeleton = <div className="h-24 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-hidden="true" />
-  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0 || heldStudents.length > 0
+  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0 || heldStudents.length > 0 || certPendingRows.length > 0
 
   return (
     <>
@@ -541,6 +572,34 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                         </span>
                         <span className="text-gray-500" aria-hidden="true">→</span>
                       </button>
+                    </li>
+                  )}
+                  {certPendingRows.length > 0 && (
+                    <li>
+                      <button type="button" data-testid="cert-pending-card" onClick={() => setShowCertPending(!showCertPending)} aria-expanded={showCertPending}
+                        className="w-full min-h-[44px] flex items-center justify-between gap-3 py-2.5 text-left">
+                        <span className="min-w-0">
+                          <span className="block text-sm text-white">{certStudents} passed {certStudents === 1 ? one : many} without a certificate</span>
+                          <span className="block text-xs text-gray-500 truncate">{firstNamesLine(certPendingRows.map(r => r.student.full_name))}</span>
+                        </span>
+                        <span className={`text-gray-500 text-sm transition-transform inline-block ${showCertPending ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>
+                      </button>
+                      {showCertPending && (
+                        <ul className="pb-2">
+                          {certPendingRows.map(({ result, student }) => (
+                            <li key={result.id}>
+                              <button type="button" data-nav data-testid="cert-pending-row" onClick={() => p.onOpenClient(student.id)}
+                                className="w-full min-h-[44px] flex items-center justify-between gap-3 px-2 py-2 text-left hover:bg-gray-800/50 rounded-lg">
+                                <span className="min-w-0">
+                                  <span className="block text-sm text-gray-200 truncate">{student.full_name}</span>
+                                  <span className="block text-xs text-gray-500 truncate">Passed {p.beltRanks?.find(b => b.id === result.to_rank_id)?.belt_name || 'belt'}</span>
+                                </span>
+                                <span className="text-xs text-gray-400 whitespace-nowrap">{formatDate(result.exam_date, p.country, 'dayMonth')}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   )}
                   {enquiries > 0 && (
