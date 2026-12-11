@@ -24,6 +24,7 @@ import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions, defaultBeltId, beltsById } from '@/lib/belts'
+import { type StudentCertificate, certificateMatches, certificateSearchLine } from '@/lib/certificates'
 import BeltChip from '@/app/belt-chip'
 import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from '@/lib/guardian'
 import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
@@ -169,6 +170,9 @@ export default function CompanyAdminPage() {
   const [beltRanks, setBeltRanks] = useState<BeltRank[]>([])
   const beltsOn = beltRanks.length > 0
   const beltById = useMemo(() => beltsById(beltRanks), [beltRanks])
+  // Certificate numbers of the gym (lib/certificates.ts): the student search also finds an exact number. [] = none / no table
+  type CertHit = Pick<StudentCertificate, 'id' | 'student_id' | 'certificate_no' | 'from_belt' | 'to_belt' | 'issued_on'>
+  const [gymCerts, setGymCerts] = useState<CertHit[]>([])
   const [currency, setCurrency] = useState<string | null>(null)
   const [country, setCountry] = useState<Country | null>(null)
   // Multi-country gyms (super admin switch): clients have their own country / currency, payments any allowed currency.
@@ -384,6 +388,9 @@ export default function CompanyAdminPage() {
     const { data, error } = await supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId).order('rank_order')
     if (error) { console.error('Belt ranks error:', error); return }
     setBeltRanks((data || []) as BeltRank[])
+    // Certificates (search by number); an error = the table isn't there yet = no certificate search
+    const certs = await supabase.from('student_certificates').select('id, student_id, certificate_no, from_belt, to_belt, issued_on').eq('company_id', cId)
+    setGymCerts(certs.error ? [] : (certs.data || []) as CertHit[])
   }
 
   // Branches & batches (dojos only for now). An error = the tables don't exist yet: everything stays hidden
@@ -1203,6 +1210,9 @@ export default function CompanyAdminPage() {
   const unassigned = ptClients.filter(c => !c.primary_coach_id || !coachById[c.primary_coach_id])
   const maxAssigned = Math.max(1, ...assignments.map(a => a.clients.length), unassigned.length)
 
+  // Search by certificate number: exact match, trimmed + uppercase (a digits-only search can match a phone too: both show)
+  const certHitById: Record<string, CertHit> = Object.fromEntries(
+    certificateMatches(searchQuery, gymCerts).map(c => [c.student_id, c]))
   const filteredClients = (activeFilter === 'archived' ? archivedClients : clients)
     .filter(inBranch)
     .filter(c => activeFilter === 'all' || activeFilter === 'archived' || statusOf(c) === activeFilter)
@@ -1214,6 +1224,7 @@ export default function CompanyAdminPage() {
         // Parent name / phone (digits only, so "98765 43210" finds +919876543210)
         || (c.guardian_name || '').toLowerCase().includes(q)
         || (!!qDigits && (c.guardian_phone || '').replace(/\D/g, '').includes(qDigits))
+        || !!certHitById[c.id]
     })
 
   if (trialInfo && !trialInfo.is_active) {
@@ -1905,6 +1916,9 @@ export default function CompanyAdminPage() {
                                 const line = [age, client.guardian_name ? `Parent: ${client.guardian_name}` : ''].filter(Boolean).join(' · ')
                                 return line ? <p className="text-xs text-gray-400">{line}</p> : null
                               })()}
+                              {certHitById[client.id] && (
+                                <p className="text-xs text-orange-300" data-testid="cert-match">{certificateSearchLine(certHitById[client.id], beltRanks, country)}</p>
+                              )}
                               {activeFilter === 'archived' && client.left_on && (
                                 <p className="text-xs text-gray-500" data-testid="member-left">Left {formatDate(client.left_on, country, 'monthYear')}</p>
                               )}
@@ -2132,7 +2146,7 @@ export default function CompanyAdminPage() {
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
-          todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn}
+          todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn} beltRanks={beltRanks}
           can={{ money: can('money'), members: can('members'), leads: can('leads'), training: can('training') }}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
           reminderUrl={reminderUrl}
