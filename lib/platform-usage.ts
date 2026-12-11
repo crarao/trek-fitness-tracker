@@ -4,10 +4,12 @@
 // come from /api/admin/activity, which leaves out anything a super admin login did).
 // Days are calendar days in the viewer's time (IST), so "today" means since midnight.
 // Health from the most recent work:
-//   active  = within 7 days · quiet = 8–15 days · dormant = more than 15 days (or never)
+//   active  = within 3 days · quiet = 4–10 days · dormant = more than 10 days (or never)
+//   (activityFlag in lib/admin-activity.ts; 7 / 15 days until 11 Dec 2026)
 // Test companies (companies.is_test) are left out by the caller.
 
 import { daysUntil } from './locale'
+import { activityFlag } from './admin-activity'
 
 export type UsageCompany = {
   id: string; name: string; phone?: string | null; created_at: string
@@ -46,9 +48,9 @@ const calendarDaysSince = (iso: string, now: number) => Math.round((midnight(now
 // so a gym that joined yesterday isn't told its trial is about to lapse.
 export const TRIAL_NUDGE_DAYS = 5
 
+const HEALTH_OF = { green: 'active', amber: 'quiet', red: 'dormant' } as const
 export function healthFor(lastWorkDays: number | null): Health {
-  if (lastWorkDays == null || lastWorkDays > 15) return 'dormant'
-  return lastWorkDays <= 7 ? 'active' : 'quiet'
+  return HEALTH_OF[activityFlag(lastWorkDays)]
 }
 
 export function companyUsage(
