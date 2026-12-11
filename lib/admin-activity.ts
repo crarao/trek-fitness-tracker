@@ -1,4 +1,4 @@
-// Super Admin activity per company (ROADMAP #127): is each gym / dojo really using the app?
+// Super Admin activity per company (ROADMAP #129): is each gym / dojo really using the app?
 // Every number is counted from rows that already exist (students, attendance, class rows, sessions,
 // plans, grading results, staff sign-ins); there is no event log. Counted on the server by
 // /api/admin/activity (countUsage below), shown on the Super Admin Dashboard's Companies list.
@@ -41,6 +41,7 @@ export type CompanyCounts = {
   sessions7: number         // gym / coach: sessions logged in the last 7 days
   sessionsPrev7: number
   gradings30: number | null // dojo: grading results recorded in 30 days (null = grading tables not there)
+  certificates30: number | null // dojo: certificates entered in 30 days (null = student_certificates not there)
   staff: number             // owner + partners + coaches, not turned off
   lastStaffLogin: string | null
 }
@@ -61,13 +62,14 @@ export type CountInput = {
   batchClasses: { company_id: string; batch_id: string; class_date: string; logged_at: string | null; logged_by: string | null }[]
   sessions: { client_id: string; logged_by: string | null; created_at: string }[]
   gradings: { company_id: string; done_at: string }[] | null  // one row per result recorded; null = tables missing
+  certificates: { company_id: string; entered_at: string; entered_by: string | null }[] | null  // null = table missing
 }
 
 export function countUsage(inp: CountInput): Record<string, CompanyCounts> {
   const out: Record<string, CompanyCounts> = {}
   const get = (c: string) => (out[c] ??= {
     classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0,
-    gradings30: inp.gradings ? 0 : null, staff: 0, lastStaffLogin: null,
+    gradings30: inp.gradings ? 0 : null, certificates30: inp.certificates ? 0 : null, staff: 0, lastStaffLogin: null,
   })
   const byMe = (id: string | null) => !!id && inp.superAdmins.has(id)
   const today = istDate(inp.now)
@@ -103,6 +105,10 @@ export function countUsage(inp: CountInput): Record<string, CompanyCounts> {
 
   for (const g of inp.gradings || []) {
     if (inp.now - new Date(g.done_at).getTime() <= 30 * DAY) get(g.company_id).gradings30!++
+  }
+
+  for (const c of inp.certificates || []) {
+    if (!byMe(c.entered_by) && inp.now - new Date(c.entered_at).getTime() <= 30 * DAY) get(c.company_id).certificates30!++
   }
 
   for (const p of inp.staff) {

@@ -1,4 +1,4 @@
-// Checks the Super Admin activity helpers (lib/admin-activity.ts, ROADMAP #127). Exits with 1 on a failed check.
+// Checks the Super Admin activity helpers (lib/admin-activity.ts, ROADMAP #129). Exits with 1 on a failed check.
 //   npx tsc scripts/check-admin-activity.ts --outDir /tmp/chk --module commonjs --target es2020 --skipLibCheck && node /tmp/chk/scripts/check-admin-activity.js
 
 import { activityFlag, flagLabel, trend, billable, countUsage, istDate } from '../lib/admin-activity'
@@ -77,16 +77,22 @@ const counts = countUsage({
     { company_id: 'dojo', done_at: '2026-12-01T10:00:00Z' },
     { company_id: 'dojo', done_at: '2026-10-20T10:00:00Z' }, // over 30 days
   ],
+  certificates: [
+    { company_id: 'dojo', entered_at: '2026-12-10T10:00:00Z', entered_by: 'o1' },
+    { company_id: 'dojo', entered_at: '2026-12-10T11:00:00Z', entered_by: 'admin' },  // super admin: left out
+    { company_id: 'dojo', entered_at: '2026-11-01T10:00:00Z', entered_by: 'o1' },     // over 30 days
+  ],
 })
 eq('dojo classes this week / previous', [counts.dojo.classes7, counts.dojo.classesPrev7], [2, 2])
 eq('dojo present marks this week', counts.dojo.marks7, 4)
 eq('dojo gradings in 30 days', counts.dojo.gradings30, 2)
+eq('dojo certificates in 30 days', counts.dojo.certificates30, 1)
 eq('dojo staff (turned-off left out) + last staff login', [counts.dojo.staff, counts.dojo.lastStaffLogin], [2, '2026-12-10T05:00:00Z'])
 eq('gym sessions this week / previous', [counts.gym.sessions7, counts.gym.sessionsPrev7], [2, 1])
 eq('gym staff, never signed in', [counts.gym.staff, counts.gym.lastStaffLogin], [1, null])
 eq('grading tables missing → null', countUsage({
   now, companyOf: new Map(), superAdmins: new Set(), staff: [{ id: 'x', company_id: 'g', archived_at: null }],
-  lastSignIn: new Map(), attendance: [], batchClasses: [], sessions: [], gradings: null,
+  lastSignIn: new Map(), attendance: [], batchClasses: [], sessions: [], gradings: null, certificates: null,
 }).g.gradings30, null)
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed')

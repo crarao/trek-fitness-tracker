@@ -309,7 +309,7 @@ export default function AdminPage() {
     setTimeout(() => document.getElementById(`company-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
 
-  // Work, sign-ins and activity counts per company (ROADMAP #127). A failure leaves the list as it
+  // Work, sign-ins and activity counts per company (ROADMAP #129). A failure leaves the list as it
   // is (members, plans) with "Activity couldn't load" and Retry.
   const loadActivity = () => {
     setActivityError(false)
@@ -1182,7 +1182,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                       const h = HEALTH_STYLE[u.health]
                       // A company with no staff, classes or sessions has no row: all zero
                       const counts: CompanyCounts | undefined = activity ? (activity.counts[u.company.id] ?? {
-                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, staff: 0, lastStaffLogin: null,
+                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, certificates30: null, staff: 0, lastStaffLogin: null,
                       }) : undefined
                       const loadingActivity = !activity && !activityError
                       const plan = !u.company.is_active ? 'Inactive'
@@ -1226,7 +1226,12 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                                 : !counts ? `Plans ${planRows ? u.plans30 : '…'} (30 days)`
                                 : dojo ? <>
                                     Classes this week <span className="text-white font-semibold">{trend(counts.classes7, counts.classesPrev7)}</span> · {counts.marks7} present marks
-                                    {counts.gradings30 != null && <span className="text-gray-500"> · Gradings {counts.gradings30} (30 days)</span>}
+                                    {(counts.gradings30 != null || counts.certificates30 != null) && (
+                                      <span className="text-gray-500"> · {[
+                                        counts.gradings30 != null ? `Gradings ${counts.gradings30}` : '',
+                                        counts.certificates30 != null ? `Certificates ${counts.certificates30}` : '',
+                                      ].filter(Boolean).join(' · ')} (30 days)</span>
+                                    )}
                                   </>
                                 : <>
                                     Sessions this week <span className="text-white font-semibold">{trend(counts.sessions7, counts.sessionsPrev7)}</span> · Plans {planRows ? u.plans30 : '…'} (30 days)
@@ -1251,7 +1256,7 @@ const handleToggleActive = async (companyId: string, currentStatus: boolean) => 
                   </div>
                 )}
                 <p className="text-[11px] text-gray-500 mt-2">
-                  Activity = members added, memberships recorded, plans assigned, sessions logged, roll calls, grading results and leads, by the gym&apos;s staff (not super admin). This week = today and the 6 days before; arrows compare with the 7 days before that.
+                  Activity = members added, memberships recorded, plans assigned, sessions logged, roll calls, grading results, certificates and leads, by the gym&apos;s staff (not super admin). This week = today and the 6 days before; arrows compare with the 7 days before that.
                   {testCount > 0 ? (dashIncludeTest ? ` Including ${testCount} test ${testCount === 1 ? 'company' : 'companies'}.` : ` ${testCount} test ${testCount === 1 ? 'company is' : 'companies are'} left out.`) : ' Mark test companies in their edit panel to leave them out.'}
                   {planLoadError ? ` ${planLoadError}.` : ''}
                 </p>

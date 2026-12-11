@@ -5,8 +5,9 @@ import { countUsage, type CountInput } from '@/lib/admin-activity'
 
 // Super admin dashboard: is each gym really using the app?
 // Returns, per company, (1) everyday work from the last 60 days that the super admin's browser
-// can't read (sessions logged, attendance marked, classes logged, grading results, leads added / updated),
-// (2) the most recent sign-in of any of its logins and (3) activity counts (ROADMAP #127,
+// can't read (sessions logged, attendance marked, classes logged, grading results, certificates entered,
+// leads added / updated),
+// (2) the most recent sign-in of any of its logins and (3) activity counts (ROADMAP #129,
 // lib/admin-activity.ts countUsage: classes / present marks / sessions this week vs last, gradings in
 // 30 days, staff and their last sign-in). Work done by a super admin login (demos, setup) is left out.
 // Read-only; returns only company ids, dates and counts. Nothing is logged: all counted from existing rows.
@@ -53,7 +54,7 @@ export async function GET() {
   const work: { company_id: string; created_at: string }[] = []
 
   // Each read is optional: a table that isn't there yet (or fails) just adds nothing.
-  const [sessions, attendance, batchClasses, leads, exams] = await Promise.all([
+  const [sessions, attendance, batchClasses, leads, exams, certificates] = await Promise.all([
     readAll<CountInput['sessions'][number]>((a, b) => db.from('logged_sessions')
       .select('id, client_id, logged_by, created_at').gte('created_at', since).order('id').range(a, b)),
     readAll<CountInput['attendance'][number] & { marked_at: string }>((a, b) => db.from('attendance')
@@ -66,6 +67,9 @@ export async function GET() {
     // Grading results: the exam is completed (results saved) and its last change is the save
     readAll<{ id: string; company_id: string; updated_at: string }>((a, b) => db.from('grading_exams')
       .select('id, company_id, updated_at').eq('status', 'completed').gte('updated_at', since).order('id').range(a, b)),
+    // Certificates entered (student_certificates, ROADMAP #127)
+    readAll<NonNullable<CountInput['certificates']>[number]>((a, b) => db.from('student_certificates')
+      .select('id, company_id, entered_at, entered_by').gte('entered_at', since).order('id').range(a, b)),
   ])
 
   for (const s of sessions || []) {
@@ -77,6 +81,9 @@ export async function GET() {
   }
   for (const b of batchClasses || []) {
     if (b.logged_at && !byMe(b.logged_by)) work.push({ company_id: b.company_id, created_at: b.logged_at })
+  }
+  for (const c of certificates || []) {
+    if (!byMe(c.entered_by)) work.push({ company_id: c.company_id, created_at: c.entered_at })
   }
   for (const l of leads || []) {
     if (l.company_id && l.updated_at && !byMe(l.created_by)) work.push({ company_id: l.company_id, created_at: l.updated_at })
@@ -122,6 +129,7 @@ export async function GET() {
     batchClasses: batchClasses || [],
     sessions: sessions || [],
     gradings,
+    certificates,
   })
 
   return NextResponse.json({ work, lastLogin, counts })
