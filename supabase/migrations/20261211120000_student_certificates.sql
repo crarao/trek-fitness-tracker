@@ -177,5 +177,5 @@ commit;
 -- it's missing. The table stays (Rule #1).
 --
 -- Run log:
--- - Dev (nnxrmaiinbmxfwzefbwx): not run yet.
--- - Mumbai (nptxjfvkqjuekgkspemu): not run yet.
+-- - Dev (nnxrmaiinbmxfwzefbwx): run by Anand on 11 Dec 2026.
+-- - Mumbai (nptxjfvkqjuekgkspemu): run by Anand on 11 Dec 2026 (before the app code reached main; the app probes the table).
