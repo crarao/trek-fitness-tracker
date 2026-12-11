@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { tenantSlugFromHost, rootHost } from '@/lib/tenant'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
+import { companyOff } from '@/lib/company-type'
 
 // Next.js 16 "proxy" (formerly middleware): runs on the server before app pages load.
 // 1. Must be logged in (Supabase session cookie, verified with Supabase).
@@ -12,6 +13,8 @@ import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 // 4. Gym subdomains (syedfitness.getcoachboard.com, lib/tenant.ts): the whole app runs there.
 //    Unknown gym → main site. "/" → /dashboard (logged out → branded /login). A login from another
 //    gym is sent to /login?off=gym (signed out there). Super admin may use any gym's address.
+// 5. Every login of a company the super admin deactivated (companies.is_active false) is sent to
+//    /login?off=company (signed out there). Activate = in again.
 //
 //   Section            Roles
 //   /admin             super_admin
@@ -164,8 +167,10 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
   const section = SECTIONS.find(s => path === s.prefix || path.startsWith(s.prefix + '/'))
 
   // Role lookup with the server key so it keeps working once RLS is switched on
-  // '*' so staff_permissions is read once its column exists (manager switches)
-  const { data: profile } = await adminClient().from('profiles').select('*').eq('id', user.id).single()
+  // '*' so staff_permissions is read once its column exists (manager switches); the company's is_active with it
+  const joined = await adminClient().from('profiles').select('*, company:company_id(is_active)').eq('id', user.id).single()
+  // If the company join ever fails, read the profile alone (no company check) rather than lock everyone out
+  const profile = joined.error ? (await adminClient().from('profiles').select('*').eq('id', user.id).single()).data : joined.data
   const role = profile?.role as Role | undefined
 
   if (!role || !HOME[role]) {
@@ -195,6 +200,14 @@ async function checkLogin(request: NextRequest, tenantId: string | null) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     url.search = '?off=client'
+    return NextResponse.redirect(url)
+  }
+
+  // Company deactivated by super admin: every login of it is out (owner, managers, coaches, clients)
+  if (role !== 'super_admin' && companyOff(profile?.company)) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    url.search = '?off=company'
     return NextResponse.redirect(url)
   }
 

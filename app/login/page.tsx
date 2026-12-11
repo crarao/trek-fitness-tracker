@@ -8,6 +8,7 @@ import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding
 import { type PhoneCountry, phoneCountry, validLocalDigits, loginEmailFor, phoneHint, loginInputKind, usernameEmail } from '@/lib/phone'
 import CountryCodePicker from '@/app/country-code-picker'
 import { getClientSettings, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
+import { companyOff, COMPANY_OFF_MESSAGE } from '@/lib/company-type'
 
 const COACH_OFF_MESSAGE = 'Your login is turned off. Ask the owner.'
 // A manager (partner) the owner turned off (/api/managers; lib/staff-permissions.ts PARTNER_OFF_MESSAGE)
@@ -44,6 +45,7 @@ function LoginForm() {
   const otherGym = searchParams.get('off') === 'gym'
   const clientOff = searchParams.get('off') === 'client'
   const partnerOff = searchParams.get('off') === 'partner'
+  const companyIsOff = searchParams.get('off') === 'company'
   // Which gym's branding to show: the address (syedfitness.getcoachboard.com), else a ?company=<slug>
   // link, else the gym of the last login on this device. null while pre-rendering (no window there).
   const hostSlug = useSyncExternalStore(noSubscribe, () => tenantSlugFromHost(window.location.host), () => null)
@@ -86,11 +88,17 @@ function LoginForm() {
     if (clientOff) supabase.auth.signOut()
   }, [clientOff])
 
+  // Sent here by proxy.ts because the super admin deactivated this login's company
+  // (the message is shownError below)
+  useEffect(() => {
+    if (companyIsOff) supabase.auth.signOut()
+  }, [companyIsOff])
+
   // Sent here by proxy.ts because this login belongs to another gym than this address
   useEffect(() => {
     if (otherGym) supabase.auth.signOut()
   }, [otherGym])
-  const shownError = error || (otherGym && !tried ? otherGymMessage(branding?.name) : '') || (clientOff && !tried ? CLIENT_OFF_MESSAGE : '')
+  const shownError = error || (otherGym && !tried ? otherGymMessage(branding?.name) : '') || (clientOff && !tried ? CLIENT_OFF_MESSAGE : '') || (companyIsOff && !tried ? COMPANY_OFF_MESSAGE : '')
 
   useEffect(() => {
     if (!companySlug) return
@@ -192,6 +200,13 @@ function LoginForm() {
     let own: { slug?: string | null; company_type?: string | null; client_settings?: unknown } | null = null
     if (profile.role !== 'super_admin') {
       ;({ data: own } = await supabase.from('companies').select('*').eq('id', profile.company_id).maybeSingle())
+      // Company deactivated by super admin: every login of it is signed straight out again
+      if (companyOff(own as { is_active?: boolean | null } | null)) {
+        await supabase.auth.signOut()
+        setError(COMPANY_OFF_MESSAGE)
+        setLoading(false)
+        return
+      }
       if (hostSlug && own?.slug !== hostSlug) {
         await supabase.auth.signOut()
         setError(otherGymMessage(branding?.name))

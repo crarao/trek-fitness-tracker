@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
 import { staffCan, PARTNER_OFF_MESSAGE, type PermissionKey } from '@/lib/staff-permissions'
+import { companyOff, COMPANY_OFF_MESSAGE } from '@/lib/company-type'
 
 export type Role = 'super_admin' | 'company_admin' | 'partner' | 'client' | 'coach'
 
@@ -66,12 +67,14 @@ export async function getCaller(
     return { caller: null, error: NextResponse.json({ error: 'Not logged in' }, { status: 401 }) }
   }
 
-  const { data: profile } = await adminClient()
+  // '*' so this keeps working before the staff_permissions column exists; the company's is_active with it
+  const joined = await adminClient()
     .from('profiles')
-    // '*' so this keeps working before the staff_permissions column exists
-    .select('*')
+    .select('*, company:company_id(is_active)')
     .eq('id', user.id)
     .single()
+  // If the company join ever fails, read the profile alone (no company check) rather than refuse everyone
+  const profile = joined.error ? (await adminClient().from('profiles').select('*').eq('id', user.id).single()).data : joined.data
 
   const role = profile?.role as Role | undefined
   if (!role || !allowedRoles.includes(role)) {
@@ -89,6 +92,11 @@ export async function getCaller(
   // A manager (partner) the owner turned off: same field, plus an Auth ban (/api/managers)
   if (role === 'partner' && profile?.archived_at) {
     return { caller: null, error: NextResponse.json({ error: PARTNER_OFF_MESSAGE }, { status: 403 }) }
+  }
+
+  // Company deactivated by super admin: every login of it is refused
+  if (role !== 'super_admin' && companyOff(profile?.company)) {
+    return { caller: null, error: NextResponse.json({ error: COMPANY_OFF_MESSAGE }, { status: 403 }) }
   }
 
   return {
