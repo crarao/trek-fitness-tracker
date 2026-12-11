@@ -94,12 +94,18 @@ export default function AttendanceMonthPage() {
         {list.map(s => {
           const l = line(s)
           return (
-            <li key={s.id}>
-              <button type="button" data-nav onClick={() => router.push(`/company/client/${s.id}?tab=sessions`)}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-gray-800/60 rounded-xl">
-                <span className="text-sm text-white truncate">{s.full_name}</span>
+            <li key={s.id} className="flex items-center">
+              {/* The row opens the student's month in Class reports (calendar + activities); Profile = the student page */}
+              <button type="button" data-nav data-testid="attendance-student-report" onClick={() => router.push(`/company/attendance/reports?student=${s.id}&month=${range.from}`)}
+                className="flex-1 min-w-0 flex items-center justify-between gap-3 pl-3 pr-2 py-2.5 text-left hover:bg-gray-800/60 rounded-xl">
+                <span className="min-w-0">
+                  <span className="block text-sm text-white truncate">{s.full_name}</span>
+                  <span className="block text-[11px] text-orange-400">Activities →</span>
+                </span>
                 <span className="text-sm shrink-0"><span className={`font-semibold ${pctCls(l.pct)}`}>{l.text}</span>{l.pct != null && <span className="text-xs text-gray-500"> · {l.pct}%</span>}</span>
               </button>
+              <button type="button" data-nav onClick={() => router.push(`/company/client/${s.id}?tab=sessions`)} aria-label={`${s.full_name}: profile`}
+                className="shrink-0 text-[11px] text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 rounded-lg px-2 py-1 mr-2">Profile</button>
             </li>
           )
         })}
@@ -167,7 +173,11 @@ export default function AttendanceMonthPage() {
               </div>
             )}
 
-            <p className="text-xs text-gray-500">Classes attended (any batch) vs their home batch&apos;s classes so far this month.</p>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-xs text-gray-500">Classes attended (any batch) vs their home batch&apos;s classes so far this month. Tap a {mw.one.toLowerCase()} for their activities.</p>
+              <button type="button" data-nav data-testid="attendance-reports-link" onClick={() => router.push('/company/attendance/reports')}
+                className="text-xs text-orange-400 hover:text-orange-300 shrink-0">Reports →</button>
+            </div>
 
             {shownBranches.map(br => (
               <section key={br.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-4 space-y-3">
