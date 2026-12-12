@@ -321,7 +321,15 @@ export default function CompanyAdminPage() {
     moneyRef.current = staffCan(myRoleNow, perms, 'money')
     const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null; owner_word?: string | null; company_type?: string | null; business_type?: string | null } | null }).companies
     setManagerWord({ one: partnerWord(companyWords), many: partnerWordPlural(companyWords) })
-    setManagersOk(managersAllowed(companyWords))
+    // Partner limit 0 (super admin) = no managers: the section is hidden unless manager logins still exist
+    // (kept so the owner can still turn them off; turned-off ones count too, so they can be seen)
+    const managersAllowedHere = managersAllowed(companyWords)
+    if (managersAllowedHere && (companyWords?.partner_limit ?? 2) <= 0) {
+      setManagersOk(false)
+      supabase.from('profiles').select('id', { count: 'exact', head: true })
+        .eq('company_id', profile.company_id).eq('role', 'partner')
+        .then(({ count, error }) => { if (!error && (count ?? 0) > 0) setManagersOk(true) })
+    } else setManagersOk(managersAllowedHere)
     setOwnerTitle(ownerWord(companyWords))
     setPartnerLimit(companyWords?.partner_limit ?? 2)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())

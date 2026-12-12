@@ -1848,6 +1848,9 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                 help={editingCompany.sensei_logins_enabled ? 'The master can add senseis (same rights as a dojo\'s senseis). Saved with Save Changes.' : 'Works alone: no Senseis section, no sensei logins. Saved with Save Changes.'}
                                 on={!!editingCompany.sensei_logins_enabled} onText="ALLOWED" offText="WORKS ALONE"
                                 onClick={() => setEditingCompany({ ...editingCompany, sensei_logins_enabled: !editingCompany.sensei_logins_enabled })} />
+                              {editingCompany.sensei_logins_enabled && !editingCompany.client_module_enabled && (
+                                <p className="text-xs text-amber-400 mt-1" data-testid="edit-sensei-training-warning">Senseis also need the Training module on (Staff tools below), else the master doesn&apos;t see the Senseis section.</p>
+                              )}
                             </div>
                           )}
                         </div>
