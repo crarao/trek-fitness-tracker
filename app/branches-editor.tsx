@@ -1,22 +1,27 @@
 'use client'
 
-// A gym's branches: add, rename, archive / restore. Super admin only (pricing is per branch, decided 3 Nov;
-// rule in db/2026-11-03-branches-super-admin.md). Used in Super Admin → Companies → Edit. Owners and partners
-// add batches inside these branches on /company/batches but can't add branches.
+// A gym's branches: add, rename, archive / restore. Super admin (pricing is per branch, decided 3 Nov;
+// rule in db/2026-11-03-branches-super-admin.md), used in Super Admin → Companies → Edit. Since 12 Dec the owner
+// too when super admin turns on "Owner can add branches" (companies.owner_branches_enabled, up to branch_limit
+// active branches; supabase/migrations/20261212140000_owner_branches.sql): `ownerMode` on /company/batches.
+// Partners and senseis never add branches.
 // Nothing is deleted (CLAUDE.md Rule #1): branches are archived; students keep a saved archived branch.
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { type Branch, BRANCH_COLUMNS, tidyName, nameTaken } from '@/lib/batches'
+import { type Branch, BRANCH_COLUMNS, tidyName, nameTaken, branchLimitReached, branchLimitText, branchCountText } from '@/lib/batches'
 
 const INPUT = 'w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-500'
 const BTN = 'text-xs text-gray-300 border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg'
 
 type Draft = { id: string | null; name: string; address: string }
 
-export default function BranchesEditor({ companyId, onSaved }: {
+export default function BranchesEditor({ companyId, onSaved, onChanged, limit = null, ownerMode = false }: {
   companyId: string
   onSaved?: (text: string, kind?: 'success' | 'error') => void   // the page's toast
+  onChanged?: (branches: Branch[]) => void                       // after every save (the owner's page refreshes its list)
+  limit?: number | null                                          // most active branches (null = no limit)
+  ownerMode?: boolean                                            // the owner's own page (wording; the limit is enforced)
 }) {
   const [branches, setBranches] = useState<Branch[] | null>(null)
   const [missing, setMissing] = useState(false)
@@ -42,8 +47,13 @@ export default function BranchesEditor({ companyId, onSaved }: {
     return () => { live = false }
   }, [companyId])
 
+  const activeCount = (branches || []).filter(b => !b.is_archived).length
+  const atLimit = ownerMode && branchLimitReached(activeCount, limit)
+  const changed = (list: Branch[]) => { onChanged?.(list); return list }
+
   const save = async () => {
     if (!draft || !branches) return
+    if (!draft.id && atLimit) { setError(branchLimitText(limit)); return }
     const name = tidyName(draft.name)
     if (!name) { setError('Add a name for the branch (e.g. Kokapet).'); return }
     if (name.length > 60) { setError('Keep the name under 60 characters.'); return }
@@ -56,20 +66,21 @@ export default function BranchesEditor({ companyId, onSaved }: {
       ? await supabase.from('branches').update(fields).eq('id', draft.id).eq('company_id', companyId).select(BRANCH_COLUMNS)
       : await supabase.from('branches').insert({ ...fields, company_id: companyId }).select(BRANCH_COLUMNS)
     setSaving(false)
-    if (error) { setError(error.code === '23505' ? 'There is already a branch with this name.' : 'Could not save: ' + error.message); return }
+    if (error) { setError(error.code === '23505' ? 'There is already a branch with this name.' : error.code === 'P0001' ? error.message : 'Could not save: ' + error.message); return }
     if (!data?.length) { setError("Couldn't save: not allowed for this login"); return }
     const row = data[0] as Branch
-    setBranches(l => (draft.id ? (l || []).map(b => (b.id === row.id ? row : b)) : [...(l || []), row]).sort((a, b) => a.name.localeCompare(b.name)))
+    setBranches(l => changed((draft.id ? (l || []).map(b => (b.id === row.id ? row : b)) : [...(l || []), row]).sort((a, b) => a.name.localeCompare(b.name))))
     setDraft(null)
     onSaved?.(draft.id ? 'Branch saved ✓' : `${row.name} added ✓`)
   }
 
   const setArchived = async (b: Branch, archived: boolean) => {
+    if (!archived && atLimit) { onSaved?.(branchLimitText(limit), 'error'); return }
     const { data, error } = await supabase.from('branches')
       .update({ is_archived: archived }).eq('id', b.id).eq('company_id', companyId).select(BRANCH_COLUMNS)
-    if (error || !data?.length) { onSaved?.(error ? 'Could not save: ' + error.message : "Couldn't save: not allowed for this login", 'error'); return }
+    if (error || !data?.length) { onSaved?.(error ? (error.code === 'P0001' ? error.message : 'Could not save: ' + error.message) : "Couldn't save: not allowed for this login", 'error'); return }
     const row = data[0] as Branch
-    setBranches(l => (l || []).map(x => (x.id === b.id ? row : x)))
+    setBranches(l => changed((l || []).map(x => (x.id === b.id ? row : x))))
     onSaved?.(archived ? `${b.name} archived` : `${b.name} restored`)
   }
 
@@ -94,10 +105,9 @@ export default function BranchesEditor({ companyId, onSaved }: {
   if (branches === null) return <div className="h-12 rounded-xl bg-gray-800/60 animate-pulse" aria-label="Loading" />
   if (missing) return <p className="text-xs text-gray-600">Needs the branches SQL first (db/2026-11-03-branches-batches.md)</p>
 
-  const active = branches.filter(b => !b.is_archived).length
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-gray-500">{active} active branch{active === 1 ? '' : 'es'} (pricing is per branch). The owner and partners add batches inside them.</p>
+    <div className="space-y-2" data-testid="branches-editor">
+      <p className="text-xs text-gray-500" data-testid="branches-count">{branchCountText(activeCount, limit, ownerMode)}</p>
       <ul className="space-y-2">
         {branches.map(b => (
           <li key={b.id} className="bg-gray-800/50 rounded-xl px-3 py-2.5">
@@ -123,6 +133,8 @@ export default function BranchesEditor({ companyId, onSaved }: {
       </ul>
       {draft && !draft.id ? (
         <div className="bg-gray-800/50 rounded-xl p-3">{form(draft)}</div>
+      ) : atLimit ? (
+        <p className="text-xs text-amber-400" data-testid="branch-limit-reached">{branchLimitText(limit)}</p>
       ) : (
         <button type="button" onClick={() => { setError(''); setDraft({ id: null, name: '', address: '' }) }}
           className="w-full text-sm text-orange-400 hover:text-orange-300 border border-dashed border-gray-700 hover:border-orange-700 rounded-xl py-2">

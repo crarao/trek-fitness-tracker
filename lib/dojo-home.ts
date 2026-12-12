@@ -133,12 +133,13 @@ export function markedByName(
   rows: Pick<AttendanceRow, 'marked_by' | 'present'>[],
   staffById: Record<string, StaffName>,
   staffOne = 'Sensei',
+  hideOwner = false,   // individual coach / master (12 Dec): the owner is the only teacher, so their name is noise
 ): string {
   const counts = new Map<string, number>()
   for (const r of rows) if (r.present && r.marked_by) counts.set(r.marked_by, (counts.get(r.marked_by) || 0) + 1)
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
   const who = top ? staffById[top] : undefined
-  if (!who) return ''
+  if (!who || (hideOwner && who.role === 'company_admin')) return ''
   const first = (who.full_name || '').trim().replace(/^(coach|sensei)\s+/i, '').split(/\s+/)[0] || ''
   if (who.role === 'coach') return first ? `${staffOne} ${first}` : staffOne
   return first

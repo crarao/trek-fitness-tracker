@@ -3,12 +3,15 @@
 // Branches & batches (Dojo Build 2, ROADMAP #77; owner / partner, db/2026-11-03-branches-batches.md).
 // A branch is a location; a batch is a class at one branch on set days and times.
 // Branches are added / edited by super admin only (pricing is per branch, db/2026-11-03-branches-super-admin.md;
-// app/branches-editor.tsx in Super Admin). Here the owner and partners see them and manage the batches inside. Students get a home batch on
+// app/branches-editor.tsx in Super Admin). Here the owner and partners see them and manage the batches inside. Since 12 Dec
+// the owner (not partners) also adds / renames / archives branches here when super admin turned on "Owner can add branches"
+// (companies.owner_branches_enabled, up to branch_limit; same BranchesEditor in ownerMode). Students get a home batch on
 // Add Student or their Profile tab, and can still attend any batch (attendance: Build 3, #78).
 // Nothing is deleted (CLAUDE.md Rule #1; the tables have no delete permission): branches and batches are archived.
 // Archiving keeps students' saved branch / batch; they still show, marked "(archived)", until changed.
 
 import PageNav from '@/app/page-nav'
+import BranchesEditor from '@/app/branches-editor'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -35,6 +38,9 @@ export default function BatchesPage() {
   const [companyName, setCompanyName] = useState('')
   const [country, setCountry] = useState<Country>('IN')
   const [businessType, setBusinessType] = useState<string | null>(null)
+  // Owner can add branches (super admin switch) and the most active branches allowed (null = no limit)
+  const [ownerBranches, setOwnerBranches] = useState(false)
+  const [branchLimit, setBranchLimit] = useState<number | null>(null)
   const [branches, setBranches] = useState<Branch[]>([])
   const [batches, setBatches] = useState<Batch[]>([])
   const [counts, setCounts] = useState<{ branch: Record<string, number>; batch: Record<string, number> }>({ branch: {}, batch: {} })
@@ -58,9 +64,9 @@ export default function BatchesPage() {
       const user = session?.user
       if (!user) { router.push('/login'); return }
       const { data: profile } = await supabase
-        .from('profiles').select('company_id, companies:company_id(*)').eq('id', user.id).single()
+        .from('profiles').select('company_id, role, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
-      const co = (profile as unknown as { companies: { name?: string | null; country?: string | null; business_type?: string | null } | null }).companies
+      const co = (profile as unknown as { companies: { name?: string | null; country?: string | null; business_type?: string | null; owner_branches_enabled?: boolean | null; branch_limit?: number | null } | null }).companies
       const cId = profile.company_id as string
       const [br, ba, students] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
@@ -73,6 +79,8 @@ export default function BatchesPage() {
       setCompanyName(co?.name || '')
       setCountry(normalizeCountry(co?.country))
       setBusinessType(co?.business_type ?? null)
+      setOwnerBranches((profile as { role?: string | null }).role === 'company_admin' && co?.owner_branches_enabled === true)
+      setBranchLimit(co?.branch_limit ?? null)
       if (br.error || ba.error) { setMissing(true); setLoading(false); return }
       setBranches((br.data || []) as Branch[])
       setBatches((ba.data || []) as Batch[])
@@ -255,7 +263,14 @@ export default function BatchesPage() {
           </div>
         ) : (
           <div data-testid="page-batches" className="space-y-4">
-            {shownBranches.length === 0 && (
+            {ownerBranches && companyId && (
+              <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4" data-testid="owner-branches">
+                <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Your branches</p>
+                <BranchesEditor companyId={companyId} ownerMode limit={branchLimit} onSaved={showToast}
+                  onChanged={list => setBranches(list)} />
+              </div>
+            )}
+            {shownBranches.length === 0 && !ownerBranches && (
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 text-sm text-gray-400">
                 No branches yet.
               </div>

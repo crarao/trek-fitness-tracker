@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, checkCanManageClient, checkPrimaryCoach, callerCan, notPermitted } from '@/lib/auth-server'
-import { isCoachCompany, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
+import { coachLoginsAllowed, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
 import { COUNTRIES } from '@/lib/locale'
 import { splitE164, loginEmailFor, isPhoneLogin, toE164 } from '@/lib/phone'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     // Individual coach company: the owner is the coach, so no primary coach can be set (clearing it is fine)
     if (body.primary_coach_id && target?.company_id) {
       const { data: co } = await supabaseAdmin.from('companies').select('*').eq('id', target.company_id).maybeSingle()
-      if (isCoachCompany(co)) return NextResponse.json({ error: COACH_COMPANY_NO_STAFF }, { status: 400 })
+      if (!coachLoginsAllowed(co)) return NextResponse.json({ error: COACH_COMPANY_NO_STAFF }, { status: 400 })
     }
     updates.primary_coach_id = body.primary_coach_id || null
   }
