@@ -18,7 +18,7 @@ import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany, noStaffCoaches, managersAllowed, ownerWord } from '@/lib/company-type'
-import { staffHeader } from '@/lib/owner-name'
+import { staffHeader, staffSubline } from '@/lib/owner-name'
 import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
@@ -163,6 +163,8 @@ export default function CompanyAdminPage() {
   // Manager logins allowed here (gyms; a solo dojo too, 12 Dec) and the owner's title ("Owner" / "Master" / owner_word)
   const [managersOk, setManagersOk] = useState(false)
   const [ownerTitle, setOwnerTitle] = useState('Owner')
+  // An individual coach / master company (one person): the header leaves the company name off when it repeats theirs
+  const [soloOwnerCompany, setSoloOwnerCompany] = useState(false)
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
   // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
@@ -375,6 +377,7 @@ export default function CompanyAdminPage() {
     // coach picker or "by Coach X". A solo dojo with senseis behaves like a dojo here.
     setCoachCompany(noStaffCoaches(company))
     // Individual coaches train nearly every client: Add member starts with PT ticked (can be unticked)
+    setSoloOwnerCompany(isCoachCompany(company))
     if (isCoachCompany(company)) setNewClient(n => ({ ...n, client_type: 'pt' }))
     setBusinessType(company?.business_type ?? null)
     if (isDojo(company?.business_type)) fetchBatches(profile.company_id)
@@ -711,6 +714,7 @@ export default function CompanyAdminPage() {
   // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big.
   // The owner's word is companies.owner_word, else "Master" for a solo dojo, else "Owner" (lib/company-type.ts ownerWord)
   const staffHead = staffHeader(myRole, myName, managerWord.one, ownerTitle)
+  const staffSub = staffSubline(staffHead, companyName, { soloCompany: soloOwnerCompany, isOwner: myRole === 'company_admin', fallback: 'Company Admin' })
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -2159,7 +2163,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={staffHead.role} soloCompany={coachCompany} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
+          roleLabel={staffHead.role} subLine={staffSub} soloCompany={coachCompany} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}
@@ -2218,7 +2222,7 @@ export default function CompanyAdminPage() {
                 {clients.length}
               </span>
             </div>
-            <p className="text-xs text-gray-400" data-testid="signed-in-as">{staffHead.name ? `${companyName || 'CoachBoard'} · ${staffHead.role}` : (staffHead.role || 'Company Admin')}</p>
+            <p className="text-xs text-gray-400" data-testid="signed-in-as">{staffSub}</p>
           </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
