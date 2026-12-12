@@ -34,6 +34,7 @@ import {
 } from '@/lib/dojo-activities'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor, noClassesText } from '@/lib/holidays'
 import { loadHolds, notOnHold } from '@/lib/holds'
+import { showMarkerName } from '@/lib/company-type'
 import { type StudentLeave, LEAVE_COLUMNS, LEAVE_NOTE_MAX, leaveOn, leaveText, leaveProblem, leaveRow, attendsLabel, expectedDays } from '@/lib/leave'
 
 type Student = RosterStudent & { available_days?: string | null }
@@ -60,6 +61,8 @@ export default function RollCallPage() {
   const [rows, setRows] = useState<AttendanceRow[]>([])   // the whole day, every batch
   const [allBatches, setAllBatches] = useState<Batch[]>([])
   const [staff, setStaff] = useState<Record<string, { name: string; role: string }>>({})
+  // Company type + business type: an individual coach / master's own name is left off "by …" (showMarkerName)
+  const [companyKind, setCompanyKind] = useState<{ company_type?: string | null; business_type?: string | null } | null>(null)
   const [confirmFor, setConfirmFor] = useState<RosterStudent | null>(null)
   const [busy, setBusy] = useState<Set<string>>(new Set())
   const [showDropIn, setShowDropIn] = useState(false)
@@ -126,6 +129,7 @@ export default function RollCallPage() {
       setMe({ id: user.id, role: profile.role as string, companyId: profile.company_id as string,
         canTrain: canTrain(profile.role as string, (profile as { staff_permissions?: unknown }).staff_permissions) })
       setCountry(normalizeCountry(co?.country))
+      setCompanyKind(co)
       setBusinessType(co?.business_type ?? null)
       if (att.error) { setProblem("Attendance isn't set up yet."); setLoading(false); return }
       if (ba.error || !ba.data) { setProblem('This batch was not found.'); setLoading(false); return }
@@ -169,6 +173,7 @@ export default function RollCallPage() {
   }
   const markedByName = (id: string | null | undefined) => {
     const p = id ? staff[id] : null
+    if (p && !showMarkerName(companyKind, p.role)) return ''
     const first = (p?.name || '').trim().split(/\s+/)[0]
     if (!first) return ''
     return p?.role === 'coach' ? `${sw} ${first}` : first

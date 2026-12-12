@@ -7,7 +7,7 @@
 // Before the SQL has run (no client_settings column on the company row) everything works as it did before
 // Part B (LEGACY), so shipping the app first locks nobody out.
 
-import { isCoachCompany } from './company-type'
+import { isCoachCompany, isSoloDojo } from './company-type'
 
 export type ClientSettingKey =
   | 'client_login'
@@ -74,12 +74,19 @@ export function selfTrainingProblem(s: ClientSettings, trainModule: boolean): st
   return off.length ? `Self-training is on, but ${off.join(' and ')} ${off.length === 1 ? 'is' : 'are'} off: members can't use it yet.` : ''
 }
 
-type CompanyLike = { company_type?: string | null; client_settings?: unknown } | null | undefined
+type CompanyLike = { company_type?: string | null; business_type?: string | null; client_settings?: unknown } | null | undefined
+
+// The defaults for a company: individual coaches let clients mark plan days done, except a solo dojo (12 Dec: a dojo
+// has no plans to mark). The database's client_setting() has the same rule
+// (supabase/migrations/20261212120000_owner_word.sql).
+export function defaultClientSettings(company: CompanyLike): ClientSettings {
+  return { ...(isCoachCompany(company) && !isSoloDojo(company) ? COACH_DEFAULTS : GYM_DEFAULTS) }
+}
 
 // The stored values over the defaults for the company type. Only booleans are taken from storage.
 export function getClientSettings(company: CompanyLike): ClientSettings {
   if (!company || !('client_settings' in company)) return { ...LEGACY }
-  const base = isCoachCompany(company) ? COACH_DEFAULTS : GYM_DEFAULTS
+  const base = defaultClientSettings(company)
   const stored = company.client_settings && typeof company.client_settings === 'object'
     ? company.client_settings as Record<string, unknown> : {}
   const out = { ...base }

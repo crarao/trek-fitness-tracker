@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, forbidden, checkPrimaryCoach, callerCan, notPermitted } from '@/lib/auth-server'
 import { normalizePermissions, partnerWord } from '@/lib/staff-permissions'
-import { isCoachCompany, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
+import { isCoachCompany, managersAllowed, isSoloDojo, COACH_COMPANY_NO_STAFF, SOLO_DOJO_NO_SENSEI } from '@/lib/company-type'
 import { COUNTRIES } from '@/lib/locale'
 import { NO_LOGIN_DOMAIN, generatedStudentLogin, splitE164, toE164, normalizeUsername, usernameEmail, usernameProblem } from '@/lib/phone'
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
@@ -59,7 +59,8 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   const staffPermissions = role === 'partner' && body.staff_permissions && typeof body.staff_permissions === 'object'
     ? normalizePermissions(body.staff_permissions) : null
 
-  // Individual coach companies (companies.company_type = 'coach') have no coach or partner logins, for super admin too.
+  // Individual coach companies (companies.company_type = 'coach') have no coach or partner logins, for super admin too;
+  // a solo dojo (coach company + martial arts) may have partner (manager) logins (managersAllowed).
   // select('*') so this still works before the company_type column exists (then every company is a gym).
   let coachCompany = false
   let companyRow: Record<string, unknown> | null = null
@@ -199,8 +200,9 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
       return NextResponse.json({ error: `Username ${username} is taken`, suggestions: await freeSuggestions(supabaseAdmin, username, full_name || '') }, { status: 409 })
     }
   }
-  if (coachCompany && (role === 'coach' || role === 'partner')) {
-    return NextResponse.json({ error: COACH_COMPANY_NO_STAFF }, { status: 400 })
+  // A solo dojo (individual karate master, 12 Dec) may have managers, never senseis
+  if (coachCompany && (role === 'coach' || (role === 'partner' && !managersAllowed(companyRow)))) {
+    return NextResponse.json({ error: isSoloDojo(companyRow) ? SOLO_DOJO_NO_SENSEI : COACH_COMPANY_NO_STAFF }, { status: 400 })
   }
 
   // Coach for a client (PT: primary coach; regular member: optional trainer): null or an active coach of the same gym,

@@ -9,7 +9,7 @@ import { CURRENCIES, normalizeCurrency } from '@/lib/currency'
 import { type PhoneCountry, validLocalDigits, loginEmailFor, staffLogin, isPhoneLogin, displayPhone, phoneHint, shownEmail, isGeneratedLogin, usernameOf } from '@/lib/phone'
 import CountryCodePicker from '@/app/country-code-picker'
 import { AI_FEATURES, AI_COST_ALERT_INR, USD_TO_INR, inr } from '@/lib/ai-pricing'
-import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTypeLabel } from '@/lib/company-type'
+import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTypeLabel, managersAllowed, isSoloDojo, defaultOwnerWord } from '@/lib/company-type'
 import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
 import { dojoPtLimitWarning } from '@/lib/pt-limit'
 import BranchesEditor from '@/app/branches-editor'
@@ -19,7 +19,7 @@ import MoneyTab from '@/app/admin/money-tab'
 import { cleanUpiId, upiProblem } from '@/lib/guardian'
 import { slugFromName, cleanSlugInput, slugProblem, slugTaken, slugTakenMessage, isSlugConflict, loginLinkPreview } from '@/lib/company-slug'
 import { gymAddress } from '@/lib/tenant'
-import { CLIENT_SETTING_ROWS, CLIENT_SETTING_GROUPS, getClientSettings, clientSettingsToStore, selfTrainingProblem } from '@/lib/clientSettings'
+import { CLIENT_SETTING_ROWS, CLIENT_SETTING_GROUPS, getClientSettings, clientSettingsToStore, selfTrainingProblem, defaultClientSettings } from '@/lib/clientSettings'
 import { type BrandingKind, uploadBranding } from '@/lib/branding-upload'
 import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding'
 import { isPlaceholderOwnerName } from '@/lib/owner-name'
@@ -50,6 +50,7 @@ type Company = {
   pt_limit: number | null
   partner_limit?: number | null   // owner-level partner logins allowed (column added 30 Oct, default 2)
   partner_word?: string | null    // the gym's word for a partner login, e.g. "Manager" (null = "Partner"; 8 Dec, #125)
+  owner_word?: string | null      // the owner's title in the header (null = "Owner", "Master" for a solo dojo; 12 Dec)
   country: string | null          // home country (IN | AE | US | CA)
   currency?: string | null        // base currency; always one of allowed_currencies
   multi_country_enabled?: boolean | null  // clients from several countries / currencies (absent before db/2026-11-01-multi-country.md)
@@ -215,6 +216,7 @@ export default function AdminPage() {
   login_phone_country: 'IN' as PhoneCountry, // country code of a phone admin login
   company_type: 'gym' as CompanyType,
   business_type: 'gym' as BusinessType,
+  owner_word: '',                  // the owner's title ("Master"); empty = the default for the type (lib/company-type.ts)
   slug: '',
   slugEdited: false, // admin typed in the slug field: stop following the company name
   trial_start: localDateIso(),
@@ -446,6 +448,9 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
     return list.includes(base) ? list : [base, ...list]
   }
 
+  // companies.owner_word exists (supabase/migrations/20261212120000_owner_word.sql): companies are read with *
+  const ownerWordColumn = companies.some(c => 'owner_word' in c)
+
   const handleCreateCompany = async () => {
     setSaving(true)
     setMessage('')
@@ -471,7 +476,9 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
             ? 'Pick the trial start and end dates'
             : newCompany.trial_end < newCompany.trial_start
               ? 'Trial end must be on or after the start date'
-              : slugProblem(newCompany.slug)
+              : ownerWordColumn && partnerWordProblem(newCompany.owner_word)
+                ? 'Owner is called: ' + partnerWordProblem(newCompany.owner_word)
+                : slugProblem(newCompany.slug)
     if (problem) {
       setMessage('Error: ' + problem)
       setSaving(false)
@@ -506,6 +513,12 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       ...(newCompany.company_type === 'coach' || companies.some(c => 'company_type' in c) ? { company_type: newCompany.company_type } : {}),
       // companies.business_type already exists: martial_arts switches on the dojo wording (lib/labels.ts)
       business_type: newCompany.business_type,
+      // The owner's title, once supabase/migrations/20261212120000_owner_word.sql has run (empty = the default)
+      ...(ownerWordColumn ? { owner_word: newCompany.owner_word.trim().replace(/\s+/g, ' ') || null } : {}),
+      // Client app switches stored from the start (12 Dec), so the company keeps the defaults for its type even if
+      // they change later (a solo dojo: Mark plan days done off). Only once the column exists.
+      ...(companies.some(c => 'client_settings' in c)
+        ? { client_settings: clientSettingsToStore(defaultClientSettings({ company_type: newCompany.company_type, business_type: newCompany.business_type })) } : {}),
     }
     const { data: company, error: companyError } = pendingCompanyId
       ? await supabase.from('companies').update(companyFields).eq('id', pendingCompanyId).select().single()
@@ -556,6 +569,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
   login_phone_country: 'IN' as PhoneCountry, // country code of a phone admin login
   company_type: 'gym' as CompanyType,
   business_type: 'gym' as BusinessType,
+  owner_word: '',                  // the owner's title ("Master"); empty = the default for the type (lib/company-type.ts)
   slug: '',
   slugEdited: false, // admin typed in the slug field: stop following the company name
   trial_start: localDateIso(),
@@ -590,6 +604,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
 
   const handleSaveCompany = async () => {
     if (!editingCompany) return
+    const ownerWordError = 'owner_word' in editingCompany ? partnerWordProblem(editingCompany.owner_word || '') : null
+    if (ownerWordError) { showToast('Owner is called: ' + ownerWordError, 'error'); return }
     const clientLimit = parseInt(limitInput, 10)
     if (!Number.isInteger(clientLimit) || clientLimit < 1) {
       showToast('Client limit must be a number, 1 or more', 'error')
@@ -652,6 +668,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('is_test' in editingCompany ? { is_test: !!editingCompany.is_test } : {}),
         // Only once the company_type column exists
         ...('company_type' in editingCompany ? { company_type: companyType(editingCompany) } : {}),
+        // The owner's title (12 Dec), once its column exists; empty = the default for the type
+        ...('owner_word' in editingCompany ? { owner_word: (editingCompany.owner_word || '').trim().replace(/\s+/g, ' ') || null } : {}),
         // Only when the super admin changed it: an empty value shows as General but stays empty until picked
         ...(editingCompany.business_type !== companies.find(c => c.id === editingCompany.id)?.business_type
           ? { business_type: businessType(editingCompany.business_type) } : {}),
@@ -1198,7 +1216,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                     {(companySort === 'name' ? [...usage].sort((a, b) => a.company.name.localeCompare(b.company.name)) : sortUsage(usage)).map(u => {
                       const co = companies.find(c => c.id === u.company.id) || (u.company as Company)
                       const dojo = isDojo(co.business_type)
-                      const typeTag = isCoachCompany(co) ? 'Coach' : dojo ? 'Dojo' : 'Gym'
+                      const typeTag = isSoloDojo(co) ? 'Master' : isCoachCompany(co) ? 'Coach' : dojo ? 'Dojo' : 'Gym'
                       const h = HEALTH_STYLE[u.health]
                       // A company with no staff, classes or sessions has no row: all zero
                       const counts: CompanyCounts | undefined = activity ? (activity.counts[u.company.id] ?? {
@@ -1337,7 +1355,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                   )}
                 </div>
                 <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Company type <span className="normal-case text-gray-600">— an individual coach has no coach or partner logins</span></label>
+                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Company type <span className="normal-case text-gray-600">— an individual coach has no coach or partner logins (a dojo: managers allowed)</span></label>
                   <select value={newCompany.company_type} required
                     onChange={(e) => setNewCompany({ ...newCompany, company_type: companyType({ company_type: e.target.value }) })}
                     className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm">
@@ -1352,7 +1370,19 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                     {BUSINESS_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                   <p className="text-xs text-gray-500 mt-1">Martial arts: Students instead of Members, parent details, fee reminders go to the parent.</p>
+                  {isSoloDojo(newCompany) && (
+                    <p className="text-xs text-sky-300 mt-1" data-testid="solo-dojo-note">Individual coach + Martial arts = an individual master: no sensei logins; managers allowed (up to the partner limit).</p>
+                  )}
                 </div>
+                {ownerWordColumn && (
+                  <div>
+                    <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider" htmlFor="new-owner-word">Owner is called <span className="normal-case text-gray-600">— shown in their header, e.g. “DSSKA · {newCompany.owner_word.trim() || defaultOwnerWord(newCompany)}”</span></label>
+                    <input id="new-owner-word" type="text" maxLength={20} placeholder={defaultOwnerWord(newCompany)} value={newCompany.owner_word}
+                      onChange={e => setNewCompany({ ...newCompany, owner_word: e.target.value })} data-testid="new-owner-word"
+                      className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+                    <p className="text-xs text-gray-500 mt-1">Empty = {defaultOwnerWord(newCompany)}. Examples: Master, Sensei, Grand Master, Head Coach.</p>
+                  </div>
+                )}
                 <div>
                   <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Home country <span className="normal-case text-gray-600">— date format, phone code and how clients log in</span></label>
                   <select value={newCompany.country}
@@ -1638,8 +1668,11 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           {!('company_type' in editingCompany) && (
                             <p className="text-xs text-gray-600 mt-1">Needs the company_type SQL first (db/2026-10-30-company-type.md)</p>
                           )}
-                          {isCoachCompany(editingCompany) && (
+                          {isCoachCompany(editingCompany) && !isSoloDojo(editingCompany) && (
                             <p className="text-xs text-amber-400 mt-1">Individual coach: coach / partner screens are hidden and no new ones can be added. Existing logins are kept, not deleted{companyCoachCount + activePartnerCount > 0 ? ` (${companyCoachCount} coach, ${activePartnerCount} partner active now: turn coaches off or remove partners if they shouldn't log in)` : ''}.</p>
+                          )}
+                          {isSoloDojo(editingCompany) && (
+                            <p className="text-xs text-amber-400 mt-1" data-testid="solo-dojo-note">Individual master (dojo): sensei screens are hidden and no senseis can be added; managers are allowed up to the partner limit. Existing logins are kept, not deleted{companyCoachCount > 0 ? ` (${companyCoachCount} sensei active now: turn them off if they shouldn't log in)` : ''}.</p>
                           )}
                         </div>
 
@@ -1652,6 +1685,17 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </select>
                           <p className="text-xs text-gray-500 mt-1">Martial arts: Students instead of Members, parent details, fee reminders go to the parent.</p>
                         </div>
+
+                        {/* The owner's title in their header (12 Dec; companies.owner_word, saved with Save Changes) */}
+                        {'owner_word' in editingCompany && (
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider" htmlFor="edit-owner-word">Owner is called</label>
+                            <input id="edit-owner-word" type="text" maxLength={20} placeholder={defaultOwnerWord(editingCompany)} value={editingCompany.owner_word || ''}
+                              onChange={e => setEditingCompany({ ...editingCompany, owner_word: e.target.value })} data-testid="edit-owner-word"
+                              className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+                            <p className="text-xs text-gray-500 mt-1">Their header reads “{editingCompany.name || 'Gym'} · {(editingCompany.owner_word || '').trim() || defaultOwnerWord(editingCompany)}”. Empty = {defaultOwnerWord(editingCompany)}.</p>
+                          </div>
+                        )}
 
                         {/* Branches (dojos, #77): super admin only, pricing is per branch. Saves straight away (not with Save Changes) */}
                         {isDojo(editingCompany.business_type) && (
@@ -1987,10 +2031,10 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             <p className="text-xs text-gray-500 uppercase tracking-wider">Partner Logins</p>
                             <p className="text-xs text-gray-400">Partners: {activePartnerCount} of {partnerLimit}</p>
                           </div>
-                          {isCoachCompany(editingCompany) && (
+                          {!managersAllowed(editingCompany) && (
                             <p className="text-xs text-gray-500 mb-3">Individual coach: no partner logins. Existing ones (if any) are listed below and kept.</p>
                           )}
-                          {!isCoachCompany(editingCompany) && (<>
+                          {managersAllowed(editingCompany) && (<>
                           <div className="flex items-center gap-2 mb-3">
                             <label className="text-xs text-gray-500 shrink-0">Partner limit</label>
                             <input type="number" inputMode="numeric" min={0} max={20} value={partnerLimitInput}
@@ -2049,7 +2093,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                               ))}
                             </div>
                           )}
-                          {!isCoachCompany(editingCompany) && (<>
+                          {managersAllowed(editingCompany) && (<>
                           {(() => {
                             const home = normalizeCountry(editingCompany.country)
                             const pc = newPartner.phone_country || home

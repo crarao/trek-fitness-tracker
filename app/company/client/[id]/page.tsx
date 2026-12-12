@@ -29,7 +29,7 @@ import { monthOptions, defaultMonth, summarizeMonth, monthlyTotals, buildMonthly
 import { weeklyTotals } from '@/lib/weekly-totals'
 import { beforeYouStart, isCovering } from '@/lib/coach-today'
 import { workoutTimeLabel } from '@/lib/today-schedule'
-import { isCoachCompany } from '@/lib/company-type'
+import { isCoachCompany, showMarkerName } from '@/lib/company-type'
 import { memberWord, staffWord, isDojo } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, trainingTypeOf, type TrainingType } from '@/lib/clientSettings'
 import { isPtLimitError } from '@/lib/pt-limit'
@@ -4889,7 +4889,9 @@ const handleResetPassword = async () => {
                     <ul className="space-y-1.5">
                       {beltHistory.map(g => {
                         const r = beltRanks.find(x => x.id === g.rank_id)
-                        const by = g.created_by ? staff.find(x => x.id === g.created_by)?.full_name.trim() : ''
+                        // Individual coach / master: the owner's own name is left off (they're the only teacher)
+                        const byStaff = g.created_by ? staff.find(x => x.id === g.created_by) : undefined
+                        const by = byStaff && showMarkerName((client as { companies?: { company_type?: string | null; business_type?: string | null } | null } | null)?.companies, byStaff.role) ? byStaff.full_name.trim() : ''
                         return (
                           <li key={g.id} data-testid="belt-history-row" className="flex items-start gap-2 text-sm">
                             <span className="mt-1 shrink-0"><BeltChip rank={r} dotOnly /></span>

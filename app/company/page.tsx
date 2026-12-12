@@ -17,7 +17,7 @@ import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
-import { isCoachCompany } from '@/lib/company-type'
+import { isCoachCompany, managersAllowed, ownerWord } from '@/lib/company-type'
 import { staffHeader } from '@/lib/owner-name'
 import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
@@ -160,6 +160,9 @@ export default function CompanyAdminPage() {
   // The gym's word for a manager (companies.partner_word, super admin) and how many it may have (partner_limit)
   const [managerWord, setManagerWord] = useState({ one: 'Partner', many: 'Partners' })
   const [partnerLimit, setPartnerLimit] = useState(2)
+  // Manager logins allowed here (gyms; a solo dojo too, 12 Dec) and the owner's title ("Owner" / "Master" / owner_word)
+  const [managersOk, setManagersOk] = useState(false)
+  const [ownerTitle, setOwnerTitle] = useState('Owner')
   // full_name of the person logged in (2 Dec): the header reads "Anand · Owner" so a shared phone shows whose login it is
   const [myName, setMyName] = useState('')
   // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
@@ -316,8 +319,10 @@ export default function CompanyAdminPage() {
     setMyPerms(perms)
     const myRoleNow = (profile as { role?: string | null }).role ?? null
     moneyRef.current = staffCan(myRoleNow, perms, 'money')
-    const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null } | null }).companies
+    const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null; owner_word?: string | null; company_type?: string | null; business_type?: string | null } | null }).companies
     setManagerWord({ one: partnerWord(companyWords), many: partnerWordPlural(companyWords) })
+    setManagersOk(managersAllowed(companyWords))
+    setOwnerTitle(ownerWord(companyWords))
     setPartnerLimit(companyWords?.partner_limit ?? 2)
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     setMyId(user.id)
@@ -692,8 +697,9 @@ export default function CompanyAdminPage() {
     fetchClients(companyId!)
   }
 
-  // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big
-  const staffHead = staffHeader(myRole, myName, managerWord.one)
+  // Header: the owner's / partner's full name big ("Grand Master"), "DSSKA · Owner" below; no real name = the gym name big.
+  // The owner's word is companies.owner_word, else "Master" for a solo dojo, else "Owner" (lib/company-type.ts ownerWord)
+  const staffHead = staffHeader(myRole, myName, managerWord.one, ownerTitle)
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -1607,8 +1613,9 @@ export default function CompanyAdminPage() {
         </div>
   ) : null
   // Tap = /company/billing (plan + CoachBoard payments, read-only). Also shown with no end date once a payment exists
-  // Managers (8 Dec, #125): the owner adds / turns off managers and picks what each may do. Gyms only, owner only
-  const managersSection = myRole === 'company_admin' && !coachCompany && companyId ? (
+  // Managers (8 Dec, #125): the owner adds / turns off managers and picks what each may do. Owner only; gyms and
+  // solo dojos (12 Dec), not other individual coaches (managersAllowed)
+  const managersSection = myRole === 'company_admin' && managersOk && companyId ? (
     <ManagersSection companyId={companyId} country={country} partnerLimit={partnerLimit}
       word={managerWord.one} words={managerWord.many} onToast={showToast} />
   ) : null
@@ -2141,7 +2148,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={staffHead.role} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
+          roleLabel={staffHead.role} soloCompany={coachCompany} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}

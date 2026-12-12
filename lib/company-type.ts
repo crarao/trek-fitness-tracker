@@ -30,6 +30,40 @@ export function companyTypeLabel(company: { company_type?: string | null } | nul
 
 // Shown by the APIs that refuse coach / partner logins for an individual coach's company
 export const COACH_COMPANY_NO_STAFF = 'This is an individual coach account: it has no coach or partner logins. Super admin can change the company type to Gym.'
+// Shown when a sensei login is refused for an individual karate master (managers are allowed there)
+export const SOLO_DOJO_NO_SENSEI = 'This is an individual master\'s dojo: it has no sensei logins. Super admin can change the company type to Gym.'
+
+type TypedCompany = { company_type?: string | null; business_type?: string | null } | null | undefined
+
+// An individual karate master (12 Dec): Company type Individual coach + Business type Martial arts.
+// No sensei logins, but managers (partner logins, e.g. someone who collects fees) are allowed up to partner_limit.
+export function isSoloDojo(company: TypedCompany): boolean {
+  return isCoachCompany(company) && company?.business_type === 'martial_arts'
+}
+
+// May this company have manager (partner) logins? Gyms yes; individual coaches no, except a solo dojo.
+// One rule for create-user, the owner's Managers section, the dojo home ⋯ menu and Super Admin's Partner Logins.
+export function managersAllowed(company: TypedCompany): boolean {
+  return !isCoachCompany(company) || isSoloDojo(company)
+}
+
+// The owner's title in the header ("DSSKA · Master"): companies.owner_word (super admin sets it, 2–20 characters;
+// supabase/migrations/20261212120000_owner_word.sql), else "Master" for a solo dojo and "Owner" for everyone else.
+export const DEFAULT_OWNER_WORD = 'Owner'
+export const SOLO_DOJO_OWNER_WORD = 'Master'
+export function defaultOwnerWord(company: TypedCompany): string {
+  return isSoloDojo(company) ? SOLO_DOJO_OWNER_WORD : DEFAULT_OWNER_WORD
+}
+export function ownerWord(company: (TypedCompany & { owner_word?: string | null }) | null | undefined): string {
+  const w = (company?.owner_word || '').trim().replace(/\s+/g, ' ')
+  return w || defaultOwnerWord(company)
+}
+
+// Who marked attendance / saved a class: in an individual coach's company the owner is the only teacher, so their
+// own name is noise ("by Anand" on every batch). Hide it there; a manager's name still shows.
+export function showMarkerName(company: TypedCompany, markerRole: string | null | undefined): boolean {
+  return !(isCoachCompany(company) && markerRole === 'company_admin')
+}
 
 // A company the super admin deactivated (companies.is_active false, Super Admin → Companies → Deactivate):
 // every login of that company is locked out (proxy.ts → /login?off=company, getCaller 403, login page).
