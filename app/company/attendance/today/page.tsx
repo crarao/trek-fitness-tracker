@@ -26,6 +26,7 @@ import {
 } from '@/lib/dojo-activities'
 import { saveClassLogged } from '@/lib/class-save'
 import { loadHolds, notOnHold } from '@/lib/holds'
+import { showMarkerName } from '@/lib/company-type'
 
 type Student = RosterStudent & { branch_id: string | null }
 
@@ -57,6 +58,8 @@ function TodayAttendance() {
   const [students, setStudents] = useState<Student[]>([])
   const [rows, setRows] = useState<AttendanceRow[]>([])
   const [staff, setStaff] = useState<Record<string, { name: string; role: string }>>({})
+  // Company type + business type: an individual coach / master's own name is left off "by …" (showMarkerName)
+  const [companyKind, setCompanyKind] = useState<{ company_type?: string | null; business_type?: string | null } | null>(null)
   const [branchFilter, setBranchFilter] = useState('all')
   const [busy, setBusy] = useState<Set<string>>(new Set())
   const [confirmFor, setConfirmFor] = useState<{ batch: Batch; entry: DayEntry } | null>(null)
@@ -113,6 +116,7 @@ function TodayAttendance() {
       setMe({ id: user.id, role: profile.role as string, companyId: cId,
         canTrain: canTrain(profile.role as string, (profile as { staff_permissions?: unknown }).staff_permissions) })
       setCountry(normalizeCountry(co?.country))
+      setCompanyKind(co)
       setBusinessType(co?.business_type ?? null)
       if (att.error || br.error || ba.error) { setProblem("Attendance isn't set up yet."); setLoading(false); return }
       setBranches((br.data || []) as Branch[])
@@ -153,6 +157,7 @@ function TodayAttendance() {
   }
   const markedByName = (id: string | null | undefined) => {
     const p = id ? staff[id] : null
+    if (p && !showMarkerName(companyKind, p.role)) return ''
     const first = (p?.name || '').trim().split(/\s+/)[0]
     if (!first) return ''
     return p?.role === 'coach' ? `${sw} ${first}` : first

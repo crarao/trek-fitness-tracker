@@ -45,7 +45,8 @@ type Props<S extends DojoStudent> = {
   companyId: string | null
   companyName: string
   logoUrl: string
-  roleLabel: string                  // "Owner" / "Partner" ('' until known)
+  roleLabel: string                  // "Owner" / "Master" / "Partner" ('' until known)
+  soloCompany?: boolean              // individual coach / master: the owner's own name is left off "by …" lines
   ownerName?: string                 // full name ("Grand Master"): shown big, "DSSKA · Owner" below; '' = the dojo name big
   photoUrl?: string | null           // own photo (Settings → Your photo): shown instead of the dojo logo in the header
   photosOn?: boolean                 // the photo_url column exists: Settings says "Your photo, password"
@@ -223,7 +224,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   // ---- 1. Today ----
   const batchRows = batchesShown.map(b => ({
     b, state: batchState(b, p.attToday, now, p.country, holidayFor(holidaysToday, b.branch_id, localDateIso())?.name) as BatchState,
-    by: markedByName(p.attToday.filter(r => r.batch_id === b.id), staffById, sw.one),
+    by: markedByName(p.attToday.filter(r => r.batch_id === b.id), staffById, sw.one, !!p.soloCompany),
   }))
   const summary = todaySummaryText(todaySummary(batchRows.map(r => r.state)))
 

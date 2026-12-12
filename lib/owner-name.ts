@@ -20,9 +20,10 @@ export function signedInLabel(role: string | null | undefined, fullName: string 
 // dojo name while senseis got a big white "Hi Dhanvanthi"): name = the full saved name, spaces and titles kept
 // ("Grand Master"), shown big with "DSSKA · Owner" under it; '' for the old "<Company> Admin" placeholder
 // (the header then keeps the gym name big). role = "Owner" / "Partner" ('' for other roles or before loading).
-// partnerWord = the gym's word for a partner login (companies.partner_word, e.g. "Manager"; lib/staff-permissions.ts)
-export function staffHeader(role: string | null | undefined, fullName: string | null | undefined, partnerWord = 'Partner'): { name: string; role: string } {
-  const word = role === 'partner' ? partnerWord : role === 'company_admin' ? 'Owner' : ''
+// partnerWord = the gym's word for a partner login (companies.partner_word, e.g. "Manager"; lib/staff-permissions.ts);
+// ownerWord = the owner's title (companies.owner_word, else "Master" for a solo dojo; lib/company-type.ts ownerWord)
+export function staffHeader(role: string | null | undefined, fullName: string | null | undefined, partnerWord = 'Partner', ownerWord = 'Owner'): { name: string; role: string } {
+  const word = role === 'partner' ? partnerWord : role === 'company_admin' ? ownerWord : ''
   if (!word) return { name: '', role: '' }
   const name = isPlaceholderOwnerName(fullName) ? '' : (fullName || '').trim().replace(/\s+/g, ' ')
   return { name, role: word }
