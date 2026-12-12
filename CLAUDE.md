@@ -328,6 +328,8 @@ Sales, pricing, and product reference documents (HTML) — open in a browser, do
 | What's included (Manage) | `Reference Files/coachboard-whats-included.html` |
 | **Pricing v2 (revised Apr 2026)** | `Reference Files/coachboard-pricing-4k.html` |
 
+In the repo (the `Reference Files` folder itself is git-ignored): **Dojo + individual karate master feature guide** `docs/coachboard-dojo-features.md` (12 Dec 2026, Markdown; update it when dojo features change).
+
 ---
 
 ## What's Built (as of April 2026)
