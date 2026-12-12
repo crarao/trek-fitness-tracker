@@ -2,7 +2,7 @@
 // lib/dojo-home.ts markedByName). Run:
 //   npx tsc scripts/check-solo-dojo.ts --outDir /tmp/con --module commonjs --target es2020 --skipLibCheck && node /tmp/con/scripts/check-solo-dojo.js
 import { strict as assert } from 'node:assert'
-import { isSoloDojo, managersAllowed, ownerWord, defaultOwnerWord, showMarkerName } from '../lib/company-type'
+import { isSoloDojo, managersAllowed, ownerWord, defaultOwnerWord, showMarkerName, coachLoginsAllowed, noStaffCoaches } from '../lib/company-type'
 import { getClientSettings, defaultClientSettings } from '../lib/clientSettings'
 import { staffHeader } from '../lib/owner-name'
 import { markedByName } from '../lib/dojo-home'
@@ -55,5 +55,20 @@ assert.equal(defaultClientSettings(dojo).client_can_log_sessions, false)
 assert.equal(getClientSettings({ ...soloDojo, client_settings: {} }).client_can_log_sessions, false)
 assert.equal(getClientSettings({ ...soloDojo, client_settings: { client_can_log_sessions: true } }).client_can_log_sessions, true)
 assert.equal(getClientSettings({ ...soloGym, client_settings: {} }).client_can_log_sessions, true)
+
+// Sensei logins (Super Admin switch, solo dojo only)
+const soloDojoSenseis = { ...soloDojo, sensei_logins_enabled: true }
+assert.equal(coachLoginsAllowed(gym), true)
+assert.equal(coachLoginsAllowed(dojo), true)
+assert.equal(coachLoginsAllowed(soloGym), false)
+assert.equal(coachLoginsAllowed({ ...soloGym, sensei_logins_enabled: true }), false)   // only for a solo dojo
+assert.equal(coachLoginsAllowed(soloDojo), false)
+assert.equal(coachLoginsAllowed(soloDojoSenseis), true)
+assert.equal(noStaffCoaches(soloDojo), true)
+assert.equal(noStaffCoaches(soloDojoSenseis), false)
+// With senseis, the master's own name shows again on "by …" lines (several teachers)
+assert.equal(showMarkerName(soloDojoSenseis, 'company_admin'), true)
+assert.equal(managersAllowed(soloDojoSenseis), true)
+assert.equal(ownerWord(soloDojoSenseis), 'Master')
 
 console.log('check-solo-dojo: all passed')

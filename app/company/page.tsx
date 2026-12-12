@@ -17,7 +17,7 @@ import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import CountryCodePicker from '@/app/country-code-picker'
 import { isOpen, sourceLabel, leadSummary, type Lead, type LeadStatus, type LeadSummary } from '@/lib/leads'
 import { isCovering } from '@/lib/coach-today'
-import { isCoachCompany, managersAllowed, ownerWord } from '@/lib/company-type'
+import { isCoachCompany, noStaffCoaches, managersAllowed, ownerWord } from '@/lib/company-type'
 import { staffHeader } from '@/lib/owner-name'
 import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
 import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
@@ -354,6 +354,7 @@ export default function CompanyAdminPage() {
       currency: string | null; country: string | null; client_module_enabled: boolean | null
       company_type?: string | null
       business_type?: string | null
+      sensei_logins_enabled?: boolean | null // supabase/migrations/20261212130000_sensei_logins.sql
       multi_country_enabled?: boolean | null; allowed_currencies?: string[] | null // db/2026-11-01-multi-country.md
       upi_id?: string | null // db/2026-11-07-upi-id.md
       grading_enabled?: boolean | null // supabase/migrations/20261110120000_belt_grading.sql
@@ -362,7 +363,9 @@ export default function CompanyAdminPage() {
 
     setCompanyName(company?.name || '')
     setUpiId(company?.upi_id || '')
-    setCoachCompany(isCoachCompany(company))
+    // One teacher, no coach staff (an individual coach; a solo dojo unless Sensei logins is on): no Coaches section,
+    // coach picker or "by Coach X". A solo dojo with senseis behaves like a dojo here.
+    setCoachCompany(noStaffCoaches(company))
     // Individual coaches train nearly every client: Add member starts with PT ticked (can be unticked)
     if (isCoachCompany(company)) setNewClient(n => ({ ...n, client_type: 'pt' }))
     setBusinessType(company?.business_type ?? null)

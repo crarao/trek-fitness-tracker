@@ -30,6 +30,7 @@ export const SETUP_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   { key: 'partner_limit', label: 'Manager (partner) limit', kind: 'number' },
   { key: 'partner_word', label: 'Manager is called', kind: 'word' },
   { key: 'owner_word', label: 'Owner is called', kind: 'word' },
+  { key: 'sensei_logins_enabled', label: 'Sensei logins (solo dojo)', kind: 'bool' },
   { key: 'client_module_enabled', label: 'Training module', kind: 'bool' },
   { key: 'ai_plans_enabled', label: 'AI plans', kind: 'bool' },
   { key: 'ai_diet_enabled', label: 'AI diet chart', kind: 'bool' },
@@ -41,7 +42,7 @@ export const SETUP_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   { key: 'grading_enabled', label: 'Belt grading', kind: 'bool' },
 ]
 
-const SKIP_ON_CREATE = new Set(['company_type', 'business_type', 'country', 'currency', 'multi_country_enabled', 'allowed_currencies', 'owner_word'])
+const SKIP_ON_CREATE = new Set(['company_type', 'business_type', 'country', 'currency', 'multi_country_enabled', 'allowed_currencies', 'owner_word', 'sensei_logins_enabled'])
 
 // The values to copy from source. Only columns both rows have (a column missing on either = its SQL hasn't run).
 // client_settings is stored with every switch, the source's effective values (its stored ones over its defaults).

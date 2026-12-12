@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, forbidden, checkPrimaryCoach, callerCan, notPermitted } from '@/lib/auth-server'
 import { normalizePermissions, partnerWord } from '@/lib/staff-permissions'
-import { isCoachCompany, managersAllowed, isSoloDojo, COACH_COMPANY_NO_STAFF, SOLO_DOJO_NO_SENSEI } from '@/lib/company-type'
+import { isCoachCompany, managersAllowed, coachLoginsAllowed, isSoloDojo, COACH_COMPANY_NO_STAFF, SOLO_DOJO_NO_SENSEI } from '@/lib/company-type'
 import { COUNTRIES } from '@/lib/locale'
 import { NO_LOGIN_DOMAIN, generatedStudentLogin, splitE164, toE164, normalizeUsername, usernameEmail, usernameProblem } from '@/lib/phone'
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
@@ -201,13 +201,14 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     }
   }
   // A solo dojo (individual karate master, 12 Dec) may have managers, never senseis
-  if (coachCompany && (role === 'coach' || (role === 'partner' && !managersAllowed(companyRow)))) {
+  // ... and senseis only with Super Admin's Sensei logins switch on (coachLoginsAllowed)
+  if (coachCompany && ((role === 'coach' && !coachLoginsAllowed(companyRow)) || (role === 'partner' && !managersAllowed(companyRow)))) {
     return NextResponse.json({ error: isSoloDojo(companyRow) ? SOLO_DOJO_NO_SENSEI : COACH_COMPANY_NO_STAFF }, { status: 400 })
   }
 
   // Coach for a client (PT: primary coach; regular member: optional trainer): null or an active coach of the same gym,
   // picked from the dropdown. Never set for an individual coach company.
-  const primaryCoachId: string | null = !coachCompany && role === 'client' && primary_coach_id ? primary_coach_id : null
+  const primaryCoachId: string | null = coachLoginsAllowed(companyRow) && role === 'client' && primary_coach_id ? primary_coach_id : null
   const badCoach = await checkPrimaryCoach(company_id, primaryCoachId)
   if (badCoach) return badCoach
 

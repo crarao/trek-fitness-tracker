@@ -53,6 +53,7 @@ type Company = {
   partner_limit?: number | null   // owner-level partner logins allowed (column added 30 Oct, default 2)
   partner_word?: string | null    // the gym's word for a partner login, e.g. "Manager" (null = "Partner"; 8 Dec, #125)
   owner_word?: string | null      // the owner's title in the header (null = "Owner", "Master" for a solo dojo; 12 Dec)
+  sensei_logins_enabled?: boolean | null // solo dojo: the master may add senseis (12 Dec; absent before its SQL)
   country: string | null          // home country (IN | AE | US | CA)
   currency?: string | null        // base currency; always one of allowed_currencies
   multi_country_enabled?: boolean | null  // clients from several countries / currencies (absent before db/2026-11-01-multi-country.md)
@@ -219,6 +220,7 @@ export default function AdminPage() {
   company_type: 'gym' as CompanyType,
   business_type: 'gym' as BusinessType,
   owner_word: '',                  // the owner's title ("Master"); empty = the default for the type (lib/company-type.ts)
+  sensei_logins_enabled: false,    // solo dojo only: the master may add senseis (lib/company-type.ts coachLoginsAllowed)
   slug: '',
   slugEdited: false, // admin typed in the slug field: stop following the company name
   trial_start: localDateIso(),
@@ -461,6 +463,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
 
   // companies.owner_word exists (supabase/migrations/20261212120000_owner_word.sql): companies are read with *
   const ownerWordColumn = companies.some(c => 'owner_word' in c)
+  // companies.sensei_logins_enabled exists (supabase/migrations/20261212130000_sensei_logins.sql)
+  const senseiColumn = companies.some(c => 'sensei_logins_enabled' in c)
 
   // ---- Copy setup from (12 Dec, lib/company-setup.ts) ----
   const newCopySource = newCopyFrom ? companies.find(c => c.id === newCopyFrom) ?? null : null
@@ -479,6 +483,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       multi_country_enabled: !!src.multi_country_enabled,
       allowed_currencies: withBase(src.allowed_currencies || [currency], currency),
       owner_word: src.owner_word || '',
+      sensei_logins_enabled: !!src.sensei_logins_enabled,
     }))
     loadRelatedPlan(supabase, id, null).then(setNewCopyPlan).catch(() => setNewCopyPlan(null))
   }
@@ -591,6 +596,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       business_type: newCompany.business_type,
       // The owner's title, once supabase/migrations/20261212120000_owner_word.sql has run (empty = the default)
       ...(ownerWordColumn ? { owner_word: newCompany.owner_word.trim().replace(/\s+/g, ' ') || null } : {}),
+      // Sensei logins (solo dojo), once supabase/migrations/20261212130000_sensei_logins.sql has run
+      ...(senseiColumn ? { sensei_logins_enabled: isSoloDojo(newCompany) && newCompany.sensei_logins_enabled } : {}),
       // Client app switches stored from the start (12 Dec), so the company keeps the defaults for its type even if
       // they change later (a solo dojo: Mark plan days done off). Only once the column exists.
       ...(companies.some(c => 'client_settings' in c)
@@ -659,6 +666,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
   company_type: 'gym' as CompanyType,
   business_type: 'gym' as BusinessType,
   owner_word: '',                  // the owner's title ("Master"); empty = the default for the type (lib/company-type.ts)
+  sensei_logins_enabled: false,    // solo dojo only: the master may add senseis (lib/company-type.ts coachLoginsAllowed)
   slug: '',
   slugEdited: false, // admin typed in the slug field: stop following the company name
   trial_start: localDateIso(),
@@ -759,6 +767,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('company_type' in editingCompany ? { company_type: companyType(editingCompany) } : {}),
         // The owner's title (12 Dec), once its column exists; empty = the default for the type
         ...('owner_word' in editingCompany ? { owner_word: (editingCompany.owner_word || '').trim().replace(/\s+/g, ' ') || null } : {}),
+        // Sensei logins (12 Dec): only means something for a solo dojo; once its column exists
+        ...('sensei_logins_enabled' in editingCompany ? { sensei_logins_enabled: !!editingCompany.sensei_logins_enabled } : {}),
         // Only when the super admin changed it: an empty value shows as General but stays empty until picked
         ...(editingCompany.business_type !== companies.find(c => c.id === editingCompany.id)?.business_type
           ? { business_type: businessType(editingCompany.business_type) } : {}),
@@ -1475,7 +1485,15 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                   </select>
                   <p className="text-xs text-gray-500 mt-1">Martial arts: Students instead of Members, parent details, fee reminders go to the parent.</p>
                   {isSoloDojo(newCompany) && (
-                    <p className="text-xs text-sky-300 mt-1" data-testid="solo-dojo-note">Individual coach + Martial arts = an individual master: no sensei logins; managers allowed (up to the partner limit).</p>
+                    <p className="text-xs text-sky-300 mt-1" data-testid="solo-dojo-note">Individual coach + Martial arts = an individual master: managers allowed (up to the partner limit); senseis only with Sensei logins below.</p>
+                  )}
+                  {isSoloDojo(newCompany) && senseiColumn && (
+                    <div className="mt-2">
+                      <SwitchRow label="Sensei logins" testId="new-sensei-logins"
+                        help={newCompany.sensei_logins_enabled ? 'The master can add senseis (same rights as a dojo\'s senseis).' : 'Works alone: no Senseis section, no sensei logins.'}
+                        on={newCompany.sensei_logins_enabled} onText="ALLOWED" offText="WORKS ALONE"
+                        onClick={() => setNewCompany({ ...newCompany, sensei_logins_enabled: !newCompany.sensei_logins_enabled })} />
+                    </div>
                   )}
                 </div>
                 {ownerWordColumn && (
@@ -1822,7 +1840,15 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             <p className="text-xs text-amber-400 mt-1">Individual coach: coach / partner screens are hidden and no new ones can be added. Existing logins are kept, not deleted{companyCoachCount + activePartnerCount > 0 ? ` (${companyCoachCount} coach, ${activePartnerCount} partner active now: turn coaches off or remove partners if they shouldn't log in)` : ''}.</p>
                           )}
                           {isSoloDojo(editingCompany) && (
-                            <p className="text-xs text-amber-400 mt-1" data-testid="solo-dojo-note">Individual master (dojo): sensei screens are hidden and no senseis can be added; managers are allowed up to the partner limit. Existing logins are kept, not deleted{companyCoachCount > 0 ? ` (${companyCoachCount} sensei active now: turn them off if they shouldn't log in)` : ''}.</p>
+                            <p className="text-xs text-amber-400 mt-1" data-testid="solo-dojo-note">Individual master (dojo): managers are allowed up to the partner limit; senseis only with Sensei logins on.{!editingCompany.sensei_logins_enabled && companyCoachCount > 0 ? ` ${companyCoachCount} sensei login${companyCoachCount === 1 ? ' is' : 's are'} still on: kept, not deleted; turn them off if they shouldn't log in.` : ''}</p>
+                          )}
+                          {isSoloDojo(editingCompany) && 'sensei_logins_enabled' in editingCompany && (
+                            <div className="mt-2">
+                              <SwitchRow label="Sensei logins" testId="edit-sensei-logins"
+                                help={editingCompany.sensei_logins_enabled ? 'The master can add senseis (same rights as a dojo\'s senseis). Saved with Save Changes.' : 'Works alone: no Senseis section, no sensei logins. Saved with Save Changes.'}
+                                on={!!editingCompany.sensei_logins_enabled} onText="ALLOWED" offText="WORKS ALONE"
+                                onClick={() => setEditingCompany({ ...editingCompany, sensei_logins_enabled: !editingCompany.sensei_logins_enabled })} />
+                            </div>
                           )}
                         </div>
 
