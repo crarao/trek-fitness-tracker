@@ -20,6 +20,8 @@ import { cleanUpiId, upiProblem } from '@/lib/guardian'
 import { slugFromName, cleanSlugInput, slugProblem, slugTaken, slugTakenMessage, isSlugConflict, loginLinkPreview } from '@/lib/company-slug'
 import { gymAddress } from '@/lib/tenant'
 import { CLIENT_SETTING_ROWS, CLIENT_SETTING_GROUPS, getClientSettings, clientSettingsToStore, selfTrainingProblem, defaultClientSettings } from '@/lib/clientSettings'
+import { setupFields, setupChanges, copySources, relatedText, type RelatedPlan } from '@/lib/company-setup'
+import { loadRelatedPlan, copyRelated, relatedResultText } from '@/lib/company-setup-copy'
 import { type BrandingKind, uploadBranding } from '@/lib/branding-upload'
 import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding'
 import { isPlaceholderOwnerName } from '@/lib/owner-name'
@@ -224,6 +226,13 @@ export default function AdminPage() {
 })
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  // Copy setup from (12 Dec, lib/company-setup.ts): the company picked on Create company / in the edit panel, and what
+  // its belts / activities / absence message would add (null = not worked out yet)
+  const [newCopyFrom, setNewCopyFrom] = useState('')
+  const [newCopyPlan, setNewCopyPlan] = useState<RelatedPlan | null>(null)
+  const [editCopyFrom, setEditCopyFrom] = useState('')
+  const [editCopyPlan, setEditCopyPlan] = useState<RelatedPlan | null>(null)
+  const [copyingSetup, setCopyingSetup] = useState(false)
   // Company row saved but its admin login failed: retry reuses this row instead of creating a duplicate
   const [pendingCompanyId, setPendingCompanyId] = useState<string | null>(null)
   // Inline slug errors ("already used") for the create form and the edit panel
@@ -298,6 +307,8 @@ export default function AdminPage() {
     setPtLimitInput(editingCompany.pt_limit != null ? String(editingCompany.pt_limit) : '')
     setPartnerLimitInput(String(editingCompany.partner_limit ?? 2))
     setPartnerWordInput(editingCompany.partner_word ?? '')
+    setEditCopyFrom('')
+    setEditCopyPlan(null)
     setResetTarget(null)
     setResetPasswordValue('')
   }, [editingCompany?.id])
@@ -451,6 +462,71 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
   // companies.owner_word exists (supabase/migrations/20261212120000_owner_word.sql): companies are read with *
   const ownerWordColumn = companies.some(c => 'owner_word' in c)
 
+  // ---- Copy setup from (12 Dec, lib/company-setup.ts) ----
+  const newCopySource = newCopyFrom ? companies.find(c => c.id === newCopyFrom) ?? null : null
+  // Create company: picking a company fills the form's type, country, currencies and owner word from it (still editable)
+  const pickNewCopyFrom = (id: string) => {
+    setNewCopyFrom(id)
+    setNewCopyPlan(null)
+    const src = companies.find(c => c.id === id)
+    if (!src) return
+    const country = normalizeCountry(src.country)
+    const currency = normalizeCurrency(src.currency || currencyForCountry(country))
+    setNewCompany(n => ({
+      ...n,
+      company_type: companyType(src), business_type: businessType(src.business_type),
+      country, login_phone_country: country, currency,
+      multi_country_enabled: !!src.multi_country_enabled,
+      allowed_currencies: withBase(src.allowed_currencies || [currency], currency),
+      owner_word: src.owner_word || '',
+    }))
+    loadRelatedPlan(supabase, id, null).then(setNewCopyPlan).catch(() => setNewCopyPlan(null))
+  }
+  // Edit: picking shows what would change; "Copy" saves those settings straight away and adds belts / activities /
+  // the absence message the company doesn't have. Other unsaved edits in the panel are kept.
+  const editCopySource = editingCompany && editCopyFrom ? companies.find(c => c.id === editCopyFrom) ?? null : null
+  const editCopyFields = editingCompany && editCopySource
+    ? setupFields(editCopySource, companies.find(c => c.id === editingCompany.id) ?? editingCompany) : null
+  const editCopyChanges = editingCompany && editCopyFields
+    ? setupChanges(editCopyFields, companies.find(c => c.id === editingCompany.id) ?? editingCompany) : []
+  const pickEditCopyFrom = (id: string) => {
+    setEditCopyFrom(id)
+    setEditCopyPlan(null)
+    if (id && editingCompany) loadRelatedPlan(supabase, id, editingCompany.id).then(setEditCopyPlan).catch(() => setEditCopyPlan(null))
+  }
+  const handleCopySetup = async () => {
+    if (!editingCompany || !editCopySource || !editCopyFields) return
+    setCopyingSetup(true)
+    const id = editingCompany.id
+    const changed = Object.fromEntries(Object.entries(editCopyFields)
+      .filter(([k]) => k === 'client_settings' ? editCopyChanges.some(c => c.key.startsWith('client_settings.')) : editCopyChanges.some(c => c.key === k)))
+    if (Object.keys(changed).length) {
+      const { data, error } = await supabase.from('companies').update(changed).eq('id', id).select('id')
+      if (error || !data?.length) {
+        setCopyingSetup(false)
+        showToast('Could not copy: ' + (error?.message ?? 'not allowed by database rules'), 'error')
+        return
+      }
+    }
+    const r = await copyRelated(supabase, editCopySource.id, id)
+    setCopyingSetup(false)
+    const merged = { ...changed } as Partial<Company>
+    setCompanies(prev => prev.map(c => c.id === id ? { ...c, ...merged } : c))
+    setEditingCompany(prev => prev && prev.id === id ? { ...prev, ...merged } : prev)
+    if ('client_limit' in changed) setLimitInput(changed.client_limit ? String(changed.client_limit) : '')
+    if ('pt_limit' in changed) setPtLimitInput(changed.pt_limit != null ? String(changed.pt_limit) : '')
+    if ('partner_limit' in changed) setPartnerLimitInput(String(changed.partner_limit ?? 2))
+    if ('partner_word' in changed) setPartnerWordInput((changed.partner_word as string | null) ?? '')
+    setEditCopyFrom('')
+    setEditCopyPlan(null)
+    const n = editCopyChanges.length
+    const extra = relatedResultText(r)
+    showToast(r.errors.length
+      ? 'Some setup could not be copied: ' + r.errors.join('; ')
+      : `Copied from ${editCopySource.name} ✓ ${[n ? `${n} setting${n === 1 ? '' : 's'}` : '', extra.replace(/^Copied /, '')].filter(Boolean).join(' · ')}`,
+      r.errors.length ? 'error' : 'success')
+  }
+
   const handleCreateCompany = async () => {
     setSaving(true)
     setMessage('')
@@ -519,6 +595,9 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       // they change later (a solo dojo: Mark plan days done off). Only once the column exists.
       ...(companies.some(c => 'client_settings' in c)
         ? { client_settings: clientSettingsToStore(defaultClientSettings({ company_type: newCompany.company_type, business_type: newCompany.business_type })) } : {}),
+      // Copy setup from (12 Dec): limits, switches and client app setup of the picked company. Type, country,
+      // currencies and the owner word come from the form above (filled from it when picked, then editable).
+      ...(newCopySource ? setupFields(newCopySource, newCopySource, { forCreate: true }) : {}),
     }
     const { data: company, error: companyError } = pendingCompanyId
       ? await supabase.from('companies').update(companyFields).eq('id', pendingCompanyId).select().single()
@@ -529,6 +608,14 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       else setMessage('Error: ' + companyError.message)
       setSaving(false)
       return
+    }
+
+    // Copy setup from: add the source's belts, class activities and absence message (only adds; a retry adds nothing twice)
+    let copiedText = ''
+    if (newCopySource) {
+      const r = await copyRelated(supabase, newCopySource.id, company.id)
+      copiedText = relatedResultText(r)
+      if (r.errors.length) showToast('Some setup could not be copied: ' + r.errors.join('; '), 'error')
     }
 
     const response = await fetch('/api/create-user', {
@@ -554,8 +641,10 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
     }
 
     setPendingCompanyId(null)
-    setMessage('Company created successfully!')
+    setMessage('Company created successfully!' + (newCopySource ? ` Setup copied from ${newCopySource.name}${copiedText ? ` (${copiedText.replace(/^Copied /, '')})` : ''}.` : ''))
     showToast('Company created ✓')
+    setNewCopyFrom('')
+    setNewCopyPlan(null)
     setNewCompany({ 
   name: '', 
   email: '', 
@@ -1324,6 +1413,21 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
             {showForm && (
               <div className="bg-gray-900 rounded-2xl p-6 mb-6 space-y-4 border border-gray-800">
                 <h3 className="font-semibold text-white">New Company</h3>
+                {/* Copy setup from (12 Dec): standards are test accounts, listed first */}
+                <div data-testid="copy-from-new">
+                  <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider" htmlFor="new-copy-from">Copy setup from <span className="normal-case text-gray-600">— optional: a standard (test account) or a company set up the same way</span></label>
+                  <select id="new-copy-from" value={newCopyFrom} onChange={e => pickNewCopyFrom(e.target.value)} data-testid="new-copy-from"
+                    className="w-full bg-gray-800 text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm">
+                    <option value="">Don&apos;t copy — start from the defaults</option>
+                    {copySources(companies).map(c => <option key={c.id} value={c.id}>{c.is_test ? 'TEST · ' : ''}{c.name}</option>)}
+                  </select>
+                  {newCopySource && (
+                    <p className="text-xs text-sky-300 mt-1.5" data-testid="new-copy-summary">
+                      Type, country and currencies below are filled from {newCopySource.name}. On Create it also copies the limits, every switch and the client app setup
+                      {newCopyPlan === null ? '…' : relatedText(newCopyPlan) ? `, plus ${relatedText(newCopyPlan)}.` : '.'} Never copied: name, logins, logo, banner, UPI ID, branches, students.
+                    </p>
+                  )}
+                </div>
                 <input type="text" placeholder="Company name"
                   value={newCompany.name}
                   onChange={(e) => {
@@ -1528,6 +1632,52 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                     {/* Edit Panel */}
                     {editingCompany?.id === company.id && (
                       <div className="border-t border-gray-800 px-5 py-5 space-y-4">
+                        {/* Copy setup from (12 Dec, lib/company-setup.ts): shows what changes, saves straight away on Copy */}
+                        <div className="bg-gray-800/50 border border-gray-800 rounded-xl px-4 py-3" data-testid="copy-from-edit">
+                          <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider" htmlFor="edit-copy-from">Copy setup from <span className="normal-case text-gray-600">— saves straight away</span></label>
+                          <select id="edit-copy-from" value={editCopyFrom} onChange={e => pickEditCopyFrom(e.target.value)} data-testid="edit-copy-from"
+                            className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm">
+                            <option value="">Pick a standard or another company…</option>
+                            {copySources(companies, editingCompany.id).map(c => <option key={c.id} value={c.id}>{c.is_test ? 'TEST · ' : ''}{c.name}</option>)}
+                          </select>
+                          {editCopySource && (
+                            <div className="mt-2.5 space-y-2" data-testid="edit-copy-preview">
+                              {editCopyChanges.length === 0 ? (
+                                <p className="text-xs text-gray-400">Settings already match {editCopySource.name}.</p>
+                              ) : (
+                                <>
+                                  <p className="text-xs text-gray-400">{editCopyChanges.length} setting{editCopyChanges.length === 1 ? '' : 's'} change:</p>
+                                  <ul className="text-xs space-y-0.5 max-h-56 overflow-y-auto">
+                                    {editCopyChanges.map(c => (
+                                      <li key={c.key} className="flex justify-between gap-3" data-testid="edit-copy-change">
+                                        <span className="text-gray-300">{c.label}</span>
+                                        <span className="shrink-0"><span className="text-gray-500">{c.from}</span> <span className="text-gray-600">→</span> <span className="text-white">{c.to}</span></span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </>
+                              )}
+                              {editCopyPlan === null ? (
+                                <p className="text-xs text-gray-500">Checking belts, activities and messages…</p>
+                              ) : (
+                                <>
+                                  {relatedText(editCopyPlan) && <p className="text-xs text-sky-300">Also adds {relatedText(editCopyPlan)}.</p>}
+                                  {[editCopyPlan.beltsSkipped && `Belts: ${editingCompany.name} ${editCopyPlan.beltsSkipped}.`, editCopyPlan.templateSkipped && `Absence message: ${editingCompany.name} ${editCopyPlan.templateSkipped}.`]
+                                    .filter(Boolean).map(t => <p key={t as string} className="text-xs text-gray-500">{t}</p>)}
+                                </>
+                              )}
+                              <p className="text-[11px] text-gray-600">Never copied: name, contact, slug, logo, banner, UPI ID, notes, trial, test account, logins, branches, students. Nothing is deleted.</p>
+                              <div className="flex gap-2">
+                                <button type="button" onClick={handleCopySetup} data-testid="edit-copy-go"
+                                  disabled={copyingSetup || editCopyPlan === null || (editCopyChanges.length === 0 && !relatedText(editCopyPlan))}
+                                  className="text-xs bg-orange-500 hover:bg-orange-600 text-white font-semibold px-3 py-1.5 rounded-xl transition disabled:opacity-40">
+                                  {copyingSetup ? 'Copying…' : `Copy from ${editCopySource.name}`}
+                                </button>
+                                <button type="button" onClick={() => pickEditCopyFrom('')} className="text-xs text-gray-400 hover:text-white px-2">Cancel</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Company Name</label>
