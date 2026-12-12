@@ -20,4 +20,4 @@ alter table public.companies add column if not exists sensei_logins_enabled bool
 select column_name, data_type, column_default from information_schema.columns
 where table_schema = 'public' and table_name = 'companies' and column_name = 'sensei_logins_enabled';
 
--- Run on: Dev (nnxrmaiinbmxfwzefbwx) 12 Dec 2026 by Anand. Mumbai: not yet (run when this ships to main).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 12 Dec 2026 by Anand. Mumbai (nptxjfvkqjuekgkspemu) 12 Dec 2026 by Anand (checked: 4 columns, solo dojo default, 2 branch rules, limit trigger).

@@ -80,4 +80,4 @@ commit;
 --   select policyname, with_check from pg_policies where tablename = 'branches' and policyname in ('iso branches insert', 'iso branches update');
 --   → both mention owner_manages_branches
 --
--- Run on: Dev (nnxrmaiinbmxfwzefbwx) 12 Dec 2026 by Anand. Mumbai: not yet (run when this ships to main).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 12 Dec 2026 by Anand. Mumbai (nptxjfvkqjuekgkspemu) 12 Dec 2026 by Anand (checked: 4 columns, solo dojo default, 2 branch rules, limit trigger).
