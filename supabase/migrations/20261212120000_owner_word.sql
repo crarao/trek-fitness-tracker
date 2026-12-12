@@ -51,4 +51,4 @@ where table_schema = 'public' and table_name = 'companies' and column_name = 'ow
 -- Check: true
 select pg_get_functiondef('public.client_setting(text)'::regprocedure) like '%martial_arts%' as solo_dojo_default;
 
--- Run on: not yet (written 12 Dec 2026).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 12 Dec 2026 by Anand. Mumbai: not yet (run when this ships to main).
