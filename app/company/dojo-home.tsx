@@ -46,6 +46,7 @@ type Props<S extends DojoStudent> = {
   companyName: string
   logoUrl: string
   roleLabel: string                  // "Owner" / "Master" / "Partner" ('' until known)
+  subLine?: string                   // the line under the name, from page.tsx staffSubline (drops a repeated company name for a solo master)
   soloCompany?: boolean              // individual coach / master: the owner's own name is left off "by …" lines
   ownerName?: string                 // full name ("Grand Master"): shown big, "DSSKA · Owner" below; '' = the dojo name big
   photoUrl?: string | null           // own photo (Settings → Your photo): shown instead of the dojo logo in the header
@@ -380,7 +381,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
           )}
           <div className="flex-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-white truncate">{p.ownerName || p.companyName || 'CoachBoard'}</h1>
-            {p.roleLabel && <p className="text-xs text-gray-400 truncate" data-testid="signed-in-as">{p.ownerName ? `${p.companyName || 'CoachBoard'} · ${p.roleLabel}` : p.roleLabel}</p>}
+            {p.roleLabel && <p className="text-xs text-gray-400 truncate" data-testid="signed-in-as">{p.subLine ?? (p.ownerName ? `${p.companyName || 'CoachBoard'} · ${p.roleLabel}` : p.roleLabel)}</p>}
           </div>
           <button type="button" aria-label="Manage menu" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}
             className="w-11 h-11 flex-shrink-0 rounded-xl border border-gray-700 text-gray-300 hover:border-gray-500 hover:text-white flex items-center justify-center text-xl leading-none">
