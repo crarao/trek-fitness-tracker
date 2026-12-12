@@ -10,6 +10,7 @@ const standard = {
   client_module_enabled: true, ai_plans_enabled: false, ai_diet_enabled: false, ai_insights_enabled: false,
   feedback_enabled: false, session_notes_enabled: true, staff_photos_enabled: true, membership_reports_enabled: false,
   grading_enabled: true, client_settings: { client_login: true },
+  owner_branches_enabled: true, branch_limit: 3,
   // never copied
   slug: 'std', upi_id: 'x@upi', logo_url: 'l', notes: 'n', is_active: false, trial_end: '2026-12-31',
 }
@@ -19,6 +20,7 @@ const target = {
   partner_word: null, owner_word: null, client_module_enabled: true, ai_plans_enabled: true, ai_diet_enabled: true,
   ai_insights_enabled: false, feedback_enabled: false, session_notes_enabled: true, staff_photos_enabled: false,
   membership_reports_enabled: false, grading_enabled: false, client_settings: {},
+  owner_branches_enabled: false, branch_limit: null,
   slug: 'newdojo', upi_id: null, logo_url: null, notes: null, is_active: true, trial_end: '2027-01-01',
 }
 
@@ -28,6 +30,9 @@ assert.equal(f.company_type, 'coach')
 assert.equal(f.partner_word, 'Manager')
 assert.equal(f.owner_word, 'Master')
 assert.equal(f.client_limit, 60)
+assert.equal(f.owner_branches_enabled, true)
+assert.equal(f.branch_limit, 3)
+assert.ok(setupChanges(f, target).some(c => c.key === 'branch_limit' && c.from === 'no limit' && c.to === '3'))
 assert.equal(f.grading_enabled, true)
 for (const k of ['slug', 'upi_id', 'logo_url', 'notes', 'is_active', 'trial_end', 'name', 'id', 'is_test']) assert.ok(!(k in f), k)
 // Client app setup: every switch stored, the source's effective values (its stored over the solo dojo defaults)

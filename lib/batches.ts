@@ -94,6 +94,35 @@ export function nameTaken(rows: { id: string; name: string }[], name: string, ex
   return rows.some(r => r.id !== exceptId && tidyName(r.name).toLowerCase() === n)
 }
 
+// ---- Owner can add branches (12 Dec; companies.owner_branches_enabled + branch_limit,
+// supabase/migrations/20261212140000_owner_branches.sql). The limit counts ACTIVE branches; null = no limit.
+// The database trigger enforce_branch_limit refuses the owner past it with the same wording.
+
+// A limit typed in Super Admin: '' = no limit; else a whole number 0–99 (null = not valid)
+export function parseBranchLimit(text: string): { ok: boolean; value: number | null } {
+  const t = text.trim()
+  if (!t) return { ok: true, value: null }
+  if (!/^\d{1,2}$/.test(t)) return { ok: false, value: null }
+  return { ok: true, value: Number(t) }
+}
+
+export function branchLimitReached(active: number, limit: number | null | undefined): boolean {
+  return limit !== null && limit !== undefined && active >= limit
+}
+
+export function branchLimitText(limit: number | null | undefined): string {
+  const n = limit ?? 0
+  return `Your plan allows ${n} active branch${n === 1 ? '' : 'es'}. Contact CoachBoard to add more.`
+}
+
+// The line above the list: super admin sees the pricing note and the owner's limit, the owner their count
+export function branchCountText(active: number, limit: number | null | undefined, ownerMode: boolean): string {
+  const count = `${active} active branch${active === 1 ? '' : 'es'}`
+  const lim = limit === null || limit === undefined ? '' : ` of ${limit}`
+  if (ownerMode) return `${active}${lim} active branch${(limit ?? active) === 1 ? '' : 'es'}. Archive one you no longer use; it can be restored.`
+  return `${count}${lim ? ` (owner's limit ${limit})` : ''}. The owner and partners add batches inside them.`
+}
+
 // What's wrong with a batch before saving ('' = fine)
 export function batchProblem(b: { name: string; days: string[]; start_time: string; end_time: string }): string {
   if (!tidyName(b.name)) return 'Add a name for the batch (e.g. Juniors).'

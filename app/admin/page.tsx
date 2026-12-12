@@ -13,6 +13,7 @@ import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTy
 import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
 import { dojoPtLimitWarning } from '@/lib/pt-limit'
 import BranchesEditor from '@/app/branches-editor'
+import { parseBranchLimit } from '@/lib/batches'
 import BeltsEditor from '@/app/belts-editor'
 import SubscriptionPaymentsEditor from '@/app/subscription-payments-editor'
 import MoneyTab from '@/app/admin/money-tab'
@@ -54,6 +55,8 @@ type Company = {
   partner_word?: string | null    // the gym's word for a partner login, e.g. "Manager" (null = "Partner"; 8 Dec, #125)
   owner_word?: string | null      // the owner's title in the header (null = "Owner", "Master" for a solo dojo; 12 Dec)
   sensei_logins_enabled?: boolean | null // solo dojo: the master may add senseis (12 Dec; absent before its SQL)
+  owner_branches_enabled?: boolean | null // the owner adds their own branches (12 Dec; supabase/migrations/20261212140000_owner_branches.sql)
+  branch_limit?: number | null            // most active branches the owner may have (null = no limit)
   country: string | null          // home country (IN | AE | US | CA)
   currency?: string | null        // base currency; always one of allowed_currencies
   multi_country_enabled?: boolean | null  // clients from several countries / currencies (absent before db/2026-11-01-multi-country.md)
@@ -769,6 +772,11 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('owner_word' in editingCompany ? { owner_word: (editingCompany.owner_word || '').trim().replace(/\s+/g, ' ') || null } : {}),
         // Sensei logins (12 Dec): only means something for a solo dojo; once its column exists
         ...('sensei_logins_enabled' in editingCompany ? { sensei_logins_enabled: !!editingCompany.sensei_logins_enabled } : {}),
+        // Owner can add branches + branch limit (12 Dec), once their columns exist
+        ...('owner_branches_enabled' in editingCompany ? {
+          owner_branches_enabled: !!editingCompany.owner_branches_enabled,
+          branch_limit: editingCompany.branch_limit ?? null,
+        } : {}),
         // Only when the super admin changed it: an empty value shows as General but stays empty until picked
         ...(editingCompany.business_type !== companies.find(c => c.id === editingCompany.id)?.business_type
           ? { business_type: businessType(editingCompany.business_type) } : {}),
@@ -1876,11 +1884,36 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </div>
                         )}
 
-                        {/* Branches (dojos, #77): super admin only, pricing is per branch. Saves straight away (not with Save Changes) */}
+                        {/* Branches (dojos, #77): super admin, pricing is per branch; saves straight away (not with Save Changes).
+                            12 Dec: "Owner can add branches" + branch limit (saved with Save Changes) let the owner add their own */}
                         {isDojo(editingCompany.business_type) && (
                           <div>
                             <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Branches <span className="normal-case text-gray-600">— save straight away</span></label>
-                            <BranchesEditor companyId={editingCompany.id} onSaved={(text, kind) => { showToast(text, kind); fetchBranchCounts() }} />
+                            {'owner_branches_enabled' in editingCompany && (
+                              <div className="mb-2 space-y-2">
+                                <SwitchRow label="Owner can add branches" testId="edit-owner-branches"
+                                  help={editingCompany.owner_branches_enabled
+                                    ? 'The owner adds, renames and archives branches on Branches & batches (not managers or senseis). Saved with Save Changes.'
+                                    : 'Only you add branches (pricing per branch). Saved with Save Changes.'}
+                                  on={!!editingCompany.owner_branches_enabled} onText="OWNER" offText="ONLY YOU"
+                                  onClick={() => setEditingCompany({ ...editingCompany, owner_branches_enabled: !editingCompany.owner_branches_enabled })} />
+                                {editingCompany.owner_branches_enabled && (
+                                  <div>
+                                    <label className="text-xs text-gray-500 mb-1 block" htmlFor="edit-branch-limit">Branch limit (active branches; empty = no limit)</label>
+                                    <input id="edit-branch-limit" data-testid="edit-branch-limit" inputMode="numeric" maxLength={2} placeholder="No limit"
+                                      value={editingCompany.branch_limit ?? ''}
+                                      onChange={e => {
+                                        const v = parseBranchLimit(e.target.value)
+                                        if (v.ok) setEditingCompany({ ...editingCompany, branch_limit: v.value })
+                                      }}
+                                      className="w-32 bg-gray-800 text-white rounded-xl px-4 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+                                    <p className="text-xs text-gray-500 mt-1">Archived branches don&apos;t count. You can always add more here yourself.</p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            <BranchesEditor companyId={editingCompany.id} onSaved={(text, kind) => { showToast(text, kind); fetchBranchCounts() }}
+                              limit={editingCompany.owner_branches_enabled ? editingCompany.branch_limit ?? null : null} />
                           </div>
                         )}
 

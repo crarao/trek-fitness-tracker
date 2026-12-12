@@ -2,7 +2,7 @@
 // No test framework needed (uses the TypeScript compiler already in devDependencies):
 //   npx tsc scripts/check-batches.ts --outDir /tmp/cb --module commonjs --target es2020 --skipLibCheck && node /tmp/cb/scripts/check-batches.js
 
-import { daysLabel, timeLabel, timeRange, batchWhen, homeBatchLine, sortBatches, nameTaken, batchProblem, sortDays } from '../lib/batches'
+import { daysLabel, timeLabel, timeRange, batchWhen, homeBatchLine, sortBatches, nameTaken, batchProblem, sortDays, parseBranchLimit, branchLimitReached, branchLimitText, branchCountText } from '../lib/batches'
 
 let failed = 0
 const check = (label: string, value: unknown, expected: unknown) => {
@@ -55,6 +55,23 @@ check('batch ok', batchProblem({ name: 'Juniors', days: ['Mon'], start_time: '18
 check('batch no name', batchProblem({ name: ' ', days: ['Mon'], start_time: '', end_time: '' }), 'Add a name for the batch (e.g. Juniors).')
 check('batch no days', batchProblem({ name: 'Juniors', days: [], start_time: '', end_time: '' }), 'Pick at least one day.')
 check('batch end before start', batchProblem({ name: 'Juniors', days: ['Mon'], start_time: '19:00', end_time: '18:00' }), 'The end time must be after the start time.')
+
+console.log('\n6. Owner can add branches: limit (12 Dec)')
+check('empty limit = no limit', parseBranchLimit(' '), { ok: true, value: null })
+check('limit 3', parseBranchLimit('3'), { ok: true, value: 3 })
+check('limit 0', parseBranchLimit('0'), { ok: true, value: 0 })
+check('not a number', parseBranchLimit('2a').ok, false)
+check('three digits refused', parseBranchLimit('100').ok, false)
+check('no limit never reached', branchLimitReached(40, null), false)
+check('under the limit', branchLimitReached(1, 2), false)
+check('at the limit', branchLimitReached(2, 2), true)
+check('limit 0', branchLimitReached(0, 0), true)
+check('limit text, 1', branchLimitText(1), 'Your plan allows 1 active branch. Contact CoachBoard to add more.')
+check('limit text, 3', branchLimitText(3), 'Your plan allows 3 active branches. Contact CoachBoard to add more.')
+check('owner count', branchCountText(2, 3, true), '2 of 3 active branches. Archive one you no longer use; it can be restored.')
+check('owner count, no limit', branchCountText(1, null, true), '1 active branch. Archive one you no longer use; it can be restored.')
+check('super admin count', branchCountText(2, 3, false), "2 active branches (owner's limit 3). The owner and partners add batches inside them.")
+check('super admin, no limit', branchCountText(1, null, false), '1 active branch. The owner and partners add batches inside them.')
 
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll checks passed')
 if (failed) process.exit(1)

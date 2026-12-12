@@ -31,6 +31,8 @@ export const SETUP_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   { key: 'partner_word', label: 'Manager is called', kind: 'word' },
   { key: 'owner_word', label: 'Owner is called', kind: 'word' },
   { key: 'sensei_logins_enabled', label: 'Sensei logins (solo dojo)', kind: 'bool' },
+  { key: 'owner_branches_enabled', label: 'Owner can add branches', kind: 'bool' },
+  { key: 'branch_limit', label: 'Branch limit', kind: 'limit' },
   { key: 'client_module_enabled', label: 'Training module', kind: 'bool' },
   { key: 'ai_plans_enabled', label: 'AI plans', kind: 'bool' },
   { key: 'ai_diet_enabled', label: 'AI diet chart', kind: 'bool' },
