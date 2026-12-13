@@ -294,4 +294,4 @@ commit;
 -- DSSKA (by hand afterwards, Super Admin → Companies → DSSKA → Plan, not SQL): School S, price ₹2,750, bonus 20,
 -- founding ticked, note "Founding dojo: S ₹2,750 / 80, M ₹3,749 / 160, L ₹4,749 / 260". Read the confirm sheet first.
 --
--- Run on: (not yet)
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 13 Dec 2026 — checks passed (6 plans, 8 Legacy rows, switches unchanged). Mumbai: not yet.
