@@ -10,7 +10,7 @@ import { type PhoneCountry, validLocalDigits, loginEmailFor, staffLogin, isPhone
 import CountryCodePicker from '@/app/country-code-picker'
 import { AI_FEATURES, AI_COST_ALERT_INR, USD_TO_INR, inr } from '@/lib/ai-pricing'
 import { type CompanyType, COMPANY_TYPES, companyType, isCoachCompany, companyTypeLabel, managersAllowed, isSoloDojo, defaultOwnerWord } from '@/lib/company-type'
-import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo } from '@/lib/labels'
+import { type BusinessType, BUSINESS_TYPES, businessType, businessTypeLabel, isDojo, studentLoginsOffered } from '@/lib/labels'
 import { dojoPtLimitWarning } from '@/lib/pt-limit'
 import BranchesEditor from '@/app/branches-editor'
 import { parseBranchLimit } from '@/lib/batches'
@@ -2237,6 +2237,13 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             consultation. /admin is super admin only (proxy.ts), so owners / partners / coaches never see it;
                             the database enforces the same switches (public.client_setting, db/2026-11-19-client-view.md). */}
                         {(() => {
+                          // Martial arts (dojos, solo masters, 13 Dec): students never get a login, so there is no client app to set up
+                          if (!studentLoginsOffered(editingCompany.business_type as string | null | undefined)) return (
+                            <div className="border-t border-gray-800 pt-4" data-testid="client-app-none">
+                              <p className="text-sm text-white font-medium">Client app</p>
+                              <p className="text-xs text-gray-500 mt-0.5">Martial arts: students are added without a login, so there is no client app to set up. Students added earlier with a login keep it.</p>
+                            </div>
+                          )
                           const ready = 'client_settings' in editingCompany
                           const cs = getClientSettings(editingCompany)
                           return (

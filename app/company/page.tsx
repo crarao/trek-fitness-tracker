@@ -20,7 +20,7 @@ import { isCovering } from '@/lib/coach-today'
 import { isCoachCompany, noStaffCoaches, managersAllowed, ownerWord } from '@/lib/company-type'
 import { staffHeader, staffSubline } from '@/lib/owner-name'
 import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
-import { memberWord, isDojo, staffWord, ptWord } from '@/lib/labels'
+import { memberWord, isDojo, staffWord, ptWord, studentLoginsOffered } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, type TrainingType } from '@/lib/clientSettings'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions, defaultBeltId, beltsById } from '@/lib/belts'
@@ -785,6 +785,8 @@ export default function CompanyAdminPage() {
   // Existing phone logins keep working (lib/phone.ts, login page).
   const newClientLogin = (): { kind: 'email' | 'username'; email: string; shown: string } | { kind: 'none' } | { kind: 'bad-email' } | { kind: 'bad-username'; problem: string } => {
     const place = newClientPlace()
+    // Martial arts: students never get a login (lib/labels.ts studentLoginsOffered)
+    if (!studentLoginsOffered(businessType)) return { kind: 'none' }
     const u = normalizeUsername(newClient.username)
     if (u) {
       const problem = usernameProblem(u)
@@ -2786,7 +2788,7 @@ export default function CompanyAdminPage() {
                     className={`${loginMethod(newClientPlace().country) === 'phone' ? 'col-span-2 ' : ''}bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600`} />
                 )}
                 {/* Email: outside India only, and only as a login when no username is given (India: username or no login) */}
-                {loginMethod(newClientPlace().country) !== 'phone' ? (
+                {loginMethod(newClientPlace().country) !== 'phone' && studentLoginsOffered(businessType) ? (
                   <input type="email" placeholder="Email (optional)"
                     value={newClient.email}
                     onChange={e => setNewClient({ ...newClient, email: e.target.value })}
@@ -2941,6 +2943,8 @@ export default function CompanyAdminPage() {
                     )}
                   </>
                 )}
+                {/* Login: not for martial arts students (studentLoginsOffered, 13 Dec) */}
+                {studentLoginsOffered(businessType) && <>
                 <div className="col-span-2">
                   <label className="text-xs text-gray-500 mb-1 block">Login (optional) · username + password</label>
                   <UsernameField value={newClient.username} fullName={newClient.full_name}
@@ -2970,6 +2974,7 @@ export default function CompanyAdminPage() {
                     return `No login: you enter their sessions and share progress. Give them a login any time from their page → ⋯ → Create login.`
                   })()}
                 </p>
+                </>}
                 {datesColumns && (
                   // Past member (already left): Left on instead of a fee plan; saved archived, outside the limits
                   <label className="col-span-2 flex items-center gap-2 cursor-pointer">

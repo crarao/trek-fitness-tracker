@@ -30,7 +30,7 @@ import { weeklyTotals } from '@/lib/weekly-totals'
 import { beforeYouStart, isCovering } from '@/lib/coach-today'
 import { workoutTimeLabel } from '@/lib/today-schedule'
 import { noStaffCoaches, showMarkerName } from '@/lib/company-type'
-import { memberWord, staffWord, isDojo } from '@/lib/labels'
+import { memberWord, staffWord, isDojo, studentLoginsOffered } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, trainingTypeOf, type TrainingType } from '@/lib/clientSettings'
 import { isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions,
@@ -2971,7 +2971,7 @@ const handleResetPassword = async () => {
         const menuItem = 'w-full text-left px-4 min-h-[44px] text-sm hover:bg-gray-800 transition flex items-center'
         const loginUser = usernameOf(client?.email)
         const loginText = loginUser ? <>Login: username <span className="text-gray-300">{loginUser}</span></>
-          : isNoLogin(client?.email) ? (isCoach ? 'No login yet' : 'No login yet · ⋯ → Create login')
+          : isNoLogin(client?.email) ? (!studentLoginsOffered(dojoType) ? 'No login' : isCoach ? 'No login yet' : 'No login yet · ⋯ → Create login')
           : isPhoneLogin(client?.email) ? <>Login: phone number <span className="text-gray-300">{displayPhone(client?.phone, country)}</span></>
           : client?.email ? <>Login: email <span className="text-gray-300">{client.email}</span></> : null
         return (
@@ -3015,7 +3015,8 @@ const handleResetPassword = async () => {
                         <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); openEditClient() }}
                           className={`${menuItem} text-orange-400`}>Edit</button>
                         {/* No login yet (coach-run member): Create login instead of Reset password */}
-                        {isNoLogin(client?.email) && (
+                        {/* Martial arts: students never get a login (13 Dec) */}
+                        {isNoLogin(client?.email) && studentLoginsOffered(dojoType) && (
                           <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); setShowResetPassword(false); setShowCreateLogin(!showCreateLogin) }}
                             className={`${menuItem} text-gray-200`}>Create login</button>
                         )}
@@ -3272,7 +3273,7 @@ const handleResetPassword = async () => {
         </div>
       )}
 
-{showCreateLogin && !isCoach && isNoLogin(client?.email) && (
+{showCreateLogin && !isCoach && isNoLogin(client?.email) && studentLoginsOffered(dojoType) && (
   <div className="bg-gray-900 border-b border-gray-800 px-6 py-4">
     <div className="max-w-2xl mx-auto space-y-3">
       <p className="text-xs text-gray-500 uppercase tracking-wider">Create login for {client?.full_name}</p>

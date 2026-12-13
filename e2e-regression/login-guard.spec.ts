@@ -132,7 +132,7 @@ test.describe.serial('Login guards', () => {
     await archiveMember('gymOwner', noLoginId)
   })
 
-  test('R28 normal adds still work: username, email outside India, no login, dojo child, create-login', async ({ as }) => {
+  test('R28 normal adds still work: username, email outside India, no login, dojo child (no login offered), create-login', async ({ as }) => {
     const owner = await as('gymOwner')
     await owner.goto('/company')
     const companyId = await myCompanyId('gymOwner')
@@ -168,6 +168,15 @@ test.describe.serial('Login guards', () => {
     const { rows: c } = await rest('dojoOwner').get<{ email: string }>(`profiles?select=email&id=eq.${child}`)
     expect(c[0]?.email).toMatch(/^student-[a-z0-9]{8}@getcoachboard\.in$/)
     await archiveMember('dojoOwner', child)
+
+    // Martial arts: a student is never given a login (13 Dec): a username on Add, or Create login later, is refused
+    const withLogin = await callApi(dojo, '/api/create-user', {
+      full_name: e2eName('dojo login'), company_id: dojoId, role: 'client', phone: null,
+      username: uname('d'), password: PASSWORD, date_of_birth: '2016-05-01',
+    })
+    expect(withLogin.status, JSON.stringify(withLogin.json)).toBe(400)
+    const later = await callApi(dojo, '/api/create-login', { userId: child, username: uname('e'), password: PASSWORD })
+    expect(later.status, JSON.stringify(later.json)).toBe(400)
   })
 
   // Database-level block (db/2026-11-17-archived-logins-rls.md): with a token taken straight from Supabase Auth
