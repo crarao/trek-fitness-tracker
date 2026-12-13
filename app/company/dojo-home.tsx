@@ -38,7 +38,8 @@ export type DojoStudent = FeeStudent & {
 type ManageKey = 'senseis' | 'managers' | 'revenue' | 'plan' | 'settings'
 
 // What the person logged in may use (owner: everything; a manager by their switches, lib/staff-permissions.ts)
-export type DojoCan = { money: boolean; members: boolean; leads: boolean; training: boolean }
+// fees: companies.fees_enabled (lib/features.ts); off = no Fees to collect card. Missing = on.
+export type DojoCan = { money: boolean; fees?: boolean; members: boolean; leads: boolean; training: boolean }
 const ALL_CAN: DojoCan = { money: true, members: true, leads: true, training: true }
 
 type Props<S extends DojoStudent> = {
@@ -468,8 +469,8 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             </div>
           </div>
 
-          {/* 2. Fees to collect */}
-          <div className="px-4 sm:px-8 pt-3">
+          {/* 2. Fees to collect (not with fees off) */}
+          {can.fees !== false && <div className="px-4 sm:px-8 pt-3">
             <div className={card}>
               <h2 className="text-sm font-semibold text-white">Fees to collect</h2>
               {fees.dueThisWeek.length === 0 && fees.lapsed.length === 0 ? (
@@ -503,7 +504,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                 </>
               )}
             </div>
-          </div>
+          </div>}
 
           {/* 3. Needs attention (only when a row has something) */}
           {attentionHasRows && (

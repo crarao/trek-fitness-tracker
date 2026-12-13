@@ -42,6 +42,7 @@ import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
@@ -111,6 +112,7 @@ type Membership = {
   created_at?: string
   currency?: string | null // the currency it was paid in; never changes once saved
 }
+const NO_MEMBERSHIPS: Membership[] = []
 
 type Plan = {
   id: string
@@ -240,7 +242,11 @@ export default function ClientDetailPage() {
   const [createLogin, setCreateLogin] = useState<{ username: string; password: string; saving: boolean; error: string }>({ username: '', password: '', saving: false, error: '' })
   const [createLoginStatus, setCreateLoginStatus] = useState<UsernameStatus>('empty')
   const [loading, setLoading] = useState(true)
-  const [memberships, setMemberships] = useState<Membership[]>([])
+  const [membershipsRaw, setMemberships] = useState<Membership[]>([])
+  // Fees off (companies.fees_enabled, lib/features.ts; 13 Dec): no memberships shown or used anywhere on this page
+  // (the database gives none either; a coach / manager status RPC can still return old rows, so they are dropped here)
+  const fees = feesOn((client as { companies?: FeatureCompany } | null)?.companies)
+  const memberships = fees ? membershipsRaw : NO_MEMBERSHIPS
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [showEditClient, setShowEditClient] = useState(false)
   const [editClientForm, setEditClientForm] = useState({
@@ -466,7 +472,7 @@ export default function ClientDetailPage() {
   // Until the viewer has loaded: allowed (the database refuses anyway; avoids buttons flickering in).
   const [viewerAccess, setViewerAccess] = useState<{ role: string; perms: unknown } | null>(null)
   const vcan = (key: PermissionKey) => !viewerAccess || viewerAccess.role === 'coach' || staffCan(viewerAccess.role, viewerAccess.perms, key)
-  const canMoney = !isCoach && vcan('money')
+  const canMoney = fees && !isCoach && vcan('money')
   const canMembers = !isCoach && vcan('members')
   const canTraining = vcan('training')
   // Archive sheet (Left on, default today); only once profiles.left_on exists
@@ -3161,8 +3167,8 @@ const handleResetPassword = async () => {
               {savingEdit ? 'Saving...' : multiCountry ? 'Save Details' : 'Save Name / Phone'}
             </button>
 
-            {/* Membership */}
-            <div className="border-t border-gray-800 pt-4 space-y-3">
+            {/* Membership (not with fees off) */}
+            {fees && <div className="border-t border-gray-800 pt-4 space-y-3">
               <div className="flex justify-between items-center">
                 <p className="text-xs text-gray-500 uppercase tracking-wider">Membership</p>
                 {memberships[0] && (
@@ -3260,7 +3266,7 @@ const handleResetPassword = async () => {
                   {savingMembership ? 'Saving...' : 'Save correction'}
                 </button>
               )}
-            </div>
+            </div>}
 
           </div>
         </div>
@@ -3331,8 +3337,9 @@ const handleResetPassword = async () => {
   </div>
 )}
 
-      {/* Stats (PT clients with the Train tabs see activities / minutes in Progress instead) */}
-      {!(client?.client_type === 'pt' && trainModule) && (
+      {/* Stats (PT clients with the Train tabs see activities / minutes in Progress instead; a member's plan cards
+          not with fees off) */}
+      {!(client?.client_type === 'pt' && trainModule) && (fees || client?.client_type === 'pt') && (
       <div className="max-w-2xl mx-auto px-6 pt-5 grid grid-cols-2 gap-3 mb-2">
         {client?.client_type === 'pt' ? (
           <>
@@ -4302,7 +4309,7 @@ const handleResetPassword = async () => {
   <div className="space-y-4">
 
     {/* Membership card — PT only (regular members see this in stat cards at top) */}
-    {client?.client_type === 'pt' && (
+    {client?.client_type === 'pt' && fees && (
       <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3">
         <p className="text-xs text-gray-500 uppercase tracking-wider">Membership</p>
         {memberships.length === 0 ? (

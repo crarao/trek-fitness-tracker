@@ -15,6 +15,9 @@
 --   * restrictive rule "iso memberships fees": with fees off, memberships give nothing to anyone but super admin.
 --     The money build's tables (fee_receipts, cash_handovers, …) add the same rule when they are created;
 --     cash_handovers and the cross-staff fee_receipts reads also need my_collections_on().
+--   * gym_membership_status() / extend_membership_end() (manager without money) also give nothing with fees off
+--     (same bodies as 20261208120000_manager_permissions.sql plus the fees check). pt_membership_status() (coaches)
+--     is unchanged; the coach screens drop it with fees off.
 --   * plan_catalogue: the plans (features + limits + price in paise), edited in Super Admin.
 --   * company_plans: a company's plan over time; one open row (ends_on null) per company; never deleted.
 --   * apply_company_plan(…): super admin only, all at once: closes the open row, opens a new one and copies the
@@ -68,6 +71,40 @@ do $$ begin
   create policy "iso memberships fees" on public.memberships as restrictive for all to authenticated
     using ((select public.my_fees_on())) with check ((select public.my_fees_on()));
 exception when duplicate_object then null; end $$;
+
+-- The two manager functions (20261208120000_manager_permissions.sql, same bodies) also give nothing with fees off.
+-- pt_membership_status() (coaches: plan + dates, no amounts) is left as it is; the coach screens skip it with fees off.
+create or replace function public.gym_membership_status()
+returns table (id uuid, profile_id uuid, plan_type text, start_date date, end_date date, currency text, created_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.profile_id, m.plan_type, m.start_date, m.end_date, m.currency, m.created_at
+  from public.memberships m
+  where public.get_my_role() in ('company_admin', 'partner')
+    and m.company_id = public.get_my_company_id()
+    and public.my_fees_on()
+  order by m.start_date desc, m.created_at desc
+$$;
+revoke all on function public.gym_membership_status() from public, anon;
+grant execute on function public.gym_membership_status() to authenticated;
+
+create or replace function public.extend_membership_end(p_membership_id uuid, p_end_date date)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  v_old date;
+begin
+  if coalesce(public.get_my_role(), '') not in ('company_admin', 'partner') or not public.staff_can('members')
+     or not public.my_fees_on() then
+    raise exception 'Not allowed';
+  end if;
+  select end_date into v_old from public.memberships
+   where id = p_membership_id and company_id = public.get_my_company_id();
+  if not found then raise exception 'Membership not found'; end if;
+  if p_end_date is null or p_end_date < v_old then raise exception 'The new end date must be later'; end if;
+  update public.memberships set end_date = p_end_date where id = p_membership_id;
+  return true;
+end $$;
+revoke all on function public.extend_membership_end(uuid, date) from public, anon;
+grant execute on function public.extend_membership_end(uuid, date) to authenticated;
 
 -- ── 2. plan_catalogue ────────────────────────────────────────────────────────────────────────────
 create table if not exists public.plan_catalogue (

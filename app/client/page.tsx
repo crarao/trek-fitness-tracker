@@ -16,6 +16,7 @@ import { estimateKcal, kcalText, thisWeekMonday, doneDayNotes } from '@/lib/calo
 import { weeklyTotals } from '@/lib/weekly-totals'
 import dynamic from 'next/dynamic'
 import { workoutTimeLabel } from '@/lib/today-schedule'
+import { feesOn } from '@/lib/features'
 import { getClientSettings, isSelfTraining, isMembershipOnly, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
 import { ownPlanOn } from '@/lib/self-training'
 import { staffWord } from '@/lib/labels'
@@ -595,7 +596,8 @@ const handleChangePassword = async () => {
           </button>
         </div>
         <div className="max-w-2xl mx-auto px-4 py-5 space-y-4">
-          <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
+          {/* Fees off (lib/features.ts): no membership card */}
+          {feesOn(profile.companies) && <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
             <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">My Membership</p>
             {membership ? (
               <>
@@ -616,7 +618,7 @@ const handleChangePassword = async () => {
             ) : (
               <p className="text-sm text-gray-500 italic">No membership on record yet. Please ask at the front desk.</p>
             )}
-          </div>
+          </div>}
           <p className="text-xs text-gray-500 px-1" data-testid={membershipOnly ? 'membership-only-note' : undefined}>
             {membershipOnly ? 'Want a training plan? Ask at the front desk about PT or self-training.' : 'Your coach keeps track of your training. Talk to them about your plan.'}
           </p>

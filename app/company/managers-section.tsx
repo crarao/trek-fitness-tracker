@@ -32,16 +32,17 @@ type Props = {
   word: string       // "Manager"
   words: string      // "Managers"
   onToast: (text: string, kind?: 'success' | 'error') => void
+  fees?: boolean     // companies.fees_enabled (lib/features.ts); off = no "See money" switch (its saved value is kept)
 }
 
 const box = 'bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600'
 // A new manager starts with everything but money (the usual reason to add one: front desk, branch manager)
 const NEW_DEFAULT: Record<PermissionKey, boolean> = { money: false, members: true, leads: true, coaches: true, training: true }
 
-function Switches({ value, onChange, disabled }: { value: Record<PermissionKey, boolean>; onChange: (v: Record<PermissionKey, boolean>) => void; disabled?: boolean }) {
+function Switches({ value, onChange, disabled, fees = true }: { value: Record<PermissionKey, boolean>; onChange: (v: Record<PermissionKey, boolean>) => void; disabled?: boolean; fees?: boolean }) {
   return (
     <ul className="space-y-1">
-      {PERMISSIONS.map(p => (
+      {PERMISSIONS.filter(p => fees || p.key !== 'money').map(p => (
         <li key={p.key}>
           <label className="flex items-start gap-3 py-1.5 cursor-pointer">
             <input type="checkbox" checked={value[p.key]} disabled={disabled} data-testid={`perm-${p.key}`}
@@ -58,7 +59,7 @@ function Switches({ value, onChange, disabled }: { value: Record<PermissionKey, 
   )
 }
 
-export default function ManagersSection({ companyId, country, partnerLimit, word, words, onToast }: Props) {
+export default function ManagersSection({ companyId, country, partnerLimit, word, words, onToast, fees = true }: Props) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState<Manager[] | null>(null)
   const [permsColumn, setPermsColumn] = useState(false)
@@ -222,7 +223,7 @@ export default function ManagersSection({ companyId, country, partnerLimit, word
                       )}
                       {editing?.id === m.id && (
                         <div className="mt-3 border-t border-gray-700 pt-3">
-                          <Switches value={editing.perms} onChange={perms => setEditing({ ...editing, perms })} disabled={editing.saving} />
+                          <Switches value={editing.perms} onChange={perms => setEditing({ ...editing, perms })} disabled={editing.saving} fees={fees} />
                           <div className="flex gap-2 mt-2">
                             <button type="button" onClick={() => setEditing(null)} className="flex-1 text-sm py-2 rounded-lg bg-gray-700 text-white">Cancel</button>
                             <button type="button" data-testid="manager-access-save" onClick={savePerms} disabled={editing.saving}
@@ -278,7 +279,7 @@ export default function ManagersSection({ companyId, country, partnerLimit, word
                 {permsColumn && (
                   <div className="pt-1">
                     <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">What they may do</p>
-                    <Switches value={draft.perms} onChange={perms => setDraft({ ...draft, perms })} disabled={saving} />
+                    <Switches value={draft.perms} onChange={perms => setDraft({ ...draft, perms })} disabled={saving} fees={fees} />
                   </div>
                 )}
                 {message && <p className={`text-xs ${message.startsWith('Error') ? 'text-red-400' : 'text-green-400'}`}>{message}</p>}

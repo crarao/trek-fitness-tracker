@@ -21,6 +21,7 @@ import { workoutTimeLabel } from '@/lib/today-schedule'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
 import { HOLD_COLUMNS, groupHolds, notOnHold, type MemberHold } from '@/lib/holds'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 
 type Staff = StaffMember & { role: string; archived_at: string | null }
 type MembershipStatus = { profile_id: string; plan_type: string | null; start_date: string | null; end_date: string | null }
@@ -82,7 +83,7 @@ export default function CoachHomePage() {
     // PT clients, their plans and sessions, and the gym's staff)
     const [profileRes, clientsRes, staffRes, plansRes, sessionsRes, membershipRes, holdRes] = await Promise.all([
       supabase.from('profiles')
-        .select('id, full_name, company_id, companies:company_id(name, logo_url, country, business_type, grading_enabled)')
+        .select('id, full_name, company_id, companies:company_id(*)') // * so fees_enabled is read once its SQL ran
         .eq('id', user.id).single(),
       supabase.from('profiles')
         .select('id, full_name, phone, primary_coach_id, archived_at, client_type, current_rank_id')
@@ -171,7 +172,9 @@ export default function CoachHomePage() {
     setStaff(staffRes as Staff[])
     setPlans((plansRes.data || []) as CoachPlan[])
     setSessions((sessionsRes.data || []) as CoachSession[])
-    setMembershipEnd(Object.fromEntries(((membershipRes.data || []) as MembershipStatus[]).map(m => [m.profile_id, m.end_date])))
+    // Fees off (lib/features.ts): no membership tags
+    setMembershipEnd(!feesOn(profile?.companies as FeatureCompany) ? {}
+      : Object.fromEntries(((membershipRes.data || []) as MembershipStatus[]).map(m => [m.profile_id, m.end_date])))
     setLoading(false)
   }
 

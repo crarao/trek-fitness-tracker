@@ -34,6 +34,7 @@ import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expec
 import DojoHome from './dojo-home'
 import ManagersSection from './managers-section'
 import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 import { placesNotice } from '@/lib/billing-plans'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
@@ -155,6 +156,11 @@ export default function CompanyAdminPage() {
   // a manager (role partner) has what the owner allowed. The database enforces the same switches.
   const [myPerms, setMyPerms] = useState<unknown>(null)
   const can = (key: PermissionKey) => staffCan(myRole, myPerms, key)
+  // Fees switch (companies.fees_enabled, lib/features.ts; 13 Dec plans and tiers). Off = no fee status, fee screens,
+  // fee columns or reminders: everyone not on hold is Active. canFees = fees on and this login may see money.
+  const [fees, setFees] = useState(true)
+  const feesRef = useRef(true)
+  const canFees = fees && can('money')
   // Memberships with amounts (money on) or plan + dates only from rpc('gym_membership_status') (money off)
   const moneyRef = useRef(true)
   // The gym's word for a manager (companies.partner_word, super admin) and how many it may have (partner_limit)
@@ -321,6 +327,8 @@ export default function CompanyAdminPage() {
     setMyPerms(perms)
     const myRoleNow = (profile as { role?: string | null }).role ?? null
     moneyRef.current = staffCan(myRoleNow, perms, 'money')
+    feesRef.current = feesOn((profile as { companies?: FeatureCompany }).companies)
+    setFees(feesRef.current)
     const companyWords = (profile as { companies?: { partner_word?: string | null; partner_limit?: number | null; owner_word?: string | null; company_type?: string | null; business_type?: string | null } | null }).companies
     setManagerWord({ one: partnerWord(companyWords), many: partnerWordPlural(companyWords) })
     // Partner limit 0 (super admin) = no managers: the section is hidden unless manager logins still exist
@@ -474,6 +482,7 @@ export default function CompanyAdminPage() {
   // The gym's memberships: every column (money on), or plan + dates without amounts (a manager without money;
   // rpc('gym_membership_status'), supabase/migrations/20261208120000_manager_permissions.sql). amount_paid is then null.
   const loadMembershipRows = async (cId: string): Promise<{ data: any[] | null; error: unknown }> => {
+    if (!feesRef.current) return { data: [], error: null } // fees off: no memberships anywhere (the database gives none either)
     if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId) // * so memberships.currency is read once it exists
     const { data, error } = await supabase.rpc('gym_membership_status')
     return { data: ((data || []) as object[]).map(m => ({ ...m, amount_paid: null })), error }
@@ -938,6 +947,8 @@ export default function CompanyAdminPage() {
     let membershipSaved = true
     if (past) {
       // Past member: no fee plan
+    } else if (!feesRef.current) {
+      // Fees off: no fee plan, and nothing missing
     } else if (newClient.plan_type && newClient.start_date && newClient.end_date) {
       const { error: mError } = await supabase.from('memberships').insert({
         profile_id: result.userId,
@@ -1003,7 +1014,7 @@ export default function CompanyAdminPage() {
     || (branchFilter === 'none' ? !c.branch_id : c.branch_id === branchFilter)
   const branchClients = clients.filter(inBranch)
   // On hold (open member_holds row) wins over Active / Expiring / Expired (lib/holds.ts memberStatus)
-  const statusOf = (c: Client) => memberStatus(latestMembership(c.memberships), holdMap?.[c.id])
+  const statusOf = (c: Client) => memberStatus(latestMembership(c.memberships), holdMap?.[c.id], new Date(), fees)
   const statusCounts = {
     active: branchClients.filter(c => statusOf(c) === 'active').length,
     expiring: branchClients.filter(c => statusOf(c) === 'expiring').length,
@@ -1632,7 +1643,7 @@ export default function CompanyAdminPage() {
   // solo dojos (12 Dec), not other individual coaches (managersAllowed)
   const managersSection = myRole === 'company_admin' && managersOk && companyId ? (
     <ManagersSection companyId={companyId} country={country} partnerLimit={partnerLimit}
-      word={managerWord.one} words={managerWord.many} onToast={showToast} />
+      word={managerWord.one} words={managerWord.many} onToast={showToast} fees={fees} />
   ) : null
   const subscriptionStatus = !can('money') ? null : trialInfo?.trial_end ? (
         <div className="px-4 sm:px-8 pt-3">
@@ -1738,7 +1749,7 @@ export default function CompanyAdminPage() {
                 <h2 className="font-semibold text-white text-sm sm:text-base">{mw.many} — {companyName}</h2>
               )}
               <div className="flex gap-1 flex-wrap">
-                {(['all', 'active', 'expiring', 'expired', ...(holdMap ? ['on_hold' as const] : [])] as const).map(f => (
+                {(['all', 'active', ...(fees ? ['expiring' as const, 'expired' as const] : []), ...(holdMap ? ['on_hold' as const] : [])] as const).map(f => (
                   <button key={f} onClick={() => setActiveFilter(f)} data-testid={f === 'on_hold' ? 'members-filter-on-hold' : `members-filter-${f}`}
                     className={`text-xs px-2.5 py-1.5 rounded-lg transition font-medium ${
                       activeFilter === f ? 'bg-white text-gray-900' : 'text-gray-500 hover:bg-gray-800 hover:text-white'
@@ -1827,11 +1838,11 @@ export default function CompanyAdminPage() {
               <thead>
                 <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
                   <th className="px-4 sm:px-6 py-3 text-left font-medium">{mw.one}</th>
-                  <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Plan</th>
-                  {can('money') && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>}
-                  <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Start → End</th>
+                  {fees && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Plan</th>}
+                  {canFees && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>}
+                  {fees && <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Start → End</th>}
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Status</th>
-                  <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Days Left</th>
+                  {fees && <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Days Left</th>}
                   <th className="px-3 sm:px-4 py-3 text-right sm:text-left font-medium">Action</th>
                 </tr>
               </thead>
@@ -1909,7 +1920,7 @@ export default function CompanyAdminPage() {
                               {activeFilter !== 'archived' && (
                                 <span className={`sm:hidden inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full leading-none ${statusStyle.badge}`}>
                                   <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
-                                  {m || hold ? statusText : 'No plan'}
+                                  {m || hold || !fees ? statusText : 'No plan'}
                                 </span>
                               )}
 
@@ -1967,20 +1978,20 @@ export default function CompanyAdminPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="hidden sm:table-cell px-4 py-4 text-sm text-gray-300">{m?.plan_type || '—'}</td>
-                      {can('money') && <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
+                      {fees && <td className="hidden sm:table-cell px-4 py-4 text-sm text-gray-300">{m?.plan_type || '—'}</td>}
+                      {canFees && <td className="hidden sm:table-cell px-4 py-4 text-sm font-medium text-white">
                         {m ? formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency)) : '—'}
                       </td>}
-                      <td className="hidden lg:table-cell px-4 py-4 text-sm text-gray-400">
+                      {fees && <td className="hidden lg:table-cell px-4 py-4 text-sm text-gray-400">
                         {m ? `${fmtDate(m.start_date, country)} → ${fmtDate(m.end_date, country)}` : '—'}
-                      </td>
+                      </td>}
                       <td className="hidden sm:table-cell px-4 py-4">
                         {activeFilter === 'archived' ? (
                           <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-gray-800 text-gray-400">
                             <span className="w-1.5 h-1.5 rounded-full bg-gray-500" />
                             Archived
                           </span>
-                        ) : m || hold ? (
+                        ) : m || hold || !fees ? (
                           <span data-testid={hold ? 'row-hold-chip' : undefined} className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${statusStyle.badge}`}>
                             <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
                             {statusText}{holdBack?.overdue ? ' · overdue' : ''}
@@ -1992,7 +2003,7 @@ export default function CompanyAdminPage() {
                           </span>
                         )}
                       </td>
-                      <td className="hidden lg:table-cell px-4 py-4">
+                      {fees && <td className="hidden lg:table-cell px-4 py-4">
                         {days !== null && m ? (
                           <div>
                             <p className={`text-sm font-semibold mb-1 ${statusStyle.days}`}>
@@ -2004,7 +2015,7 @@ export default function CompanyAdminPage() {
                             </div>
                           </div>
                         ) : <span className="text-gray-600 text-sm">—</span>}
-                      </td>
+                      </td>}
                       <td className="px-3 sm:px-4 py-4 text-right sm:text-left whitespace-nowrap" onClick={e => e.stopPropagation()}>
                         {activeFilter === 'archived' ? (!can('members') ? null :
                           <button
@@ -2074,10 +2085,10 @@ export default function CompanyAdminPage() {
               <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Team</p>
               <ul>{gymMenuTeam}</ul>
             </>}
-            {can('money') && <>
+            {(canFees || subscriptionStatus) && <>
               <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Money</p>
               <ul>
-                {gymMenuItem('Revenue & plan breakdown', () => { setGymMenuOpen(false); setShowRevenueDrillIn(true); scrollToGymId('gym-stats') })}
+                {canFees && gymMenuItem('Revenue & plan breakdown', () => { setGymMenuOpen(false); setShowRevenueDrillIn(true); scrollToGymId('gym-stats') })}
                 {subscriptionStatus && gymMenuItem('CoachBoard plan', () => openGymManage('manage-plan'), { hint: 'Days left, payments' })}
               </ul>
             </>}
@@ -2113,7 +2124,7 @@ export default function CompanyAdminPage() {
         <div className="pb-10">
           {coachesSection && <div id="manage-coaches" className="scroll-mt-2">{coachesSection}</div>}
           {managersSection && <div id="manage-managers" className="scroll-mt-2">{managersSection}</div>}
-          {!can('money') && planBreakdown}
+          {fees && !canFees && planBreakdown}
           {subscriptionStatus && <div id="manage-plan" className="scroll-mt-2">{subscriptionStatus}</div>}
           <div id="manage-settings" className="px-4 sm:px-8 pt-3 scroll-mt-2">
             <button type="button" onClick={() => setShowSettings(!showSettings)} aria-expanded={showSettings}
@@ -2169,7 +2180,7 @@ export default function CompanyAdminPage() {
           branches={branchList} batches={batchList} branchFilter={branchFilter}
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn} beltRanks={beltRanks}
-          can={{ money: can('money'), members: can('members'), leads: can('leads'), training: can('training') }}
+          can={{ money: canFees, fees, members: can('members'), leads: can('leads'), training: can('training') }}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
           reminderUrl={reminderUrl}
           holdMap={holdMap}
@@ -2186,7 +2197,7 @@ export default function CompanyAdminPage() {
             onOpenSenseis: () => setShowCoaches(true),
             managers: managersSection,
             managersLabel: managerWord.many,
-            revenue: can('money') ? <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</> : null,
+            revenue: canFees ? <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</> : null,
             onOpenRevenue: () => setShowRevenueDrillIn(true),
             plan: subscriptionStatus,
             settings: settingsPanel,
@@ -2262,12 +2273,13 @@ export default function CompanyAdminPage() {
             </button>
           )}
         </div>
+        {fees && <>
         <button type="button" data-testid="stat-expiring" onClick={() => showMembers('expiring')}
           className="text-left bg-gray-900 border border-amber-900/50 hover:border-amber-700 rounded-2xl p-4 transition">
           <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Expiring Soon</p>
           <p className="text-3xl font-bold text-amber-400">{expiringSoonCount}</p>
           <p className="text-xs text-gray-600 mt-1">Within 7 days</p>
-          {expiringSoonRevenue > 0 && can('money') && (
+          {expiringSoonRevenue > 0 && canFees && (
             <p className="text-xs text-amber-700 mt-0.5">
               {expiringSoonByCurrency.length > 1
                 ? formatMoneyByCurrency(expiringSoonByCurrency, currency)
@@ -2288,11 +2300,12 @@ export default function CompanyAdminPage() {
             <p className="text-xs text-gray-600 mt-1">Not renewed</p>
           )}
         </button>
-        {can('money') && thisMonthCard}
+        </>}
+        {canFees && thisMonthCard}
       </div>
 
       {/* Revenue drill-in, with the plan breakdown under it (was its own card further down) */}
-      {showRevenueDrillIn && can('money') && <>{revenueDrillIn}{planBreakdown}</>}
+      {showRevenueDrillIn && canFees && <>{revenueDrillIn}{planBreakdown}</>}
 
       {/* Leads (#52): follow-ups due, new this week, this month's joined / lost (not for a manager without enquiries) */}
       {can('leads') && <div className="px-4 sm:px-8 pt-3">
@@ -2989,7 +3002,7 @@ export default function CompanyAdminPage() {
                     Saved in Archived, with no fee plan. Doesn&apos;t use one of your {clientLimit} places.
                   </p>
                 )}
-                {!newClientPast() && (<>
+                {!newClientPast() && fees && (<>
                 <select
                   value={newClient.plan_type}
                   onChange={e => setNewClient({ ...newClient, plan_type: e.target.value })}
