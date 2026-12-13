@@ -184,4 +184,4 @@ commit;
 -- ₹2,750, agreed pack price ₹250, note "Founding dojo: ₹2,750 for 100, +25 for ₹250 (same prices as the original
 -- sheet, more students per level)". Read the confirm sheet first: no feature DSSKA uses should turn off.
 --
--- Run on: Dev (nnxrmaiinbmxfwzefbwx) 13 Dec 2026 — checks passed (solo, dojo, legacy open; 5 v2 plans archived; sensei_limit null everywhere; 2 apply_company_plan versions). Mumbai: not yet (run 20261213090000_plans_tiers.sql first).
+-- Run on: Dev (nnxrmaiinbmxfwzefbwx) 13 Dec 2026 — checks passed (solo, dojo, legacy open; 5 v2 plans archived; sensei_limit null everywhere; 2 apply_company_plan versions). Mumbai (nptxjfvkqjuekgkspemu) 13 Dec 2026, after 20261213090000 — checks passed (solo, dojo, legacy open; 5 v2 plans archived; no sensei_limit set).
