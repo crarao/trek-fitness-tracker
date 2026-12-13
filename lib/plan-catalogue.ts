@@ -1,12 +1,16 @@
-// CoachBoard plan catalogue (13 Dec, plans and tiers; supabase/migrations/20261213090000_plans_tiers.sql).
+// CoachBoard plan catalogue (13 Dec, plans and tiers; supabase/migrations/20261213090000_plans_tiers.sql, v3 in
+// 20261213150000_plans_v3.sql: one Solo and one Dojo plan, +25-student packs, sensei limit, per-school pack price).
 // Pure helpers, no Supabase calls, so scripts/check-plan-catalogue.ts can run them.
 //
 // Rules:
 //   * A plan is copied onto the companies columns by apply_company_plan; the app reads the company columns, never
 //     plan_catalogue (P2). A plan's features / limits jsonb only names the switches it controls: a missing key
 //     leaves the company's value alone.
-//   * Student limit = base students + add-on packs × pack size + bonus students (P5). For dojos the PT limit
-//     follows the client limit.
+//   * Student limit = base students + add-on packs × pack size (+ bonus students, always 0 from v3) (P5). For dojos
+//     the PT limit follows the client limit.
+//   * Monthly total (v3, P10) = agreed base (price_agreed_paise, else the founding / list price) + packs × pack price
+//     (addon_price_agreed_paise, else the plan's). Apply plan always stores both, so editing a plan later never
+//     changes what a school already pays.
 //   * Custom = any controlled switch or limit that differs from the plan (P3). Bonus students and the agreed price
 //     never make a school Custom. The Legacy plan (is_custom) controls nothing.
 //   * Vertical-only switches (P4): grading only for martial arts; AI plans / diet / insights not for martial arts.
@@ -14,7 +18,7 @@
 // Not the #122 `plans` table (lib/billing-plans.ts): that one stays as it is.
 
 import { businessType, type BusinessType, isDojo } from './labels'
-import { isCoachCompany } from './company-type'
+import { isCoachCompany, isSoloDojo } from './company-type'
 
 export type CataloguePlan = {
   id: string
@@ -45,6 +49,7 @@ export type CompanyPlan = {
   addon_packs: number
   bonus_students: number
   price_agreed_paise: number | null
+  addon_price_agreed_paise?: number | null   // v3; absent before 20261213150000_plans_v3.sql
   is_founder: boolean
   starts_on: string
   ends_on: string | null
@@ -76,6 +81,7 @@ export type PlanSwitch = {
   kind: 'bool' | 'limit'
   onlyFor?: BusinessType[]   // shown / applied only for these business types
   hideFor?: BusinessType[]   // never shown / applied for these
+  when?: (company: PlanCompany | null | undefined) => boolean   // other conditions (company type)
 }
 
 // Every companies column a plan can control (apply_company_plan writes exactly these, plus client_limit / pt_limit)
@@ -93,6 +99,8 @@ export const PLAN_SWITCHES: PlanSwitch[] = [
   { key: 'sensei_logins_enabled', label: 'Sensei logins (solo)', group: 'staff', kind: 'bool' },
   { key: 'staff_photos_enabled', label: 'Staff photos', group: 'staff', kind: 'bool' },
   { key: 'partner_limit', label: 'Managers', group: 'staff', kind: 'limit' },
+  // v3: coach / sensei logins allowed (gyms, dojos, a solo dojo; not other individual coaches)
+  { key: 'sensei_limit', label: 'Senseis', group: 'staff', kind: 'limit', when: c => !isCoachCompany(c) || isSoloDojo(c) },
   { key: 'owner_branches_enabled', label: 'Owner can add branches', group: 'branches', kind: 'bool' },
   { key: 'branch_limit', label: 'Branch limit', group: 'branches', kind: 'limit' },
 ]
@@ -104,10 +112,11 @@ export function switchLabel(key: string): string {
   return SWITCH_BY_KEY.get(key)?.label ?? LIMIT_LABELS[key] ?? key
 }
 
-export function switchApplies(sw: Pick<PlanSwitch, 'onlyFor' | 'hideFor'>, company: PlanCompany | null | undefined): boolean {
+export function switchApplies(sw: Pick<PlanSwitch, 'onlyFor' | 'hideFor' | 'when'>, company: PlanCompany | null | undefined): boolean {
   const bt = businessType(company?.business_type as string | null | undefined)
   if (sw.onlyFor && !sw.onlyFor.includes(bt)) return false
   if (sw.hideFor && sw.hideFor.includes(bt)) return false
+  if (sw.when && !sw.when(company)) return false
   return true
 }
 
@@ -137,9 +146,20 @@ export function suggestedPricePaise(
 /** What the company pays a month on this row: the agreed price, else the plan's suggested price. */
 export function monthlyPricePaise(plan: CataloguePlan | null | undefined, row: CompanyPlan | null | undefined): number | null {
   if (!row) return null
-  if (row.price_agreed_paise != null) return row.price_agreed_paise
-  if (!plan || plan.is_custom) return null
-  return suggestedPricePaise(plan, row.addon_packs, row.is_founder)
+  // Legacy / custom (no packs): the agreed price is the whole price
+  if (!plan || plan.is_custom) return row.price_agreed_paise ?? null
+  const base = row.price_agreed_paise ?? basePricePaise(plan, row.is_founder)
+  return base + Math.max(0, row.addon_packs) * packPricePaise(plan, row)
+}
+
+/** v3 base price before packs: the founding price (when founding and the plan has one), else the list price. */
+export function basePricePaise(plan: Pick<CataloguePlan, 'base_price_paise' | 'founder_price_paise'>, founder: boolean): number {
+  return founder && plan.founder_price_paise != null ? plan.founder_price_paise : plan.base_price_paise
+}
+
+/** v3 price per pack: the school's agreed pack price, else the plan's (0 when the plan has none). */
+export function packPricePaise(plan: Pick<CataloguePlan, 'addon_price_paise'>, row?: Pick<CompanyPlan, 'addon_price_agreed_paise'> | null): number {
+  return row?.addon_price_agreed_paise ?? plan.addon_price_paise ?? 0
 }
 
 export type PlanValue = boolean | number | null
@@ -238,26 +258,21 @@ export function nextSlab(plans: CataloguePlan[], plan: CataloguePlan, company: P
 
 export type GrowOption = { kind: 'pack' | 'slab'; text: string; pricePaise: number; plan: CataloguePlan }
 
-/** Near the limit (within 5): "Add a pack" or "Move to next slab", cheaper first. Null when not near or nothing to offer. */
-export function growSuggestion(plans: CataloguePlan[], plan: CataloguePlan | null | undefined, row: CompanyPlan | null | undefined,
-  company: PlanCompany | null | undefined, billable: number, limit: number | null | undefined): GrowOption[] | null {
+/** Near the limit (within 5 places), v3: "Add a pack: +25 for ₹300" (pricePaise = the pack's price per month; the
+ *  school's agreed pack price if it has one). No slabs since v3. Null when not near or the plan has no packs.
+ *  (plans / company are kept in the signature for callers of the v2 version.) */
+export function growSuggestion(_plans: CataloguePlan[], plan: CataloguePlan | null | undefined, row: CompanyPlan | null | undefined,
+  _company: PlanCompany | null | undefined, billable: number, limit: number | null | undefined): GrowOption[] | null {
   if (!plan || !row || plan.is_custom || limit == null || billable < limit - 5) return null
-  const now = monthlyPricePaise(plan, row) ?? suggestedPricePaise(plan, row.addon_packs, row.is_founder)
-  const options: GrowOption[] = []
-  if (plan.addon_size && plan.addon_price_paise != null) {
-    options.push({ kind: 'pack', text: `Add a pack (+${plan.addon_size})`, pricePaise: now + plan.addon_price_paise, plan })
-  }
-  const next = nextSlab(plans, plan, company)
-  if (next) options.push({ kind: 'slab', text: `Move to ${next.name}`, pricePaise: next.base_price_paise, plan: next })
-  if (!options.length) return null
-  return options.sort((a, b) => a.pricePaise - b.pricePaise)
+  if (!plan.addon_size) return null
+  return [{ kind: 'pack', text: `Add a pack: +${plan.addon_size}`, pricePaise: packPricePaise(plan, row), plan }]
 }
 
 /** List chip: "Solo Pro · founder", "Custom" (differs from plan), "Legacy / custom", "No plan". */
 export function planChip(plan: CataloguePlan | null | undefined, row: CompanyPlan | null | undefined, diffs: number): { text: string; tone: 'plan' | 'custom' | 'none' } {
   if (!plan || !row) return { text: 'No plan', tone: 'none' }
   if (plan.is_custom) return { text: plan.name, tone: 'custom' }
-  const name = `${plan.name}${row.is_founder ? ' · founder' : ''}`
+  const name = `${plan.name}${row.is_founder ? ' · founding' : ''}`
   if (diffs > 0) return { text: `${name} · Custom`, tone: 'custom' }
   return { text: name, tone: 'plan' }
 }

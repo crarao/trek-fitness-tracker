@@ -34,7 +34,7 @@ import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expec
 import DojoHome from './dojo-home'
 import ManagersSection from './managers-section'
 import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
-import { feesOn, type FeatureCompany } from '@/lib/features'
+import { feesOn, senseiLimit, senseiSlotsLeft, senseiLimitMessage, type FeatureCompany } from '@/lib/features'
 import { placesNotice } from '@/lib/billing-plans'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
@@ -166,6 +166,8 @@ export default function CompanyAdminPage() {
   // The gym's word for a manager (companies.partner_word, super admin) and how many it may have (partner_limit)
   const [managerWord, setManagerWord] = useState({ one: 'Partner', many: 'Partners' })
   const [partnerLimit, setPartnerLimit] = useState(2)
+  // Plan's sensei / coach login limit (v3, companies.sensei_limit; null = no limit)
+  const [senseiCap, setSenseiCap] = useState<number | null>(null)
   // Manager logins allowed here (gyms; a solo dojo too, 12 Dec) and the owner's title ("Owner" / "Master" / owner_word)
   const [managersOk, setManagersOk] = useState(false)
   const [ownerTitle, setOwnerTitle] = useState('Owner')
@@ -342,6 +344,7 @@ export default function CompanyAdminPage() {
     } else setManagersOk(managersAllowedHere)
     setOwnerTitle(ownerWord(companyWords))
     setPartnerLimit(companyWords?.partner_limit ?? 2)
+    setSenseiCap(senseiLimit(profile.companies as FeatureCompany))
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
     setMyId(user.id)
     // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there (an error = not yet)
@@ -1493,6 +1496,12 @@ export default function CompanyAdminPage() {
             {showCoaches && (
               <div className="mt-3">
                 <p className="text-xs text-gray-500 mb-3">{sw.many} see {ptWord(businessType)} and plans only: no payments, leads or settings.</p>
+                {senseiCap != null && (
+                  // Plan's sensei limit (v3): turned-off logins don't count
+                  <p className={`text-xs mb-3 ${senseiSlotsLeft({ sensei_limit: senseiCap }, activeCoaches.length) === 0 ? 'text-amber-400' : 'text-gray-400'}`} data-testid="sensei-limit">
+                    {activeCoaches.length} of {senseiCap} {sw.one.toLowerCase()} login{senseiCap === 1 ? '' : 's'} used
+                  </p>
+                )}
                 {coaches.length === 0 ? (
                   <p className="text-sm text-gray-400 mb-3">No {sw.many.toLowerCase()} yet.</p>
                 ) : (
@@ -1626,10 +1635,14 @@ export default function CompanyAdminPage() {
                 {coachMessage && (
                   <p className={`text-xs mb-2 ${coachMessage.startsWith('Error') ? 'text-red-400' : 'text-green-400'}`}>{coachMessage}</p>
                 )}
-                <button type="button" onClick={handleAddCoach} disabled={savingCoach}
+                <button type="button" onClick={handleAddCoach} data-testid="add-coach"
+                  disabled={savingCoach || senseiSlotsLeft({ sensei_limit: senseiCap }, activeCoaches.length) === 0}
                   className="w-full bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm py-2 rounded-xl border border-gray-700 transition disabled:opacity-50">
                   {savingCoach ? 'Adding...' : `+ Add ${sw.one.toLowerCase()}`}
                 </button>
+                {senseiCap != null && senseiSlotsLeft({ sensei_limit: senseiCap }, activeCoaches.length) === 0 && (
+                  <p className="text-xs text-amber-400 mt-1.5" data-testid="sensei-limit-reached">{senseiLimitMessage(senseiCap)}</p>
+                )}
                 <p className="text-xs text-gray-600 mt-1.5">
                   {(country ?? 'IN') === 'IN'
                     ? `${sw.many} log in with their phone. Default password is their phone number.`
