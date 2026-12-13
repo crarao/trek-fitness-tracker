@@ -28,7 +28,7 @@ import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
 import { staffCan } from '@/lib/staff-permissions'
 import GymReport from './gym-report'
 
-type Company = { id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string; membership_reports_enabled?: boolean | null }
+type Company = { id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string; membership_reports_enabled?: boolean | null; fees_enabled?: boolean | null }
 type Member = ShareClient & { id: string; client_type?: string | null; self_training?: boolean | null; weight_kg?: number | null; created_at?: string }
 type Plan = { id: string; client_id: string; week_start: string; plan_details: string; plan_json?: unknown; created_by?: string | null; created_at?: string | null }
 type Session = { id: string; client_id: string; session_date: string; duration_minutes: number; weekly_plan_id: string | null; plan_day?: string | null; activity?: string | null }

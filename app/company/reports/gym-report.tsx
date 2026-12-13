@@ -18,10 +18,12 @@ import {
 } from '@/lib/gym-report'
 import { computeGymReport, computeMembershipSection } from '@/lib/gym-report-load'
 import type { GymReportPdfInput, PdfSection, PdfTile } from '@/lib/gym-report-pdf'
+import { feesOn } from '@/lib/features'
 
 export type GymReportCompany = {
   id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null
   company_type?: string | null; business_type?: string | null; membership_reports_enabled?: boolean | null
+  fees_enabled?: boolean | null
 }
 type Saved = { generated_at: string | null } | null
 type Mode = 'live' | 'saved' | 'unsaved'   // unsaved = past month, table not there yet (SQL not run) or save failed
@@ -58,7 +60,8 @@ export default function GymReport({ company, month, country, meId, role, canMone
 
   const solo = isCoachCompany(company)
   const coachWord = staffWord(company.business_type)
-  const showMembership = !!company.membership_reports_enabled && canMoney
+  // Fee section: the report switch, fees on (lib/features.ts) and a login that sees money
+  const showMembership = !!company.membership_reports_enabled && feesOn(company) && canMoney
   const compute = useCallback((today: string) => computeGymReport(supabase, {
     companyId: company.id, month, today, role, soloCoach: solo,
   }), [company.id, month, role, solo])

@@ -29,6 +29,9 @@ import { isPlaceholderOwnerName } from '@/lib/owner-name'
 import { partnerWordProblem, DEFAULT_PARTNER_WORD } from '@/lib/staff-permissions'
 import { type UsagePlan, type UsageMembership, type Health, type CompanyUsage, companyUsage, actionsFor, sortActions, onePerGym, sortUsage } from '@/lib/platform-usage'
 import { type CompanyCounts, flagLabel, trend, billable } from '@/lib/admin-activity'
+import { PlanOverview, PlanBilling, COMPANY_PLAN_COLUMNS } from '@/app/admin/company-plan'
+import { type CataloguePlan, type CompanyPlan, type PlanValue, customDiffs, planChip, monthlyPricePaise, founderSpotsLeft, planValues } from '@/lib/plan-catalogue'
+import { formatPaise } from '@/lib/billing-plans'
 
 type Company = {
   id: string
@@ -43,6 +46,8 @@ type Company = {
   ai_insights_enabled: boolean
   ai_diet_enabled?: boolean | null   // AI diet chart on/off (column added 25 Oct; absent before the SQL)
   membership_reports_enabled?: boolean | null   // membership section in the gym monthly report (supabase/migrations/20261208150000_monthly_reports.sql; absent before the SQL, default off)
+  fees_enabled?: boolean | null         // 13 Dec plans and tiers: off = no fees anywhere (lib/features.ts); absent before the SQL
+  collections_enabled?: boolean | null  // 13 Dec: Collections / cash with staff (schools), needs fees
   staff_photos_enabled?: boolean | null   // owner / partner / sensei photos (db/2026-12-07-staff-photos.md; absent before the SQL, default off)
   ai_plans_enabled?: boolean | null  // AI weekly plans on/off (column added 26 Oct; absent before the SQL)
   session_notes_enabled: boolean
@@ -122,6 +127,13 @@ type Partner = {
 }
 
 // Client app setup: a coloured left edge per kind of client (same colours as the PT / Self badges)
+// Company edit tabs (13 Dec)
+type EditTab = 'overview' | 'identity' | 'plan' | 'features' | 'limits' | 'setup'
+const EDIT_TABS: { key: EditTab; label: string }[] = [
+  { key: 'overview', label: 'Overview' }, { key: 'identity', label: 'Identity' }, { key: 'plan', label: 'Plan' },
+  { key: 'features', label: 'Features' }, { key: 'limits', label: 'Limits' }, { key: 'setup', label: 'Setup' },
+]
+
 const GROUP_ACCENT: Record<string, string> = {
   app: 'border-l-orange-500', pt: 'border-l-purple-500', self: 'border-l-teal-500', member: 'border-l-gray-400',
   account: 'border-l-gray-500', staff: 'border-l-sky-500',
@@ -247,6 +259,14 @@ export default function AdminPage() {
   const [passwordData, setPasswordData] = useState({ newPassword: '', confirmPassword: '' })
   const [passwordMessage, setPasswordMessage] = useState('')
   const [editingCompany, setEditingCompany] = useState<Company | null>(null)
+  // Company edit tabs (13 Dec, plans and tiers): fits a phone; Save Changes stays under every tab
+  const [editTab, setEditTab] = useState<EditTab>('overview')
+  // Plan catalogue + every company's open plan row (supabase/migrations/20261213090000_plans_tiers.sql);
+  // null = the SQL hasn't run yet (no chips, Plan tabs say so)
+  const [catalogue, setCatalogue] = useState<CataloguePlan[] | null>(null)
+  const [openPlanRows, setOpenPlanRows] = useState<CompanyPlan[]>([])
+  // Company list filters (13 Dec)
+  const [listFilter, setListFilter] = useState<{ plan: string; type: string; custom: boolean; trial: boolean }>({ plan: '', type: '', custom: false, trial: false })
   const [savingCompany, setSavingCompany] = useState(false)
   const [editMessage, setEditMessage] = useState('')
   const [companyPartners, setCompanyPartners] = useState<Partner[]>([])
@@ -295,6 +315,7 @@ export default function AdminPage() {
   useEffect(() => { fetchAll() }, [])
 
   useEffect(() => {
+    setEditTab(new URLSearchParams(window.location.search).get('tab') === 'plan' ? 'plan' : 'overview')
     setEditSlugError('')
     setBrandingError('')
     setRenameAdmin(null)
@@ -340,6 +361,27 @@ export default function AdminPage() {
       .catch(() => { setActivity(null); setActivityError(true) })
   }
 
+  // Plans (13 Dec): catalogue + open rows. An error = the SQL hasn't run yet
+  const fetchPlans = async () => {
+    const [cat, open] = await Promise.all([
+      supabase.from('plan_catalogue').select('*').order('sort_order'),
+      supabase.from('company_plans').select(COMPANY_PLAN_COLUMNS).is('ends_on', null),
+    ])
+    if (cat.error || open.error) { setCatalogue(null); setOpenPlanRows([]); return }
+    setCatalogue((cat.data || []) as CataloguePlan[])
+    setOpenPlanRows((open.data || []) as CompanyPlan[])
+  }
+  // After Apply plan / Reset to plan: the company's new values everywhere on this page (like Copy setup from)
+  const handlePlanApplied = (id: string, patch: Record<string, PlanValue>, row: CompanyPlan | null) => {
+    const merged = patch as Partial<Company>
+    setCompanies(prev => prev.map(c => c.id === id ? { ...c, ...merged } : c))
+    setEditingCompany(prev => prev && prev.id === id ? { ...prev, ...merged } : prev)
+    if ('client_limit' in patch) setLimitInput(patch.client_limit != null ? String(patch.client_limit) : '')
+    if ('pt_limit' in patch) setPtLimitInput(patch.pt_limit != null ? String(patch.pt_limit) : '')
+    if ('partner_limit' in patch) setPartnerLimitInput(String(patch.partner_limit ?? 2))
+    if (row) setOpenPlanRows(prev => [...prev.filter(r => r.company_id !== id), row])
+  }
+
   const fetchAll = async () => {
     const { data: companiesData } = await supabase
       .from('companies')
@@ -347,6 +389,17 @@ export default function AdminPage() {
       .order('created_at', { ascending: false })
     setCompanies(companiesData || [])
     fetchBranchCounts()
+    fetchPlans()
+    // From Super Admin → Plans: /admin?company=<id>&tab=plan opens that company's edit panel (Plan tab)
+    {
+      const wantId = new URLSearchParams(window.location.search).get('company')
+      const want = wantId ? (companiesData || []).find((c: Company) => c.id === wantId) : null
+      if (want) {
+        setActiveTab('companies')
+        setEditingCompany(want)
+        setTimeout(() => document.getElementById(`company-${want.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+      }
+    }
 
     const { data: clientsData } = await supabase
       .from('profiles')
@@ -751,6 +804,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('ai_plans_enabled' in editingCompany ? { ai_plans_enabled: editingCompany.ai_plans_enabled !== false } : {}),
         ...('staff_photos_enabled' in editingCompany ? { staff_photos_enabled: !!editingCompany.staff_photos_enabled } : {}),
         ...('membership_reports_enabled' in editingCompany ? { membership_reports_enabled: !!editingCompany.membership_reports_enabled } : {}),
+        // Fees and Collections switches (13 Dec), once their columns exist
+        ...('fees_enabled' in editingCompany ? { fees_enabled: editingCompany.fees_enabled !== false, collections_enabled: !!editingCompany.collections_enabled } : {}),
         session_notes_enabled: editingCompany.session_notes_enabled,
         client_module_enabled: editingCompany.client_module_enabled,
         pt_limit: ptLimit,
@@ -1594,7 +1649,49 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
               </div>
             ) : (
               <div className="space-y-2">
-                {companies.map((company) => (
+                {/* Plans strip + filters (13 Dec). Only once the plans SQL ran (catalogue loaded) */}
+                {catalogue && (() => {
+                  const live = companies.filter(c => c.is_active && !c.is_test)
+                  let total = 0
+                  for (const c of live) {
+                    const row = openPlanRows.find(r => r.company_id === c.id)
+                    const plan = row ? catalogue.find(p => p.id === row.plan_id) : null
+                    total += monthlyPricePaise(plan, row) ?? 0
+                  }
+                  const founding = catalogue.filter(p => !p.archived_at && p.founder_slots != null)
+                  const sel = 'bg-gray-800 text-white rounded-lg px-2 py-1.5 border border-gray-700 text-xs'
+                  return (
+                    <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 space-y-2" data-testid="plans-strip">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400">
+                        <span><span className="text-white font-semibold">{live.length}</span> active</span>
+                        <span>Monthly total <span className="text-white font-semibold" data-testid="plans-monthly-total">{formatPaise(total)}</span></span>
+                        {founding.map(p => <span key={p.id}>{p.name} founding: <span className="text-white">{founderSpotsLeft(p, openPlanRows)} of {p.founder_slots}</span> left</span>)}
+                        <Link href="/admin/plans" className="text-orange-300 hover:text-orange-200 ml-auto" data-testid="link-plans">Plans →</Link>
+                      </div>
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <select aria-label="Filter by plan" value={listFilter.plan} onChange={e => setListFilter({ ...listFilter, plan: e.target.value })} className={sel}>
+                          <option value="">All plans</option>
+                          {catalogue.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                        <select aria-label="Filter by business type" value={listFilter.type} onChange={e => setListFilter({ ...listFilter, type: e.target.value })} className={sel}>
+                          <option value="">All types</option>
+                          {BUSINESS_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        </select>
+                        <label className="text-xs text-gray-400 flex items-center gap-1.5"><input type="checkbox" checked={listFilter.custom} onChange={e => setListFilter({ ...listFilter, custom: e.target.checked })} className="accent-orange-500" /> Custom only</label>
+                        <label className="text-xs text-gray-400 flex items-center gap-1.5"><input type="checkbox" checked={listFilter.trial} onChange={e => setListFilter({ ...listFilter, trial: e.target.checked })} className="accent-orange-500" /> Trial</label>
+                      </div>
+                    </div>
+                  )
+                })()}
+                {companies.filter(c => {
+                  const row = openPlanRows.find(r => r.company_id === c.id)
+                  const plan = row && catalogue ? catalogue.find(p => p.id === row.plan_id) ?? null : null
+                  if (listFilter.plan && row?.plan_id !== listFilter.plan) return false
+                  if (listFilter.type && businessType(c.business_type) !== listFilter.type) return false
+                  if (listFilter.trial && !c.is_trial) return false
+                  if (listFilter.custom && !(plan?.is_custom || customDiffs(c, plan, row ?? null).length > 0)) return false
+                  return true
+                }).map((company) => (
                   <div key={company.id} id={`company-${company.id}`} className="scroll-mt-4 bg-gray-900 rounded-2xl border border-gray-800 hover:border-gray-700 transition overflow-hidden">
                     {/* Company Row */}
                     <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
@@ -1607,6 +1704,17 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             {company.name}
                             {company.is_test && <span className="ml-2 align-middle text-[10px] font-semibold tracking-wider text-gray-300 bg-gray-700 px-1.5 py-0.5 rounded">TEST</span>}
                             <span className={`ml-2 align-middle text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded ${isCoachCompany(company) ? 'text-sky-300 bg-sky-950 border border-sky-900' : 'text-gray-400 bg-gray-800 border border-gray-700'}`}>{companyTypeLabel(company).toUpperCase()} · {businessTypeLabel(company.business_type).toUpperCase()}</span>
+                            {catalogue && (() => {
+                              const row = openPlanRows.find(r => r.company_id === company.id) ?? null
+                              const plan = row ? catalogue.find(p => p.id === row.plan_id) ?? null : null
+                              const chip = planChip(plan, row, customDiffs(company, plan, row).length)
+                              const price = monthlyPricePaise(plan, row)
+                              return (
+                                <span data-testid="company-plan-chip" className={`ml-2 align-middle text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded border ${chip.tone === 'custom' ? 'text-amber-300 bg-amber-950/60 border-amber-900' : chip.tone === 'none' ? 'text-gray-500 bg-gray-800 border-gray-700' : 'text-green-300 bg-green-950/60 border-green-900'}`}>
+                                  {chip.text.toUpperCase()}{price != null ? ` · ${formatPaise(price)}` : ''}
+                                </span>
+                              )
+                            })()}
                             {(isDojo(company.business_type) || branchCounts[company.id] > 0) && (
                               <span className="ml-2 align-middle text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded text-orange-300 bg-orange-950/60 border border-orange-900">
                                 {branchCounts[company.id] || 0} BRANCH{(branchCounts[company.id] || 0) === 1 ? '' : 'ES'}
@@ -1621,6 +1729,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             <span className={`text-xs whitespace-nowrap ${company.is_active ? 'text-green-400' : 'text-red-400'}`}>
                               {company.is_active ? '● Active' : '● Inactive'}
                             </span>
+                            <span className="text-xs text-gray-400 whitespace-nowrap" data-testid="company-students">· {clients.filter(c => c.company_id === company.id && !c.archived_at).length}/{company.client_limit ?? '—'} students</span>
                             {company.trial_end && (
                               <span className="text-xs whitespace-nowrap" style={{
                                 color: (daysUntil(company.trial_end) ?? 0) < 0 ? '#f87171' : '#34d399'
@@ -1658,6 +1767,30 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                     {/* Edit Panel */}
                     {editingCompany?.id === company.id && (
                       <div className="border-t border-gray-800 px-5 py-5 space-y-4">
+                        {/* Tabs (13 Dec): Overview · Identity · Plan · Features · Limits · Setup. Save Changes is under every tab */}
+                        <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-1" role="tablist" data-testid="edit-tabs">
+                          {EDIT_TABS.map(t => (
+                            <button key={t.key} type="button" role="tab" aria-selected={editTab === t.key} data-testid={`edit-tab-${t.key}`}
+                              onClick={() => setEditTab(t.key)}
+                              className={`shrink-0 text-xs px-3 py-1.5 rounded-lg font-medium transition ${editTab === t.key ? 'bg-white text-gray-900' : 'text-gray-400 hover:bg-gray-800 hover:text-white'}`}>
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                        {editTab === 'overview' && (
+                          <PlanOverview company={editingCompany} catalogue={catalogue} openRows={openPlanRows}
+                            used={clients.filter(c => c.company_id === editingCompany.id && !c.archived_at).length}
+                            managersUsed={companyPartners.filter(p => !p.archived_at).length}
+                            renewal={editingCompany.trial_end ? `${editingCompany.is_trial ? 'Trial ends' : 'Paid until'} ${formatDate(editingCompany.trial_end, normalizeCountry(editingCompany.country), 'medium')}` : null}
+                            onOpenPlan={() => setEditTab('plan')}
+                            onApplied={(patch, row) => handlePlanApplied(editingCompany.id, patch, row)} onToast={showToast} />
+                        )}
+                        {editTab === 'plan' && (
+                          <PlanBilling key={`${editingCompany.id}:${openPlanRows.find(r => r.company_id === editingCompany.id)?.id ?? ''}`}
+                            company={editingCompany} catalogue={catalogue} openRows={openPlanRows}
+                            onApplied={(patch, row) => handlePlanApplied(editingCompany.id, patch, row)} onToast={showToast} />
+                        )}
+                        {editTab === 'setup' && <>
                         {/* Copy setup from (12 Dec, lib/company-setup.ts): shows what changes, saves straight away on Copy */}
                         <div className="bg-gray-800/50 border border-gray-800 rounded-xl px-4 py-3" data-testid="copy-from-edit">
                           <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider" htmlFor="edit-copy-from">Copy setup from <span className="normal-case text-gray-600">— saves straight away</span></label>
@@ -1704,6 +1837,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             </div>
                           )}
                         </div>
+                        </>}{editTab === 'identity' && <>
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Company Name</label>
@@ -1884,6 +2018,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </div>
                         )}
 
+                        </>}{editTab === 'setup' && <>
                         {/* Branches (dojos, #77): super admin, pricing is per branch; saves straight away (not with Save Changes).
                             12 Dec: "Owner can add branches" + branch limit (saved with Save Changes) let the owner add their own */}
                         {isDojo(editingCompany.business_type) && (
@@ -1931,6 +2066,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </div>
                         )}
 
+                        </>}{editTab === 'identity' && <>
                         <div>
                           <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Home country <span className="normal-case text-gray-600">— pre-fills the base currency</span></label>
                           <select value={normalizeCountry(editingCompany.country)}
@@ -1960,6 +2096,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             ...('allowed_currencies' in v ? { allowed_currencies: v.allowed_currencies } : {}),
                           })} />
 
+                        </>}{editTab === 'plan' && <>
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Trial Start</label>
@@ -1995,6 +2132,21 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             onSaved={(text, kind) => showToast(text, kind)} />
                         </div>
 
+                        </>}{editTab === 'limits' && <>
+                        {(() => {
+                          const row = openPlanRows.find(r => r.company_id === editingCompany.id)
+                          const plan = row && catalogue ? catalogue.find(p => p.id === row.plan_id) : null
+                          if (!plan || !row || plan.is_custom) return null
+                          const parts = [`${plan.base_students}`, row.addon_packs && plan.addon_size ? `${row.addon_packs} × ${plan.addon_size}` : '', row.bonus_students ? `${row.bonus_students} bonus` : ''].filter(Boolean)
+                          const total = plan.base_students + row.addon_packs * (plan.addon_size ?? 0) + row.bonus_students
+                          return (
+                            <p className="text-xs text-gray-400 bg-gray-800/50 border border-gray-800 rounded-lg px-3 py-2" data-testid="limits-from-plan">
+                              From {plan.name}: students {parts.join(' + ')} = <span className="text-white">{total}</span>
+                              {'partner_limit' in (plan.limits || {}) ? <>, managers <span className="text-white">{plan.limits.partner_limit ?? 0}</span></> : ''}.
+                              {' '}Change packs and bonus on the Plan tab; a different number here makes the school Custom.
+                            </p>
+                          )
+                        })()}
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Client Limit <span className="normal-case text-gray-600">(Manage)</span></label>
@@ -2016,6 +2168,31 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </p>
                         )}
 
+                        </>}{editTab === 'features' && <>
+                        {/* Fees and money (13 Dec, lib/features.ts): Fees off = no fees anywhere (Solo Basic); Collections = cash with
+                            staff (schools), needs fees. Saved with Save Changes. A dot = differs from the plan. */}
+                        {(() => {
+                          const row = openPlanRows.find(r => r.company_id === editingCompany.id)
+                          const plan = row && catalogue ? catalogue.find(p => p.id === row.plan_id) : null
+                          const planned = plan && row ? planValues(plan, editingCompany, row.addon_packs, row.bonus_students) : {}
+                          const dot = (key: 'fees_enabled' | 'collections_enabled') => key in planned && !!planned[key] !== (key === 'fees_enabled' ? editingCompany.fees_enabled !== false : !!editingCompany.collections_enabled)
+                            ? ` · Custom (plan: ${planned[key] ? 'on' : 'off'})` : ''
+                          const ready = 'fees_enabled' in editingCompany
+                          return (
+                            <SettingsCard accent="border-l-amber-500" title="Fees and money" subtitle="Fees, Collections. Saved with Save Changes." testId="settings-fees">
+                              <div className="space-y-2 p-3">
+                                <SwitchRow label="Fees" testId="switch-fees"
+                                  help={ready ? `Plans, renewals, reminders, revenue. Off = attendance only; fee records are hidden, never deleted.${dot('fees_enabled')}` : 'Needs the SQL first (supabase/migrations/20261213090000_plans_tiers.sql)'}
+                                  on={editingCompany.fees_enabled !== false} disabled={!ready}
+                                  onClick={() => setEditingCompany({ ...editingCompany, fees_enabled: editingCompany.fees_enabled === false })} />
+                                <SwitchRow label="Collections (cash with staff)" testId="switch-collections"
+                                  help={ready ? `Schools: who collected what, cash handed over. Needs Fees on.${dot('collections_enabled')}` : 'Needs the SQL first'}
+                                  on={!!editingCompany.collections_enabled} disabled={!ready || editingCompany.fees_enabled === false}
+                                  onClick={() => setEditingCompany({ ...editingCompany, collections_enabled: !editingCompany.collections_enabled })} />
+                              </div>
+                            </SettingsCard>
+                          )
+                        })()}
                         {/* Settings by who they affect (25 Nov): Account, Staff tools, then Client app setup below.
                             Same columns and the same ON / OFF meaning as before; only the layout and labels changed. */}
                         <div className="border-t border-gray-800 pt-4 space-y-4">
@@ -2134,6 +2311,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           )
                         })()}
 
+                        </>}{editTab === 'overview' && <>
                         {/* Monthly reports for this gym (same page the owner uses, app/company/reports) */}
                         {editingCompany.client_module_enabled && (
                           <a href={`/company/reports?company=${editingCompany.id}`}
@@ -2157,6 +2335,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </button>
                         </div>
 
+                        </>}{editTab === 'identity' && <>
                         {/* Notes */}
                         <div className="border-t border-gray-800 pt-4">
                           <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Internal Notes</label>
@@ -2237,6 +2416,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           )}
                         </div>
 
+                        </>}{editTab === 'limits' && <>
                         {/* Partner Logins */}
                         <div className="border-t border-gray-800 pt-4">
                           <div className="flex items-center justify-between gap-2 mb-3">
@@ -2368,6 +2548,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           </>)}
                         </div>
 
+                        </>}
                         {editMessage && (
                           <p className="text-green-400 text-sm">{editMessage}</p>
                         )}

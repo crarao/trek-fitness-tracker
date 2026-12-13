@@ -62,10 +62,11 @@ export function examFields(d: ExamDraft, withBeltFees = false): ExamFields | str
 }
 
 // The exam form (schedule here, edit on the exam page)
-export function ExamForm({ draft, setDraft, venues, currency, saving, error, onSave, onCancel, saveText, belts }: {
+export function ExamForm({ draft, setDraft, venues, currency, saving, error, onSave, onCancel, saveText, belts, noFee = false }: {
   draft: ExamDraft; setDraft: (d: ExamDraft) => void; venues: string[]; currency: string
   saving: boolean; error: string; onSave: () => void; onCancel: () => void; saveText: string
   belts: BeltRank[] | null   // belts to price separately; null = per-belt fees not set up yet (hidden)
+  noFee?: boolean            // fees off (lib/features.ts): no fee fields; a saved fee stays in the draft unchanged
 }) {
   return (
     <div className="space-y-3 bg-gray-900 border border-gray-800 rounded-2xl p-4" data-testid="exam-form">
@@ -92,7 +93,7 @@ export function ExamForm({ draft, setDraft, venues, currency, saving, error, onS
             onChange={e => setDraft({ ...draft, venueOther: e.target.value })} className={`${INPUT} mt-2`} />
         )}
       </div>
-      <div>
+      {!noFee && <div>
         <label className={LABEL}>Exam fee ({currencySymbol(currency)}, optional)</label>
         <input type="number" inputMode="decimal" min={0} aria-label="Exam fee" value={draft.fee} placeholder="e.g. 500"
           onChange={e => setDraft({ ...draft, fee: e.target.value })} className={INPUT} />
@@ -119,7 +120,7 @@ export function ExamForm({ draft, setDraft, venues, currency, saving, error, onS
             )}
           </>
         )}
-      </div>
+      </div>}
       <div>
         <label className={LABEL}>Notes (for the parents&apos; message)</label>
         <textarea rows={2} maxLength={300} aria-label="Notes" value={draft.notes} placeholder="e.g. Come in full uniform, 15 minutes early"

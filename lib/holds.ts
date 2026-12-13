@@ -99,8 +99,10 @@ export function openHoldOf<H extends HoldDates>(holds: H[]): H | null {
 export type MemberStatus = 'on_hold' | 'active' | 'expiring' | 'expired' | 'none'
 
 // On hold wins over Active / Expiring / Expired while the hold is open
-export function memberStatus(m: MembershipLike | null, openHold: unknown, today: Date = new Date()): MemberStatus {
+// Fees off (lib/features.ts feesOn, 13 Dec): no fee status at all, so everyone not on hold is Active.
+export function memberStatus(m: MembershipLike | null, openHold: unknown, today: Date = new Date(), fees: boolean = true): MemberStatus {
   if (openHold) return 'on_hold'
+  if (!fees) return 'active'
   return membershipStatus(m, today)
 }
 
