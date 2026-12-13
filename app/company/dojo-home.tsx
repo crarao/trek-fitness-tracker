@@ -292,7 +292,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   }
   const setDraft = (id: string, patch: Partial<PaidDraft & { on: boolean }>) => setPaidDrafts(d => {
     const next = { ...d[id], ...patch }
-    if (patch.plan_type) next.end_date = planEndDate(next.start_date, patch.plan_type)
+    if (patch.plan_type || patch.start_date) next.end_date = planEndDate(next.start_date, next.plan_type)
     return { ...d, [id]: next }
   })
   const paidPicked = paying ? paying.students.filter(s => paidDrafts[s.id]?.on) : []
@@ -694,7 +694,22 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                           className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
                       </label>
                     </div>
+                    {/* Paid from (13 Dec): picked, e.g. back to the day the old fee ended; the end follows the plan */}
+                    <label className="block text-xs text-gray-400 mt-2">Paid from
+                      <input type="date" value={d.start_date} disabled={!d.on} data-testid="paid-from" aria-label="Paid from"
+                        onChange={e => { if (e.target.value) setDraft(s.id, { start_date: e.target.value }) }}
+                        className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
+                    </label>
                     <p className="text-xs text-gray-400 mt-2">Paid for {formatDate(d.start_date, p.country, 'dayMonth')} → {formatDate(d.end_date, p.country, 'medium')}</p>
+                    {(() => {
+                      // The last fee's end, so a late payer can be paid from the day it ended
+                      const last = latestMembership(s.memberships || [])?.end_date?.slice(0, 10)
+                      return last && last !== d.start_date
+                        ? <p className="text-xs text-gray-500 mt-1">Last fee ended {formatDate(last, p.country, 'medium')}
+                            {d.on && <button type="button" onClick={() => setDraft(s.id, { start_date: last })}
+                              className="ml-2 text-orange-400 underline underline-offset-2">Pay from then</button>}</p>
+                        : null
+                    })()}
                   </li>
                 )
               })}
