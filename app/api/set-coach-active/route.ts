@@ -8,6 +8,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, forbidden, callerCan, notPermitted } from '@/lib/auth-server'
 import { coachLoginsAllowed, COACH_COMPANY_NO_STAFF } from '@/lib/company-type'
+import { senseiLimit, senseiLimitMessage } from '@/lib/features'
 
 export async function POST(request: Request) {
   const { caller, error: callerError } = await getCaller(STAFF)
@@ -34,6 +35,13 @@ export async function POST(request: Request) {
   if (active) {
     const { data: co } = await supabaseAdmin.from('companies').select('*').eq('id', target.company_id).maybeSingle()
     if (!coachLoginsAllowed(co)) return NextResponse.json({ error: COACH_COMPANY_NO_STAFF }, { status: 400 })
+    // Plan's sensei limit (v3; turning one back on counts like adding one; trigger enforce_sensei_limit too)
+    const limit = senseiLimit(co)
+    if (limit != null) {
+      const { count } = await supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
+        .eq('company_id', target.company_id).eq('role', 'coach').is('archived_at', null).neq('id', coachId)
+      if ((count ?? 0) >= limit) return NextResponse.json({ error: senseiLimitMessage(limit) }, { status: 400 })
+    }
   }
 
   const { error: profileError } = await supabaseAdmin

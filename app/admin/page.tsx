@@ -48,6 +48,7 @@ type Company = {
   membership_reports_enabled?: boolean | null   // membership section in the gym monthly report (supabase/migrations/20261208150000_monthly_reports.sql; absent before the SQL, default off)
   fees_enabled?: boolean | null         // 13 Dec plans and tiers: off = no fees anywhere (lib/features.ts); absent before the SQL
   collections_enabled?: boolean | null  // 13 Dec: Collections / cash with staff (schools), needs fees
+  sensei_limit?: number | null          // v3 13 Dec: coach / sensei logins allowed (null = no limit; Solo plan 1)
   staff_photos_enabled?: boolean | null   // owner / partner / sensei photos (db/2026-12-07-staff-photos.md; absent before the SQL, default off)
   ai_plans_enabled?: boolean | null  // AI weekly plans on/off (column added 26 Oct; absent before the SQL)
   session_notes_enabled: boolean
@@ -277,6 +278,7 @@ export default function AdminPage() {
   const [savingPartner, setSavingPartner] = useState(false)
   const [partnerMessage, setPartnerMessage] = useState('')
   const [partnerLimitInput, setPartnerLimitInput] = useState('')
+  const [senseiLimitInput, setSenseiLimitInput] = useState('')
   const [partnerWordInput, setPartnerWordInput] = useState('')
   const [savingPartnerWord, setSavingPartnerWord] = useState(false)
   const [savingPartnerLimit, setSavingPartnerLimit] = useState(false)
@@ -332,6 +334,7 @@ export default function AdminPage() {
     setLimitInput(editingCompany.client_limit ? String(editingCompany.client_limit) : '')
     setPtLimitInput(editingCompany.pt_limit != null ? String(editingCompany.pt_limit) : '')
     setPartnerLimitInput(String(editingCompany.partner_limit ?? 2))
+    setSenseiLimitInput(editingCompany.sensei_limit != null ? String(editingCompany.sensei_limit) : '')
     setPartnerWordInput(editingCompany.partner_word ?? '')
     setEditCopyFrom('')
     setEditCopyPlan(null)
@@ -379,6 +382,7 @@ export default function AdminPage() {
     if ('client_limit' in patch) setLimitInput(patch.client_limit != null ? String(patch.client_limit) : '')
     if ('pt_limit' in patch) setPtLimitInput(patch.pt_limit != null ? String(patch.pt_limit) : '')
     if ('partner_limit' in patch) setPartnerLimitInput(String(patch.partner_limit ?? 2))
+    if ('sensei_limit' in patch) setSenseiLimitInput(patch.sensei_limit != null ? String(patch.sensei_limit) : '')
     if (row) setOpenPlanRows(prev => [...prev.filter(r => r.company_id !== id), row])
   }
 
@@ -769,6 +773,12 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       showToast('PT limit must be a number, or leave it empty for no limit', 'error')
       return
     }
+    // Sensei limit (v3): empty = no limit
+    const senseiCap = senseiLimitInput.trim() === '' ? null : parseInt(senseiLimitInput, 10)
+    if (senseiCap !== null && (!Number.isInteger(senseiCap) || senseiCap < 0)) {
+      showToast('Sensei limit must be a number, or leave it empty for no limit', 'error')
+      return
+    }
     // Slug: may stay empty only if it was never set (companies made before slugs); otherwise same rules as create
     const slug = editingCompany.slug || ''
     const savedSlug = companies.find(c => c.id === editingCompany.id)?.slug || ''
@@ -806,6 +816,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('membership_reports_enabled' in editingCompany ? { membership_reports_enabled: !!editingCompany.membership_reports_enabled } : {}),
         // Fees and Collections switches (13 Dec), once their columns exist
         ...('fees_enabled' in editingCompany ? { fees_enabled: editingCompany.fees_enabled !== false, collections_enabled: !!editingCompany.collections_enabled } : {}),
+        // Sensei limit (v3), once its column exists
+        ...('sensei_limit' in editingCompany ? { sensei_limit: senseiCap } : {}),
         session_notes_enabled: editingCompany.session_notes_enabled,
         client_module_enabled: editingCompany.client_module_enabled,
         pt_limit: ptLimit,
@@ -1781,6 +1793,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           <PlanOverview company={editingCompany} catalogue={catalogue} openRows={openPlanRows}
                             used={clients.filter(c => c.company_id === editingCompany.id && !c.archived_at).length}
                             managersUsed={companyPartners.filter(p => !p.archived_at).length}
+                            senseisUsed={!isCoachCompany(editingCompany) || isSoloDojo(editingCompany) ? companyCoachCount : null}
                             renewal={editingCompany.trial_end ? `${editingCompany.is_trial ? 'Trial ends' : 'Paid until'} ${formatDate(editingCompany.trial_end, normalizeCountry(editingCompany.country), 'medium')}` : null}
                             onOpenPlan={() => setEditTab('plan')}
                             onApplied={(patch, row) => handlePlanApplied(editingCompany.id, patch, row)} onToast={showToast} />
@@ -2138,12 +2151,14 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           const plan = row && catalogue ? catalogue.find(p => p.id === row.plan_id) : null
                           if (!plan || !row || plan.is_custom) return null
                           const parts = [`${plan.base_students}`, row.addon_packs && plan.addon_size ? `${row.addon_packs} × ${plan.addon_size}` : '', row.bonus_students ? `${row.bonus_students} bonus` : ''].filter(Boolean)
+                          const senseiPlan = 'sensei_limit' in (plan.limits || {}) ? plan.limits.sensei_limit : undefined
                           const total = plan.base_students + row.addon_packs * (plan.addon_size ?? 0) + row.bonus_students
                           return (
                             <p className="text-xs text-gray-400 bg-gray-800/50 border border-gray-800 rounded-lg px-3 py-2" data-testid="limits-from-plan">
                               From {plan.name}: students {parts.join(' + ')} = <span className="text-white">{total}</span>
-                              {'partner_limit' in (plan.limits || {}) ? <>, managers <span className="text-white">{plan.limits.partner_limit ?? 0}</span></> : ''}.
-                              {' '}Change packs and bonus on the Plan tab; a different number here makes the school Custom.
+                              {'partner_limit' in (plan.limits || {}) ? <>, managers <span className="text-white">{plan.limits.partner_limit ?? 0}</span></> : ''}
+                              {senseiPlan !== undefined ? <>, senseis <span className="text-white">{senseiPlan ?? 'no limit'}</span></> : ''}.
+                              {' '}Change packs on the Plan tab; a different number here makes the school Custom.
                             </p>
                           )
                         })()}
@@ -2162,6 +2177,16 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                               className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
                           </div>
                         </div>
+                        {/* Sensei / coach login limit (v3): only where coach logins can exist (gyms, dojos, a solo dojo) */}
+                        {'sensei_limit' in editingCompany && (!isCoachCompany(editingCompany) || isSoloDojo(editingCompany)) && (
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Sensei limit <span className="normal-case text-gray-600">(coach / sensei logins; empty = no limit)</span></label>
+                            <input type="number" placeholder="No limit" inputMode="numeric" min={0} value={senseiLimitInput} data-testid="sensei-limit-input"
+                              onChange={e => setSenseiLimitInput(e.target.value)}
+                              className="w-full bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+                            <p className="text-xs text-gray-600 mt-1">{companyCoachCount} active now. Lowering it never turns anyone off; only adding is blocked. Saved with Save Changes.</p>
+                          </div>
+                        )}
                         {dojoPtLimitWarning(isDojo(editingCompany.business_type), limitInput, ptLimitInput) && (
                           <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900 rounded-lg px-3 py-2 -mt-1" data-testid="dojo-pt-limit-warning">
                             ⚠️ {dojoPtLimitWarning(isDojo(editingCompany.business_type), limitInput, ptLimitInput)}
@@ -2179,12 +2204,16 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             ? ` · Custom (plan: ${planned[key] ? 'on' : 'off'})` : ''
                           const ready = 'fees_enabled' in editingCompany
                           return (
-                            <SettingsCard accent="border-l-amber-500" title="Fees and money" subtitle="Fees, Collections. Saved with Save Changes." testId="settings-fees">
+                            <SettingsCard accent="border-l-amber-500" title="Fees and money" subtitle="Collections (cash with staff). Saved with Save Changes." testId="settings-fees">
                               <div className="space-y-2 p-3">
-                                <SwitchRow label="Fees" testId="switch-fees"
-                                  help={ready ? `Plans, renewals, reminders, revenue. Off = attendance only; fee records are hidden, never deleted.${dot('fees_enabled')}` : 'Needs the SQL first (supabase/migrations/20261213090000_plans_tiers.sql)'}
-                                  on={editingCompany.fees_enabled !== false} disabled={!ready}
-                                  onClick={() => setEditingCompany({ ...editingCompany, fees_enabled: editingCompany.fees_enabled === false })} />
+                                {/* v3 (13 Dec): every plan includes fees, so there's no Fees switch. Shown only to turn fees back on for
+                                    a company left off by an earlier test (the fees-off code stays, unused). */}
+                                {ready && editingCompany.fees_enabled === false && (
+                                  <SwitchRow label="Fees" testId="switch-fees"
+                                    help="Fees are off for this company (left from an earlier test). Every plan includes fees: turn them back on and Save Changes."
+                                    on={false}
+                                    onClick={() => setEditingCompany({ ...editingCompany, fees_enabled: true })} />
+                                )}
                                 <SwitchRow label="Collections (cash with staff)" testId="switch-collections"
                                   help={ready ? `Schools: who collected what, cash handed over. Needs Fees on.${dot('collections_enabled')}` : 'Needs the SQL first'}
                                   on={!!editingCompany.collections_enabled} disabled={!ready || editingCompany.fees_enabled === false}

@@ -5,7 +5,7 @@
 import {
   plansFor, studentLimit, suggestedPricePaise, planValues, planChanges, customDiffs, diffText, founderSpotsLeft,
   carryBonus, growSuggestion, planChip, applyPatch, monthlyPricePaise, type CataloguePlan, type CompanyPlan } from '../lib/plan-catalogue'
-import { feesOn, collectionsOn } from '../lib/features'
+import { feesOn, collectionsOn, senseiLimit, senseiSlotsLeft, senseiLimitMessage } from '../lib/features'
 
 let failed = 0
 const eq = (label: string, got: unknown, want: unknown) => {
@@ -85,7 +85,7 @@ eq('DSSKA on School S with bonus 20 is not Custom', customDiffs(dsska, schoolS, 
 const raised = customDiffs({ ...dsska, partner_limit: 3 }, schoolS, row({ bonus_students: 20 }))
 eq('raising managers = Custom, listed', raised.map(diffText), ['Managers: 3 (plan: 2)'])
 eq('legacy is never listed as different', customDiffs(dojo, legacy, row({ plan_id: 'lg' })).length, 0)
-eq('chip: founder', planChip(schoolS, row({ is_founder: true }), 0), { text: 'School S · founder', tone: 'plan' })
+eq('chip: founding', planChip(schoolS, row({ is_founder: true }), 0), { text: 'School S · founding', tone: 'plan' })
 eq('chip: custom', planChip(schoolS, row({}), 1).tone, 'custom')
 eq('chip: legacy', planChip(legacy, row({ plan_id: 'lg' }), 0).text, 'Legacy / custom')
 
@@ -103,7 +103,7 @@ eq('no bonus stays 0', carryBonus(schoolS, schoolM, 0), 0)
 
 // Near the limit
 const grow = growSuggestion(plans, schoolS, row({ price_agreed_paise: 300000 }), dojo, 58, 60)
-eq('School S near limit: pack ₹3,500 before M ₹3,999', grow?.map(g => `${g.kind}:${g.pricePaise}`), ['pack:350000', 'slab:399900'])
+eq('near limit (v3): one option, add a pack at the pack price', grow?.map(g => `${g.kind}:${g.pricePaise}:${g.text}`), ['pack:50000:Add a pack: +25'])
 eq('far from limit = nothing', growSuggestion(plans, schoolS, row({}), dojo, 40, 60), null)
 
 // Feature switches
@@ -112,6 +112,61 @@ eq('fees: off', feesOn({ fees_enabled: false }), false)
 eq('collections need fees', collectionsOn({ fees_enabled: false, collections_enabled: true }), false)
 eq('collections on', collectionsOn({ fees_enabled: true, collections_enabled: true }), true)
 eq('collections missing = off', collectionsOn({}), false)
+
+// ---- v3 (13 Dec): one Solo and one Dojo plan, packs, sensei limit, agreed base + pack price ----
+const v3: CataloguePlan[] = [
+  { ...base, id: 'so', code: 'solo', name: 'Solo', audience: 'individual', business_types: null, base_students: 50, base_price_paise: 119900,
+    addon_size: 25, addon_price_paise: 30000, founder_price_paise: 89900, founder_slots: null,
+    features: { fees_enabled: true, collections_enabled: false, grading_enabled: true, membership_reports_enabled: true, sensei_logins_enabled: true, owner_branches_enabled: true },
+    limits: { partner_limit: 0, sensei_limit: 1, branch_limit: null }, sort_order: 5 },
+  { ...base, id: 'dj', code: 'dojo', name: 'Dojo', audience: 'school', business_types: null, base_students: 100, base_price_paise: 349900,
+    addon_size: 25, addon_price_paise: 30000, founder_price_paise: 299900, founder_slots: null,
+    features: { fees_enabled: true, collections_enabled: true, grading_enabled: true, membership_reports_enabled: true, sensei_logins_enabled: true, owner_branches_enabled: true, client_module_enabled: true },
+    limits: { partner_limit: 3, sensei_limit: null, branch_limit: null }, sort_order: 6 },
+  legacy,
+]
+const [solo, dojoPlan] = v3
+eq('v3: solo dojo sees Solo + Legacy', plansFor(v3, soloDojo).map(p => p.code), ['solo', 'legacy'])
+eq('v3: yoga solo sees Solo + Legacy', plansFor(v3, yogaSolo).map(p => p.code), ['solo', 'legacy'])
+eq('v3: dojo sees Dojo + Legacy', plansFor(v3, dojo).map(p => p.code), ['dojo', 'legacy'])
+eq('v3: gym sees Dojo + Legacy (any business type)', plansFor(v3, gym).map(p => p.code), ['dojo', 'legacy'])
+
+// Prices: base (agreed, else founding / list) + packs × pack price (agreed, else the plan's)
+const v3row = (over: Partial<CompanyPlan>) => row({ plan_id: 'so', addon_price_agreed_paise: null, ...over })
+eq('Solo list = ₹1,199', monthlyPricePaise(solo, v3row({})), 119900)
+eq('Solo founding = ₹899', monthlyPricePaise(solo, v3row({ is_founder: true })), 89900)
+eq('Solo founding + 2 packs = ₹1,499', monthlyPricePaise(solo, v3row({ is_founder: true, addon_packs: 2 })), 149900)
+eq('Solo founding, stored prices + 2 packs = ₹1,499', monthlyPricePaise(solo, v3row({ is_founder: true, addon_packs: 2, price_agreed_paise: 89900, addon_price_agreed_paise: 30000 })), 149900)
+eq('Solo 100 students (2 packs) list = ₹1,799', monthlyPricePaise(solo, v3row({ addon_packs: 2 })), 179900)
+eq('Solo 200 students (6 packs) list = ₹2,999', monthlyPricePaise(solo, v3row({ addon_packs: 6 })), 299900)
+eq('Dojo 200 students (4 packs) list = ₹4,699', monthlyPricePaise(dojoPlan, v3row({ plan_id: 'dj', addon_packs: 4 })), 469900)
+const dsskaRow = v3row({ plan_id: 'dj', is_founder: true, price_agreed_paise: 275000, addon_price_agreed_paise: 25000 })
+eq('DSSKA 100 = ₹2,750', monthlyPricePaise(dojoPlan, dsskaRow), 275000)
+eq('DSSKA + 4 packs (200) = ₹3,750', monthlyPricePaise(dojoPlan, { ...dsskaRow, addon_packs: 4 }), 375000)
+eq('DSSKA + 8 packs (300) = ₹4,750', monthlyPricePaise(dojoPlan, { ...dsskaRow, addon_packs: 8 }), 475000)
+eq('Dojo founding + 4 packs (200) = ₹4,199', monthlyPricePaise(dojoPlan, v3row({ plan_id: 'dj', is_founder: true, addon_packs: 4 })), 419900)
+eq('Legacy: agreed price is the whole price', monthlyPricePaise(legacy, v3row({ plan_id: 'lg', price_agreed_paise: 300000, addon_packs: 3 })), 300000)
+eq('Solo + 2 packs = 100 students', studentLimit(solo, 2, 0), 100)
+eq('Dojo + 4 packs = 200 students', studentLimit(dojoPlan, 4, 0), 200)
+
+// Sensei limit: applies where coach logins can exist (gyms, dojos, a solo dojo), not other individual coaches
+eq('Solo on a solo dojo sets sensei limit 1, managers 0', [planValues(solo, soloDojo, 0, 0).sensei_limit, planValues(solo, soloDojo, 0, 0).partner_limit], [1, 0])
+eq('Solo on a yoga solo: no sensei limit', 'sensei_limit' in planValues(solo, yogaSolo, 0, 0), false)
+eq('Dojo: sensei limit = no limit (null), managers 3', [planValues(dojoPlan, dojo, 0, 0).sensei_limit, planValues(dojoPlan, dojo, 0, 0).partner_limit], [null, 3])
+const soloDojoOnSolo = { ...soloDojo, sensei_logins_enabled: true, sensei_limit: 1, membership_reports_enabled: true }
+eq('solo dojo on Solo: not Custom', customDiffs(soloDojoOnSolo, solo, v3row({ is_founder: true })).map(diffText), [])
+eq('raising senseis = Custom', customDiffs({ ...soloDojoOnSolo, sensei_limit: 2 }, solo, v3row({})).map(diffText), ['Senseis: 2 (plan: 1)'])
+const dsskaCo = { ...dojo, client_limit: 100, pt_limit: 100, partner_limit: 3, sensei_limit: null, membership_reports_enabled: true, collections_enabled: true, owner_branches_enabled: true, sensei_logins_enabled: true }
+eq('DSSKA on Dojo with agreed prices: not Custom', customDiffs(dsskaCo, dojoPlan, dsskaRow).length, 0)
+eq('founding spots not set = null (no limit)', founderSpotsLeft(solo, []), null)
+eq('v3 near limit: pack at the agreed pack price', growSuggestion(v3, dojoPlan, dsskaRow, dsskaCo, 96, 100)?.map(g => g.pricePaise), [25000])
+
+eq('senseiLimit: missing = null', senseiLimit({}), null)
+eq('senseiLimit: 1', senseiLimit({ sensei_limit: 1 }), 1)
+eq('slots left: 1 of 1 used = 0', senseiSlotsLeft({ sensei_limit: 1 }, 1), 0)
+eq('slots left: over the limit = 0', senseiSlotsLeft({ sensei_limit: 1 }, 2), 0)
+eq('slots left: no limit = null', senseiSlotsLeft({ sensei_limit: null }, 9), null)
+eq('message (same as the database)', senseiLimitMessage(1), 'Your plan allows 1 sensei login. Contact CoachBoard to add more.')
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

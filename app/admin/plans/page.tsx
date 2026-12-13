@@ -26,6 +26,7 @@ type Draft = {
   controls: Record<string, Control>
   partner_limit: string          // '' = plan leaves it alone
   branch_limit: string           // '' = leave alone, 'none' = no limit, else a number
+  sensei_limit: string           // v3: same as branch_limit ('' / 'none' / a number)
 }
 
 const INPUT = 'w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm'
@@ -34,7 +35,7 @@ const rupees = (p: number | null | undefined) => (p == null ? '' : String(p / 10
 
 const emptyDraft = (sort: number): Draft => ({
   id: null, name: '', code: '', audience: 'school', types: [], base_students: '', base_price: '', addon_size: '25', addon_price: '',
-  founder_price: '', founder_slots: '', sort_order: String(sort), controls: {}, partner_limit: '', branch_limit: '',
+  founder_price: '', founder_slots: '', sort_order: String(sort), controls: {}, partner_limit: '', branch_limit: '', sensei_limit: '',
 })
 const toDraft = (p: CataloguePlan): Draft => ({
   id: p.id, name: p.name, code: p.code, audience: p.audience, types: p.business_types ?? [],
@@ -44,6 +45,7 @@ const toDraft = (p: CataloguePlan): Draft => ({
   controls: Object.fromEntries(Object.entries(p.features || {}).map(([k, v]) => [k, v ? 'on' : 'off'])),
   partner_limit: 'partner_limit' in (p.limits || {}) ? String(p.limits.partner_limit ?? 0) : '',
   branch_limit: 'branch_limit' in (p.limits || {}) ? (p.limits.branch_limit == null ? 'none' : String(p.limits.branch_limit)) : '',
+  sensei_limit: 'sensei_limit' in (p.limits || {}) ? (p.limits.sensei_limit == null ? 'none' : String(p.limits.sensei_limit)) : '',
 })
 
 // Draft → row, or an error message
@@ -80,6 +82,12 @@ function draftRow(d: Draft): Record<string, unknown> | string {
     const n = int(d.branch_limit)
     if (n == null || Number.isNaN(n)) return 'Branch limit: a whole number'
     limits.branch_limit = n
+  }
+  if (d.sensei_limit === 'none') limits.sensei_limit = null
+  else if (d.sensei_limit.trim() !== '') {
+    const n = int(d.sensei_limit)
+    if (n == null || Number.isNaN(n)) return "Senseis: a whole number, 'none' or empty"
+    limits.sensei_limit = n
   }
   return {
     name, code, audience: d.audience, business_types: d.types.length ? d.types : null,
@@ -237,7 +245,11 @@ export default function AdminPlansPage() {
                     ) : (
                       <div key={sw.key} className="flex items-center justify-between gap-3">
                         <span className="text-sm text-gray-200">{sw.label}</span>
-                        {sw.key === 'branch_limit' ? (
+                        {sw.key === 'sensei_limit' ? (
+                          <input value={draft.sensei_limit} placeholder="leave alone" aria-label={sw.label} data-testid="plan-sensei-limit"
+                            onChange={e => setDraft({ ...draft, sensei_limit: e.target.value })}
+                            className="w-28 bg-gray-800 text-white rounded-lg px-2 py-1 border border-gray-700 text-xs" title="A number, 'none' = no limit, empty = leave alone" />
+                        ) : sw.key === 'branch_limit' ? (
                           <input value={draft.branch_limit} placeholder="leave alone" aria-label={sw.label}
                             onChange={e => setDraft({ ...draft, branch_limit: e.target.value })}
                             className="w-28 bg-gray-800 text-white rounded-lg px-2 py-1 border border-gray-700 text-xs" title="A number, 'none' = no limit, empty = leave alone" />
@@ -288,7 +300,8 @@ export default function AdminPlansPage() {
                       {formatPaise(p.base_price_paise)}/month · {p.base_students} students
                       {p.addon_size ? ` · +${p.addon_size} for ${formatPaise(p.addon_price_paise ?? 0)}` : ''}
                       {'partner_limit' in (p.limits || {}) ? ` · managers ${p.limits.partner_limit ?? 0}` : ''}
-                      {p.founder_price_paise != null ? ` · founding ${formatPaise(p.founder_price_paise)} (${used} of ${p.founder_slots ?? '∞'} used)` : ''}
+                      {'sensei_limit' in (p.limits || {}) ? ` · senseis ${p.limits.sensei_limit ?? 'unlimited'}` : ''}
+                      {p.founder_price_paise != null ? ` · founding ${formatPaise(p.founder_price_paise)} (${used} used${p.founder_slots != null ? ` of ${p.founder_slots}` : ', spots not set'})` : ''}
                     </p>
                   )}
                   <p className="text-xs text-gray-500 mt-1">

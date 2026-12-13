@@ -45,6 +45,8 @@ export const SETUP_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   // 13 Dec (plans and tiers): copied, but never the plan, price, packs or bonus (those are company_plans rows)
   { key: 'fees_enabled', label: 'Fees', kind: 'bool' },
   { key: 'collections_enabled', label: 'Collections', kind: 'bool' },
+  // v3 (13 Dec): sensei / coach login limit (null = no limit)
+  { key: 'sensei_limit', label: 'Sensei limit', kind: 'limit' },
 ]
 
 const SKIP_ON_CREATE = new Set(['company_type', 'business_type', 'country', 'currency', 'multi_country_enabled', 'allowed_currencies', 'owner_word', 'sensei_logins_enabled'])
