@@ -8,7 +8,7 @@ import { NO_LOGIN_DOMAIN, generatedStudentLogin, splitE164, toE164, normalizeUse
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
 import { normalizeEmail, clientEmailProblem, clientEmailAllowed, passwordProblem, authErrorMessage } from '@/lib/login-rules'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
-import { isDojo } from '@/lib/labels'
+import { isDojo, studentLoginsOffered } from '@/lib/labels'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { checkPlacement } from '@/lib/placement-server'
 import { gradingOn, validIsoDate } from '@/lib/belts'
@@ -70,6 +70,11 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     companyRow = co
   }
 
+  // Martial arts (dojos, solo masters): students never get a login (13 Dec, lib/labels.ts studentLoginsOffered).
+  // The Add form sends no_login; a username / email / password sent anyway is refused.
+  if (role === 'client' && !noLogin && !studentLoginsOffered(companyRow?.business_type as string | null)) {
+    return NextResponse.json({ error: 'Students of a martial arts school are added without a login.' }, { status: 400 })
+  }
   // Login rules, checked here whatever the form sent (lib/login-rules.ts). Every login with a typed password: at least 6.
   if (!noLogin) {
     const badPassword = passwordProblem(password)

@@ -30,6 +30,13 @@ export function isDojo(value: string | null | undefined): boolean {
   return value === 'martial_arts'
 }
 
+// Student logins (13 Dec, Anand): martial arts (dojos and solo masters) never create a login for a student: no
+// username / email / password on Add student, no Create login on the student page; create-user and create-login
+// refuse it on the server too. Students added before keep their logins (and Reset password).
+export function studentLoginsOffered(value: string | null | undefined): boolean {
+  return !isDojo(value)
+}
+
 // The visible word for a client on staff screens. Only words people read: never rename columns, routes, types or variables.
 // New UI must use this instead of hard-coding "Member".
 export function memberWord(value: string | null | undefined): { one: string; many: string } {
