@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller, STAFF, checkCanManageClient, callerCan, notPermitted } from '@/lib/auth-server'
 import { isNoLogin, normalizeUsername, usernameEmail, usernameProblem } from '@/lib/phone'
+import { studentLoginsOffered } from '@/lib/labels'
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
 import { passwordProblem, authErrorMessage } from '@/lib/login-rules'
 
@@ -37,7 +38,13 @@ export async function POST(request: Request) {
     if (userError || !user) return NextResponse.json({ error: 'Client login not found' }, { status: 400 })
     if (!isNoLogin(user.email)) return NextResponse.json({ error: 'This client already has a login. Use Reset password.' }, { status: 400 })
 
-    const { data: profile } = await admin.from('profiles').select('full_name').eq('id', userId).single()
+    const { data: profile } = await admin.from('profiles').select('full_name, companies:company_id(business_type)').eq('id', userId).single()
+    // Martial arts (dojos, solo masters): students never get a login (13 Dec, lib/labels.ts studentLoginsOffered)
+    const co = (profile as { companies?: { business_type?: string | null } | { business_type?: string | null }[] | null } | null)?.companies
+    const bt = Array.isArray(co) ? co[0]?.business_type : co?.business_type
+    if (!studentLoginsOffered(bt)) {
+      return NextResponse.json({ error: 'Students of a martial arts school don\'t get a login.' }, { status: 400 })
+    }
     const taken = async () => NextResponse.json({
       error: `Username ${username} is taken`,
       suggestions: await freeSuggestions(admin, username, profile?.full_name || ''),

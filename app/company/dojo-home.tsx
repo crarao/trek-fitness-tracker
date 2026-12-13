@@ -38,7 +38,8 @@ export type DojoStudent = FeeStudent & {
 type ManageKey = 'senseis' | 'managers' | 'revenue' | 'plan' | 'settings'
 
 // What the person logged in may use (owner: everything; a manager by their switches, lib/staff-permissions.ts)
-export type DojoCan = { money: boolean; members: boolean; leads: boolean; training: boolean }
+// fees: companies.fees_enabled (lib/features.ts); off = no Fees to collect card. Missing = on.
+export type DojoCan = { money: boolean; fees?: boolean; members: boolean; leads: boolean; training: boolean }
 const ALL_CAN: DojoCan = { money: true, members: true, leads: true, training: true }
 
 type Props<S extends DojoStudent> = {
@@ -291,7 +292,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   }
   const setDraft = (id: string, patch: Partial<PaidDraft & { on: boolean }>) => setPaidDrafts(d => {
     const next = { ...d[id], ...patch }
-    if (patch.plan_type) next.end_date = planEndDate(next.start_date, patch.plan_type)
+    if (patch.plan_type || patch.start_date) next.end_date = planEndDate(next.start_date, next.plan_type)
     return { ...d, [id]: next }
   })
   const paidPicked = paying ? paying.students.filter(s => paidDrafts[s.id]?.on) : []
@@ -468,8 +469,8 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             </div>
           </div>
 
-          {/* 2. Fees to collect */}
-          <div className="px-4 sm:px-8 pt-3">
+          {/* 2. Fees to collect (not with fees off) */}
+          {can.fees !== false && <div className="px-4 sm:px-8 pt-3">
             <div className={card}>
               <h2 className="text-sm font-semibold text-white">Fees to collect</h2>
               {fees.dueThisWeek.length === 0 && fees.lapsed.length === 0 ? (
@@ -503,7 +504,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                 </>
               )}
             </div>
-          </div>
+          </div>}
 
           {/* 3. Needs attention (only when a row has something) */}
           {attentionHasRows && (
@@ -693,7 +694,22 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                           className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
                       </label>
                     </div>
+                    {/* Paid from (13 Dec): picked, e.g. back to the day the old fee ended; the end follows the plan */}
+                    <label className="block text-xs text-gray-400 mt-2">Paid from
+                      <input type="date" value={d.start_date} disabled={!d.on} data-testid="paid-from" aria-label="Paid from"
+                        onChange={e => { if (e.target.value) setDraft(s.id, { start_date: e.target.value }) }}
+                        className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
+                    </label>
                     <p className="text-xs text-gray-400 mt-2">Paid for {formatDate(d.start_date, p.country, 'dayMonth')} → {formatDate(d.end_date, p.country, 'medium')}</p>
+                    {(() => {
+                      // The last fee's end, so a late payer can be paid from the day it ended
+                      const last = latestMembership(s.memberships || [])?.end_date?.slice(0, 10)
+                      return last && last !== d.start_date
+                        ? <p className="text-xs text-gray-500 mt-1">Last fee ended {formatDate(last, p.country, 'medium')}
+                            {d.on && <button type="button" onClick={() => setDraft(s.id, { start_date: last })}
+                              className="ml-2 text-orange-400 underline underline-offset-2">Pay from then</button>}</p>
+                        : null
+                    })()}
                   </li>
                 )
               })}

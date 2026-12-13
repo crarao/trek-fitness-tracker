@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord, staffWord } from '@/lib/labels'
 import { type Branch, BRANCH_COLUMNS, timeLabel } from '@/lib/batches'
 import { type ExamDraft, ExamForm, venueOptions, examFields, OTHER_VENUE, feeBelts } from './exam-form'
@@ -27,6 +28,7 @@ export default function GradingExamsPage() {
   const [companyName, setCompanyName] = useState('')
   const [country, setCountry] = useState<Country>('IN')
   const [currency, setCurrency] = useState('INR')
+  const [fees, setFees] = useState(true) // companies.fees_enabled (lib/features.ts); off = no exam fees shown
   const [businessType, setBusinessType] = useState<string | null>(null)
   const [canEdit, setCanEdit] = useState(false)
   const [isCoach, setIsCoach] = useState(false)
@@ -63,6 +65,7 @@ export default function GradingExamsPage() {
       setCompanyName(co?.name || '')
       setCountry(normalizeCountry(co?.country))
       setCurrency(co?.currency || 'INR')
+      setFees(feesOn(co as FeatureCompany))
       setBusinessType(co?.business_type ?? null)
       setCanEdit(profile.role === 'company_admin' || profile.role === 'partner')
       setIsCoach(profile.role === 'coach')
@@ -127,7 +130,7 @@ export default function GradingExamsPage() {
               </p>
               <p className="text-xs text-gray-400 truncate">
                 {[e.venue, `${n} ${n === 1 ? mw.one.toLowerCase() : mw.many.toLowerCase()}`,
-                  e.fee_amount != null || (e.belt_fees && Object.keys(e.belt_fees).length) ? `Fee ${feeSummary(e, ranks, n => formatMoney(n, currency))}` : ''].filter(Boolean).join(' · ')}
+                  fees && (e.fee_amount != null || (e.belt_fees && Object.keys(e.belt_fees).length) ) ? `Fee ${feeSummary(e, ranks, n => formatMoney(n, currency))}` : ''].filter(Boolean).join(' · ')}
               </p>
             </div>
             <span className={`shrink-0 text-[11px] border px-2 py-0.5 rounded-full ${tone}`}>{label}</span>
@@ -172,7 +175,7 @@ export default function GradingExamsPage() {
         ) : (
           <div data-testid="page-grading" className="space-y-4">
             {canEdit && (draft ? (
-              <ExamForm draft={draft} setDraft={setDraft} venues={venues} currency={currency} saving={saving} error={error}
+              <ExamForm draft={draft} setDraft={setDraft} venues={venues} currency={currency} saving={saving} error={error} noFee={!fees}
                 belts={feeOn ? feeBelts(ranks) : null}
                 onSave={save} onCancel={() => setDraft(null)} saveText="Schedule exam" />
             ) : (

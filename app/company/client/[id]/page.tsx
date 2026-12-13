@@ -30,7 +30,7 @@ import { weeklyTotals } from '@/lib/weekly-totals'
 import { beforeYouStart, isCovering } from '@/lib/coach-today'
 import { workoutTimeLabel } from '@/lib/today-schedule'
 import { noStaffCoaches, showMarkerName } from '@/lib/company-type'
-import { memberWord, staffWord, isDojo } from '@/lib/labels'
+import { memberWord, staffWord, isDojo, studentLoginsOffered } from '@/lib/labels'
 import { getClientSettings, TRAINING_TYPES, trainingFields, trainingTypeOf, type TrainingType } from '@/lib/clientSettings'
 import { isPtLimitError } from '@/lib/pt-limit'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions,
@@ -42,6 +42,7 @@ import StudentMonths from '@/app/student-months'
 import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
@@ -111,6 +112,7 @@ type Membership = {
   created_at?: string
   currency?: string | null // the currency it was paid in; never changes once saved
 }
+const NO_MEMBERSHIPS: Membership[] = []
 
 type Plan = {
   id: string
@@ -240,7 +242,11 @@ export default function ClientDetailPage() {
   const [createLogin, setCreateLogin] = useState<{ username: string; password: string; saving: boolean; error: string }>({ username: '', password: '', saving: false, error: '' })
   const [createLoginStatus, setCreateLoginStatus] = useState<UsernameStatus>('empty')
   const [loading, setLoading] = useState(true)
-  const [memberships, setMemberships] = useState<Membership[]>([])
+  const [membershipsRaw, setMemberships] = useState<Membership[]>([])
+  // Fees off (companies.fees_enabled, lib/features.ts; 13 Dec): no memberships shown or used anywhere on this page
+  // (the database gives none either; a coach / manager status RPC can still return old rows, so they are dropped here)
+  const fees = feesOn((client as { companies?: FeatureCompany } | null)?.companies)
+  const memberships = fees ? membershipsRaw : NO_MEMBERSHIPS
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [showEditClient, setShowEditClient] = useState(false)
   const [editClientForm, setEditClientForm] = useState({
@@ -466,7 +472,7 @@ export default function ClientDetailPage() {
   // Until the viewer has loaded: allowed (the database refuses anyway; avoids buttons flickering in).
   const [viewerAccess, setViewerAccess] = useState<{ role: string; perms: unknown } | null>(null)
   const vcan = (key: PermissionKey) => !viewerAccess || viewerAccess.role === 'coach' || staffCan(viewerAccess.role, viewerAccess.perms, key)
-  const canMoney = !isCoach && vcan('money')
+  const canMoney = fees && !isCoach && vcan('money')
   const canMembers = !isCoach && vcan('members')
   const canTraining = vcan('training')
   // Archive sheet (Left on, default today); only once profiles.left_on exists
@@ -2965,7 +2971,7 @@ const handleResetPassword = async () => {
         const menuItem = 'w-full text-left px-4 min-h-[44px] text-sm hover:bg-gray-800 transition flex items-center'
         const loginUser = usernameOf(client?.email)
         const loginText = loginUser ? <>Login: username <span className="text-gray-300">{loginUser}</span></>
-          : isNoLogin(client?.email) ? (isCoach ? 'No login yet' : 'No login yet · ⋯ → Create login')
+          : isNoLogin(client?.email) ? (!studentLoginsOffered(dojoType) ? 'No login' : isCoach ? 'No login yet' : 'No login yet · ⋯ → Create login')
           : isPhoneLogin(client?.email) ? <>Login: phone number <span className="text-gray-300">{displayPhone(client?.phone, country)}</span></>
           : client?.email ? <>Login: email <span className="text-gray-300">{client.email}</span></> : null
         return (
@@ -3009,7 +3015,8 @@ const handleResetPassword = async () => {
                         <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); openEditClient() }}
                           className={`${menuItem} text-orange-400`}>Edit</button>
                         {/* No login yet (coach-run member): Create login instead of Reset password */}
-                        {isNoLogin(client?.email) && (
+                        {/* Martial arts: students never get a login (13 Dec) */}
+                        {isNoLogin(client?.email) && studentLoginsOffered(dojoType) && (
                           <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); setShowResetPassword(false); setShowCreateLogin(!showCreateLogin) }}
                             className={`${menuItem} text-gray-200`}>Create login</button>
                         )}
@@ -3161,8 +3168,8 @@ const handleResetPassword = async () => {
               {savingEdit ? 'Saving...' : multiCountry ? 'Save Details' : 'Save Name / Phone'}
             </button>
 
-            {/* Membership */}
-            <div className="border-t border-gray-800 pt-4 space-y-3">
+            {/* Membership (not with fees off) */}
+            {fees && <div className="border-t border-gray-800 pt-4 space-y-3">
               <div className="flex justify-between items-center">
                 <p className="text-xs text-gray-500 uppercase tracking-wider">Membership</p>
                 {memberships[0] && (
@@ -3260,13 +3267,13 @@ const handleResetPassword = async () => {
                   {savingMembership ? 'Saving...' : 'Save correction'}
                 </button>
               )}
-            </div>
+            </div>}
 
           </div>
         </div>
       )}
 
-{showCreateLogin && !isCoach && isNoLogin(client?.email) && (
+{showCreateLogin && !isCoach && isNoLogin(client?.email) && studentLoginsOffered(dojoType) && (
   <div className="bg-gray-900 border-b border-gray-800 px-6 py-4">
     <div className="max-w-2xl mx-auto space-y-3">
       <p className="text-xs text-gray-500 uppercase tracking-wider">Create login for {client?.full_name}</p>
@@ -3331,8 +3338,9 @@ const handleResetPassword = async () => {
   </div>
 )}
 
-      {/* Stats (PT clients with the Train tabs see activities / minutes in Progress instead) */}
-      {!(client?.client_type === 'pt' && trainModule) && (
+      {/* Stats (PT clients with the Train tabs see activities / minutes in Progress instead; a member's plan cards
+          not with fees off) */}
+      {!(client?.client_type === 'pt' && trainModule) && (fees || client?.client_type === 'pt') && (
       <div className="max-w-2xl mx-auto px-6 pt-5 grid grid-cols-2 gap-3 mb-2">
         {client?.client_type === 'pt' ? (
           <>
@@ -4302,7 +4310,7 @@ const handleResetPassword = async () => {
   <div className="space-y-4">
 
     {/* Membership card — PT only (regular members see this in stat cards at top) */}
-    {client?.client_type === 'pt' && (
+    {client?.client_type === 'pt' && fees && (
       <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-3">
         <p className="text-xs text-gray-500 uppercase tracking-wider">Membership</p>
         {memberships.length === 0 ? (

@@ -8,7 +8,8 @@ import { NO_LOGIN_DOMAIN, generatedStudentLogin, splitE164, toE164, normalizeUse
 import { takenUsernames, freeSuggestions, isDuplicateLogin } from '@/lib/username-server'
 import { normalizeEmail, clientEmailProblem, clientEmailAllowed, passwordProblem, authErrorMessage } from '@/lib/login-rules'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
-import { isDojo } from '@/lib/labels'
+import { isDojo, studentLoginsOffered } from '@/lib/labels'
+import { senseiLimit, senseiLimitMessage } from '@/lib/features'
 import { ptLimitMessage, ptLimitReached, isPtLimitError } from '@/lib/pt-limit'
 import { checkPlacement } from '@/lib/placement-server'
 import { gradingOn, validIsoDate } from '@/lib/belts'
@@ -70,6 +71,11 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     companyRow = co
   }
 
+  // Martial arts (dojos, solo masters): students never get a login (13 Dec, lib/labels.ts studentLoginsOffered).
+  // The Add form sends no_login; a username / email / password sent anyway is refused.
+  if (role === 'client' && !noLogin && !studentLoginsOffered(companyRow?.business_type as string | null)) {
+    return NextResponse.json({ error: 'Students of a martial arts school are added without a login.' }, { status: 400 })
+  }
   // Login rules, checked here whatever the form sent (lib/login-rules.ts). Every login with a typed password: at least 6.
   if (!noLogin) {
     const badPassword = passwordProblem(password)
@@ -235,6 +241,18 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     const limit = Number(companyRow.pt_limit)
     if (ptLimitReached(limit, count ?? 0)) {
       return NextResponse.json({ error: ptLimitMessage(limit) }, { status: 400 })
+    }
+  }
+
+  // Sensei / coach logins are capped by the plan (companies.sensei_limit, null = no limit; v3 13 Dec), for super
+  // admin too. The database trigger enforce_sensei_limit refuses it as well; checked here first so no Auth user is
+  // made for a login that can't be saved.
+  if (role === 'coach') {
+    const limit = senseiLimit(companyRow)
+    if (limit != null) {
+      const { count } = await supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
+        .eq('company_id', company_id).eq('role', 'coach').is('archived_at', null)
+      if ((count ?? 0) >= limit) return NextResponse.json({ error: senseiLimitMessage(limit) }, { status: 400 })
     }
   }
 

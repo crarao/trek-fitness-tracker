@@ -21,6 +21,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
+import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord } from '@/lib/labels'
 import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
 import { addDays } from '@/lib/attendance'
@@ -56,6 +57,9 @@ export default function GradingExamPage() {
   const [canEdit, setCanEdit] = useState(false)
   const [gymName, setGymName] = useState('')
   const [upiId, setUpiId] = useState('')
+  // Fees off (companies.fees_enabled, lib/features.ts): no exam fees shown, no Fee paid tick, no fee / UPI lines in
+  // notices. Saved fees are kept as they are.
+  const [fees, setFees] = useState(true)
   const [step, setStep] = useState<Step | null>(null)   // null = pick the right one for the exam once it loads
   const [reloadKey, setReloadKey] = useState(0)        // bump after Save / Undo results: read everything again
   const [working, setWorking] = useState(false)
@@ -100,6 +104,7 @@ export default function GradingExamPage() {
       const co = (profile as unknown as { companies: { name?: string | null; upi_id?: string | null; country?: string | null; currency?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       setGymName(co?.name || '')
       setUpiId(co?.upi_id || '')
+      setFees(feesOn(co as FeatureCompany))
       const cId = profile.company_id as string
       setCompanyId(cId)
       setCountry(normalizeCountry(co?.country))
@@ -176,7 +181,9 @@ export default function GradingExamPage() {
   const candidateFor = useMemo(() => Object.fromEntries(candidates.map(c => [c.student_id, c])), [candidates])
   const open = exam?.status === 'scheduled'
   // Fees per belt (grading_exams.belt_fees): the column comes with select('*') once its SQL ran
-  const feeOn = !!exam && 'belt_fees' in exam
+  const feeOn = fees && !!exam && 'belt_fees' in exam
+  // A student's exam fee (the fee for the belt they go for); null with fees off
+  const feeFor = (toRankId: string) => (fees && exam ? beltFee(exam, toRankId) : null)
   const editable = canEdit && open
 
   type Row = {
@@ -379,7 +386,7 @@ export default function GradingExamPage() {
     return (
       <p className="text-[11px] text-gray-400 flex items-center gap-1 flex-wrap">
         <BeltChip rank={from} /> <span aria-hidden="true">→</span> <BeltChip rank={to} />
-        {exam && (() => { const fee = beltFee(exam, c.to_rank_id); return fee ? <span className="text-gray-500"> · {formatMoney(fee, currency)}</span> : null })()}
+        {exam && (() => { const fee = feeFor(c.to_rank_id); return fee ? <span className="text-gray-500"> · {formatMoney(fee, currency)}</span> : null })()}
       </p>
     )
   }
@@ -387,8 +394,8 @@ export default function GradingExamPage() {
   // Notices step: one WhatsApp per student
   const noticeRow = (r: Row) => {
     const c = r.picked!
-    const text = gradingNoticeText({ student: r.s, exam: exam!, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
-      gymName, currency, country, upiId })
+    const text = gradingNoticeText({ student: r.s, exam: fees ? exam! : { ...exam!, fee_amount: null, belt_fees: null }, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
+      gymName, currency, country, upiId: fees ? upiId : '' })
     return (
       <li key={r.s.id} data-testid="notice-row" data-name={r.s.full_name}
         className="flex items-center gap-3 rounded-xl px-3 py-2.5 border bg-gray-900 border-gray-800">
@@ -404,7 +411,7 @@ export default function GradingExamPage() {
   // Exam day step: Fee paid + Pass / Fail, saved as tapped
   const dayRow = (r: Row) => {
     const c = r.picked!
-    const fee = exam ? beltFee(exam, c.to_rank_id) : null
+    const fee = exam ? feeFor(c.to_rank_id) : null
     const btn = (v: 'pass' | 'fail') => {
       const on = c.result === v
       const tone = v === 'pass' ? (on ? 'bg-green-600 text-white border-green-600' : 'text-green-300 border-gray-700') : (on ? 'bg-red-600 text-white border-red-600' : 'text-red-300 border-gray-700')
@@ -452,7 +459,7 @@ export default function GradingExamPage() {
             {pass
               ? <><span className="text-green-400">Passed · now</span> <BeltChip rank={to} /> <span className="text-gray-300">{beltLabel(to)}</span></>
               : <span className="text-gray-400">Stays {beltLabel(from)}</span>}
-            {!c.fee_paid && exam && (beltFee(exam, c.to_rank_id) || 0) > 0
+            {!c.fee_paid && exam && (feeFor(c.to_rank_id) || 0) > 0
               ? <span className="text-amber-300"> · fee not marked paid</span> : null}
           </p>
         </div>
@@ -495,8 +502,8 @@ export default function GradingExamPage() {
               {r.why && !r.picked && <span className="text-gray-500">{from ? ' · ' : ''}{r.why}</span>}
             </p>
             {/* Fee for this student = the fee for the belt they go for (set on the exam) */}
-            {r.picked && exam && (() => {
-              const fee = beltFee(exam, r.picked.to_rank_id)
+            {r.picked && exam && fees && (() => {
+              const fee = feeFor(r.picked.to_rank_id)
               return <span data-testid="candidate-fee" className="text-[11px] text-gray-400">{fee != null ? `Fee ${formatMoney(fee, currency)}` : 'No fee'}</span>
             })()}
             {(r.attendance || r.warn.length > 0) && (
@@ -548,7 +555,7 @@ export default function GradingExamPage() {
         ) : (
           <div data-testid="page-grading-exam" className="space-y-4">
             {draft ? (
-              <ExamForm draft={draft} setDraft={setDraft} venues={venueOptions(branches)} currency={currency} saving={saving}
+              <ExamForm draft={draft} setDraft={setDraft} venues={venueOptions(branches)} currency={currency} saving={saving} noFee={!fees}
                 belts={feeOn ? feeBelts(ranks) : null}
                 error={formError} onSave={saveEdit} onCancel={() => setDraft(null)} saveText="Save changes" />
             ) : (
@@ -557,7 +564,7 @@ export default function GradingExamPage() {
                   {formatDate(exam.exam_date, country, 'medium')}{exam.exam_time ? ` · ${timeLabel(exam.exam_time, country)}` : ''}
                 </p>
                 {exam.venue && <p className="text-sm text-gray-300">{exam.venue}</p>}
-                <p className="text-sm text-gray-400">Fee: {feeSummary(exam, ranks, n => formatMoney(n, currency))}</p>
+                {fees && <p className="text-sm text-gray-400">Fee: {feeSummary(exam, ranks, n => formatMoney(n, currency))}</p>}
                 {exam.notes && <p className="text-sm text-gray-400 whitespace-pre-line">{exam.notes}</p>}
                 {exam.status === 'cancelled' && <p className="text-sm text-gray-500">This exam was cancelled. Its list is kept as it was.</p>}
                 {exam.status === 'completed' && <p className="text-sm text-green-400">Results saved. The list is locked.</p>}
@@ -576,7 +583,7 @@ export default function GradingExamPage() {
               <h2 className="text-sm font-semibold text-white">
                 {mw.many} sitting: <span data-testid="picked-count">{pickedTotal}</span>
                 {pickedTotal > 0 && (() => {
-                  const total = rows.filter(r => r.picked).reduce((t, r) => t + (beltFee(exam, r.picked!.to_rank_id) || 0), 0)
+                  const total = rows.filter(r => r.picked).reduce((t, r) => t + (feeFor(r.picked!.to_rank_id) || 0), 0)
                   return total > 0 ? <span data-testid="fees-total" className="text-gray-400 font-normal"> · fees {formatMoney(total, currency)}</span> : null
                 })()}
               </h2>
