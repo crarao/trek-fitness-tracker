@@ -72,6 +72,7 @@ type Company = {
   slug?: string | null   // branded login link getcoachboard.com/login/<slug>, lib/company-slug.ts
   logo_url?: string | null     // gym logo / login banner (uploaded in the edit panel, lib/branding-upload.ts)
   banner_url?: string | null
+  logo_needs_dark_bg?: boolean | null  // white-on-black logo: reports and coach pages put it on a dark strip (17 Dec; absent before its SQL)
   banner_has_branding?: boolean | null // banner already has the gym's name / logo (absent before db/2026-10-31-banner-branding.md)
   business_type?: string | null
   upi_id?: string | null   // dojo fee reminders (absent before db/2026-11-07-upi-id.md)
@@ -912,6 +913,18 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
     setEditingCompany(c => (c && c.id === id ? { ...c, banner_has_branding: on } : c))
     setCompanies(cs => cs.map(c => (c.id === id ? { ...c, banner_has_branding: on } : c)))
     showToast(on ? 'Login shows the banner on its own ✓' : 'Login shows the name on the banner ✓')
+  }
+
+  // "Logo needs dark background" (17 Dec): saved straight away, like the banner switch
+  const handleLogoDarkToggle = async (on: boolean) => {
+    if (!editingCompany) return
+    const id = editingCompany.id
+    setBrandingError('')
+    const { data, error } = await supabase.from('companies').update({ logo_needs_dark_bg: on }).eq('id', id).select('id')
+    if (error || !data?.length) { setBrandingError('Could not save: ' + (error?.message || 'no change saved')); return }
+    setEditingCompany(c => (c && c.id === id ? { ...c, logo_needs_dark_bg: on } : c))
+    setCompanies(cs => cs.map(c => (c.id === id ? { ...c, logo_needs_dark_bg: on } : c)))
+    showToast(on ? 'Logo shows on a dark strip ✓' : 'Logo shows as it is ✓')
   }
 
   const handleBrandingRemove = async (kind: BrandingKind) => {
@@ -1974,6 +1987,27 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                               </span>
                             </span>
                           </label>
+                          <label data-testid="logo-dark-toggle" className={`flex items-start gap-2.5 mt-3 max-w-sm text-sm ${'logo_needs_dark_bg' in editingCompany && editingCompany.logo_url ? 'text-gray-300 cursor-pointer' : 'text-gray-600'}`}>
+                            <input type="checkbox" className="mt-0.5 accent-orange-500"
+                              checked={!!editingCompany.logo_needs_dark_bg}
+                              disabled={!('logo_needs_dark_bg' in editingCompany) || !editingCompany.logo_url || !!brandingBusy}
+                              onChange={e => handleLogoDarkToggle(e.target.checked)} />
+                            <span>
+                              Logo needs dark background
+                              <span className="block text-xs text-gray-600">
+                                {!('logo_needs_dark_bg' in editingCompany)
+                                  ? 'Available after supabase/migrations/20261217120000_coach_profiles.sql runs.'
+                                  : !editingCompany.logo_url
+                                    ? 'Upload a logo first.'
+                                    : 'For a white logo: progress reports and coach pages show it on a dark rounded strip.'}
+                              </span>
+                            </span>
+                          </label>
+                          {editingCompany.logo_url && editingCompany.logo_needs_dark_bg && (
+                            <div className="mt-2 inline-flex items-center bg-gray-900 rounded-xl px-3 py-1.5 border border-gray-700">
+                              <img src={editingCompany.logo_url} alt="" className="h-8 max-w-[160px] object-contain" />
+                            </div>
+                          )}
                           {brandingError && <p className="text-xs text-red-400 mt-2">{brandingError}</p>}
                           <p className="text-xs text-gray-600 mt-2">
                             Logo: a square PNG with a transparent background looks best. Banner: a wide (landscape) photo; the middle shows on phones.

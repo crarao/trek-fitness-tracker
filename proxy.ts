@@ -42,7 +42,8 @@ const HOME: Record<Role, string> = {
 
 // Which roles may open each section. /dashboard is open to any logged-in user (the proxy sends it to HOME[role]).
 // SECTIONS.find takes the first match, so /company/client must come before /company.
-// Pages that need a login. Everything else (/, /login, ...) is public; on a gym subdomain the proxy
+// Pages that need a login. Everything else (/, /login, /coaches/<handle> = public coach page, ...) is public;
+// /coaches is not under /coach, so it isn't caught by the '/coach' entry. On a gym subdomain the proxy
 // still runs there to check the gym exists.
 const PROTECTED = ['/admin', '/coach', '/company', '/client', '/dashboard']
 

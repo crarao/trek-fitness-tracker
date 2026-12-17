@@ -372,6 +372,15 @@ export default function CoachHomePage() {
           </section>
         )}
 
+        {/* Coach profile (17 Dec): their own page + the "Your coach" block on client reports. Gym coaches only
+            (senseis mark attendance, not sessions, so their numbers would stay at 0) */}
+        {!dojo && (
+          <button type="button" data-nav onClick={() => router.push('/coach/profile')} data-testid="my-profile-link"
+            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
+            Your page and your name on client reports <span className="text-white font-medium">→ My profile</span>
+          </button>
+        )}
+
         {/* Belt grading on: exams and results, read-only for senseis */}
         {Object.keys(beltById).length > 0 && (
           <button type="button" data-nav onClick={() => router.push('/company/grading')} data-testid="grading-link"

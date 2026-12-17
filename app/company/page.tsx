@@ -1579,6 +1579,13 @@ export default function CompanyAdminPage() {
                           </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
+                            {/* Coach profile (17 Dec): read-only here, the coach owns it. Gyms only (not senseis) */}
+                            {!c.archived_at && !dojo && (
+                              <button type="button" data-nav data-testid={`coach-profile-${c.id}`} onClick={() => router.push(`/company/coaches/${c.id}`)}
+                                className="text-xs text-gray-300 hover:text-white transition">
+                                Profile
+                              </button>
+                            )}
                             <button type="button" onClick={() => { setEditCoachError(''); setResetCoach(null); setEditCoach({ id: c.id, full_name: c.full_name, phone: c.phone || '', phoneLogin }) }}
                               className="text-xs text-orange-400 hover:text-orange-300 transition">
                               Edit
