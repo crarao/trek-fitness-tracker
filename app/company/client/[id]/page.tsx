@@ -47,6 +47,7 @@ import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
+import { fetchCoachCard } from '@/lib/coach-profile'
 
 // Charts load only when the Progress view is shown (keeps Chart.js out of the first download)
 const ProgressCharts = dynamic(() => import('@/app/progress-charts'), {
@@ -2223,7 +2224,11 @@ const handleResetPassword = async () => {
   const moneyOf = (m: Membership) => formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency))
 
   // ---- Share progress on WhatsApp ----
-  const company = (client as { companies?: { name?: string | null; business_type?: string | null } } | null)?.companies
+  const company = (client as { companies?: { name?: string | null; business_type?: string | null; logo_url?: string | null; logo_needs_dark_bg?: boolean | null } } | null)?.companies
+  // Sign-off on progress / monthly reports (17 Dec): the client's own coach (an active coach login), else whoever
+  // is making the report, as before. Dojos keep the attendance message's own sign-off.
+  const reportCoach = client?.primary_coach_id ? staff.find(x => x.id === client.primary_coach_id && x.role === 'coach' && !x.archived_at) ?? null : null
+  const signOffName = reportCoach?.full_name || coachName
   // The week being shared is always Monday–Sunday, like the Progress charts and "Calories since Mon"
   // (decided 28 Oct). Days done of the plan come from the plan covering today (or a day a week ago).
   const shareWeekPlan = () => {
@@ -2256,7 +2261,7 @@ const handleResetPassword = async () => {
     if (shareKind === 'month' && client) {
       const summary = shareMonthSummary()
       return buildMonthlyMessage({
-        client: client as ShareClient, companyName: company?.name || '', businessType: company?.business_type, coachName,
+        client: client as ShareClient, companyName: company?.name || '', businessType: company?.business_type, coachName: signOffName,
         summary, gains: exerciseLogsOn ? strengthGains(datedLogs, exLibrary, summary.month, summary.upTo) : [],
         note: shareNote, country: country ?? 'IN',
       })
@@ -2266,7 +2271,7 @@ const handleResetPassword = async () => {
       client: (client || { full_name: '', phone: null }) as ShareClient,
       companyName: company?.name || '',
       businessType: company?.business_type,
-      coachName,
+      coachName: signOffName,
       plan,
       sessions: countSessions,
       weekStart,
@@ -2280,12 +2285,18 @@ const handleResetPassword = async () => {
     setMakingPdf(true)
     try {
       const safeName = client.full_name.trim().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'client'
+      // Logo in the header + "Your coach" block for the client's coach (17 Dec; no profile = no block)
+      const extras = {
+        logo: company?.logo_url ? { url: company.logo_url, dark: !!company.logo_needs_dark_bg } : null,
+        coach: reportCoach && !dojo ? await fetchCoachCard(reportCoach.id) : null,
+      }
       if (shareKind === 'month') {
         // Monthly report: the month's tiles, sessions / minutes for the last 6 months, the strength
         // table up to the month's last counted day; no day-by-day plan (a month has several)
         const m = shareMonthSummary()
         const { downloadProgressPdf } = await import('@/lib/progress-pdf')
         await downloadProgressPdf({
+          ...extras,
           companyName: company?.name || '', clientName: client.full_name, weekStart: m.from, country: country ?? 'IN', text,
           month: {
             rangeText: monthRangeText(m, country ?? 'IN'),
@@ -2310,6 +2321,7 @@ const handleResetPassword = async () => {
       const four = recentWeeksAdherence({ plans, sessions: countSessions, weekStart })
       const { downloadProgressPdf } = await import('@/lib/progress-pdf')
       await downloadProgressPdf({
+        ...extras,
         companyName: company?.name || '', clientName: client.full_name, weekStart, country: country ?? 'IN',
         text, week, fourWeeks: four, totals: weeklyTotals(sessions, weekStart, 8), // same weeks as the Progress tab
         // The day-by-day plan only when the coach leaves "Include the week's plan" on

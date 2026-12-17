@@ -26,10 +26,12 @@ import { expandOwnPlans, ownPlanOn } from '@/lib/self-training'
 import { loadHolds } from '@/lib/holds'
 import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
 import { staffCan } from '@/lib/staff-permissions'
+import { loadGymStaff, type GymStaff } from '@/lib/gym-staff'
+import { fetchCoachCard } from '@/lib/coach-profile'
 import GymReport from './gym-report'
 
-type Company = { id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string; membership_reports_enabled?: boolean | null; fees_enabled?: boolean | null }
-type Member = ShareClient & { id: string; client_type?: string | null; self_training?: boolean | null; weight_kg?: number | null; created_at?: string }
+type Company = { id: string; name: string; country?: string | null; currency?: string | null; logo_url?: string | null; logo_needs_dark_bg?: boolean | null; business_type?: string | null; company_type?: string | null; client_settings?: unknown; created_at?: string; membership_reports_enabled?: boolean | null; fees_enabled?: boolean | null }
+type Member = ShareClient & { id: string; primary_coach_id?: string | null; client_type?: string | null; self_training?: boolean | null; weight_kg?: number | null; created_at?: string }
 type Plan = { id: string; client_id: string; week_start: string; plan_details: string; plan_json?: unknown; created_by?: string | null; created_at?: string | null }
 type Session = { id: string; client_id: string; session_date: string; duration_minutes: number; weekly_plan_id: string | null; plan_day?: string | null; activity?: string | null }
 type Made = { text: string; toPhone: string | null; toLabel: string }
@@ -51,6 +53,8 @@ function Reports() {
   const [month, setMonth] = useState('')
   const [heldInMonth, setHeldInMonth] = useState<number | null>(null)   // members on hold some time in the month (lib/holds.ts)
   const [viewerName, setViewerName] = useState('')
+  // The gym's coaches, for the report's sign-off and "Your coach" block (17 Dec); super admin gets none (the card has the name)
+  const [staff, setStaff] = useState<GymStaff[]>([])
   const [viewer, setViewer] = useState<{ id: string; role: string; canMoney: boolean } | null>(null)   // for the gym report (8 Dec)
   const [openId, setOpenId] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -84,6 +88,7 @@ function Reports() {
       setViewerName(me.role === 'super_admin' ? '' : me.full_name || '')
       setViewer({ id: me.id, role: me.role, canMoney: staffCan(me.role, me.staff_permissions, 'money') })
       setCompany(co as Company)
+      if (me.role !== 'super_admin') loadGymStaff(cid).then(list => { if (live) setStaff(list) })
       const s = getClientSettings(co)
       setSettings(s)
       const { data: list, error: mErr } = await supabase.from('profiles').select('*')
@@ -154,7 +159,10 @@ function Reports() {
       : [...rawPlans].filter(p => p.week_start.slice(0, 10) <= summary.upTo).sort((a, b) => b.week_start.localeCompare(a.week_start))[0] ?? null
     const review = monthReview({ logs, library: lib, plan: planRow ? planJsonOf(planRow) : null, summary })
     const gains = strengthGains(logs, lib, summary.month, summary.upTo)
-    const base = { client: m, companyName: company.name, businessType: company.business_type, coachName: viewerName, summary, gains, country }
+    // The member's coach (an active coach login): signs the message and gets the "Your coach" block (17 Dec)
+    const coachLogin = m.primary_coach_id ? staff.find(x => x.id === m.primary_coach_id && x.role === 'coach' && !x.archived_at) ?? null : null
+    const coachCard = m.primary_coach_id && (coachLogin || viewer?.role === 'super_admin') ? await fetchCoachCard(m.primary_coach_id) : null
+    const base = { client: m, companyName: company.name, businessType: company.business_type, coachName: coachLogin?.full_name || coachCard?.name || viewerName, summary, gains, country }
     // Printed report: plain "This month" lines instead of the WhatsApp text (2 Dec)
     const highlights = reportHighlights({ summary, gains, monthName: formatDate(summary.from, country, 'monthLong') })
     const message = buildMonthlyMessage({ ...base, note: coachNote })
@@ -162,6 +170,8 @@ function Reports() {
     const safeName = m.full_name.trim().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'member'
     await downloadProgressPdf({
       companyName: company.name, clientName: m.full_name, weekStart: summary.from, country, text: '', highlights,
+      logo: company.logo_url ? { url: company.logo_url, dark: !!company.logo_needs_dark_bg } : null,
+      coach: coachCard,
       month: {
         rangeText: monthRangeText(summary, country),
         tiles: [

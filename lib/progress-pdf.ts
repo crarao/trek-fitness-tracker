@@ -10,6 +10,7 @@ import { type PlanJson, daysInWeekOrder, exerciseDetail } from './plan-structure
 // Same grouping / numbers as the progress list (lib/progress.ts re-exports the exercise-log helpers)
 import { type StrengthReport, changeText, weightText } from './progress'
 import { withoutCalories } from './progress-share'
+import type { CoachCard } from './coach-profile'
 
 // The line chart of one exercise under the Strength table (off since 14 Nov, see the strength section)
 const SHOW_EXERCISE_CHART = false
@@ -46,6 +47,11 @@ export type ProgressPdfInput = {
     coachNote: string
     closing: string | null
   } | null
+  // The gym's logo in the header (17 Dec); dark = companies.logo_needs_dark_bg (white-on-black logos sit on a dark strip).
+  // A logo that can't be loaded is left out (the name still shows), never a broken report.
+  logo?: { url: string; dark: boolean } | null
+  // "Your coach" block at the end (17 Dec, lib/coach-profile.ts cardFrom): the client's coach, when they have a profile
+  coach?: CoachCard | null
 }
 
 // 150 dpi A4
@@ -68,6 +74,20 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
   else ctx.rect(x, y, w, h)
   ctx.fill()
+}
+
+// A picture for the canvas (logo, coach photo). crossOrigin so the canvas can still be saved; null if it
+// doesn't load within a few seconds or the server doesn't allow it.
+function loadImage(url: string | null | undefined, ms = 6000): Promise<HTMLImageElement | null> {
+  if (!url) return Promise.resolve(null)
+  return new Promise(resolve => {
+    const img = new Image()
+    const timer = setTimeout(() => resolve(null), ms)
+    img.crossOrigin = 'anonymous'
+    img.onload = () => { clearTimeout(timer); resolve(img.naturalWidth ? img : null) }
+    img.onerror = () => { clearTimeout(timer); resolve(null) }
+    img.src = url
+  })
 }
 
 // Splits text into lines that fit maxWidth (keeps the coach's line breaks; '' = blank line)
@@ -196,17 +216,34 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
     y += 50
   }
 
-  // Header
+  const [logoImg, coachImg] = await Promise.all([loadImage(input.logo?.url), loadImage(input.coach?.photo_url)])
+
+  // Header: logo (on a dark strip when the gym asked for it), then the gym's name
   newPage()
+  let nameX = M
+  if (logoImg) {
+    const dark = !!input.logo?.dark
+    const boxH = 84
+    const pad = dark ? 14 : 0
+    const h = boxH - 2 * pad
+    const w = Math.min((logoImg.naturalWidth / logoImg.naturalHeight) * h, 360)
+    const top = y - 8
+    if (dark) {
+      ctx.fillStyle = DARK
+      roundRect(ctx, M, top, w + 2 * pad + 8, boxH, 18)
+    }
+    ctx.drawImage(logoImg, M + pad + (dark ? 4 : 0), top + pad, w, h)
+    nameX = M + w + 2 * pad + (dark ? 8 : 0) + 28
+  }
   ctx.fillStyle = DARK
   ctx.font = font(46, 700)
-  ctx.fillText(input.companyName || 'Progress report', M, y + 40)
+  ctx.fillText(input.companyName || 'Progress report', nameX, y + 40, W - M - nameX - 260)
   ctx.fillStyle = GRAY
   ctx.font = font(24, 500)
   ctx.textAlign = 'right'
   ctx.fillText(input.month ? 'Monthly report' : 'Progress report', W - M, y + 38)
   ctx.textAlign = 'left'
-  y += 100
+  y += logoImg ? 130 : 100   // a logo is taller than the name line
   ctx.fillStyle = DARK
   ctx.font = font(36, 600)
   ctx.fillText(input.clientName, M, y)
@@ -482,6 +519,78 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
         }
       }
     }
+  }
+
+  // Your coach (17 Dec): photo, name, tagline, up to 3 categories, one stat line and the profile link written out
+  if (input.coach) {
+    const c = input.coach
+    const boxH = 300
+    ensure(boxH + 70)
+    y += 20
+    heading('Your coach')
+    ctx.fillStyle = '#fff7ed'
+    roundRect(ctx, M, y, W - 2 * M, boxH, 24)
+    const r = 80
+    const cx = M + 40 + r
+    const cy = y + 40 + r
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.closePath()
+    if (coachImg) {
+      ctx.clip()
+      const side = Math.min(coachImg.naturalWidth, coachImg.naturalHeight)
+      ctx.drawImage(coachImg, (coachImg.naturalWidth - side) / 2, (coachImg.naturalHeight - side) / 2, side, side, cx - r, cy - r, 2 * r, 2 * r)
+    } else {
+      ctx.fillStyle = '#fed7aa'
+      ctx.fill()
+      ctx.fillStyle = '#c2410c'
+      ctx.font = font(56, 700)
+      ctx.textAlign = 'center'
+      const parts = c.name.trim().split(/\s+/)
+      ctx.fillText(((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(), cx, cy + 20)
+      ctx.textAlign = 'left'
+    }
+    ctx.restore()
+    const tx = cx + r + 40
+    const tw = W - M - 40 - tx
+    let ty = y + 70
+    ctx.fillStyle = DARK
+    ctx.font = font(36, 700)
+    ctx.fillText(`Coach ${c.name}`, tx, ty, tw)
+    ty += 42
+    if (c.tagline) {
+      ctx.fillStyle = GRAY
+      ctx.font = font(24)
+      ctx.fillText(c.tagline, tx, ty, tw)
+      ty += 44
+    }
+    if (c.categories.length) {
+      ctx.font = font(20, 600)
+      let chipX = tx
+      for (const cat of c.categories) {
+        const cw = ctx.measureText(cat).width + 32
+        if (chipX + cw > tx + tw) break
+        ctx.fillStyle = '#ffedd5'
+        roundRect(ctx, chipX, ty - 6, cw, 38, 19)
+        ctx.fillStyle = '#c2410c'
+        ctx.fillText(cat, chipX + 16, ty + 20)
+        chipX += cw + 12
+      }
+      ty += 66
+    }
+    if (c.statLine) {
+      ctx.fillStyle = ORANGE
+      ctx.font = font(22, 600)
+      ctx.fillText(c.statLine, tx, ty, tw)
+      ty += 36
+    }
+    if (c.address) {
+      ctx.fillStyle = DARK
+      ctx.font = font(22)
+      ctx.fillText(c.address, tx, ty, tw)
+    }
+    y += boxH + 20
   }
 
   // Footer on every page

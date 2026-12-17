@@ -87,6 +87,8 @@ test.describe('@smoke', () => {
   test('S10 coach home + role guard @smoke', async ({ page }) => {
     await loginAs(page, 'gymCoach')
     await expect(page.getByTestId('page-coach')).toBeVisible()
+    // Coach profile entry (17 Dec); the screen itself is checked by hand / regression (it needs its SQL)
+    await expect(page.getByTestId('my-profile-link')).toBeVisible()
     await page.goto(gymUrl('qagym', '/company'))
     await page.waitForURL(url => url.pathname === '/coach')
     await expect(page.getByTestId('page-coach')).toBeVisible()
