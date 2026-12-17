@@ -44,7 +44,12 @@ test('R52 plan templates: apply Beginner 3-day, preview, 3 weeks, template uncha
     const workouts = (r: Row) => r.plan_json.days.filter(d => !d.rest).map(d => d.day).join()
     expect(first.map(workouts)).toEqual(['Mon,Wed,Fri', 'Mon,Wed,Fri', 'Mon,Wed,Fri'])
     expect(JSON.stringify(first[2].plan_json.days)).not.toBe(JSON.stringify(first[0].plan_json.days))
-    expect(first[0].plan_json.days.every(d => d.exercises.every(e => !('weight' in e)))).toBe(true)
+    // Starting weights (17 Dec): the template's kg is copied as the plan's weight text; bodyweight / timed none
+    type Ex = { name: string; weight?: string }
+    const mon = first[0].plan_json.days.find(d => d.day === 'Mon')!.exercises as Ex[]
+    expect(mon.find(e => e.name === 'Goblet Squat')?.weight).toBe('8 kg')
+    expect(mon.find(e => e.name === 'Plank')?.weight).toBeUndefined()
+    expect(mon.every(e => !('kg' in e))).toBe(true)
 
     // The template itself is unchanged
     expect(JSON.stringify((await coachRest.get(`plan_template_days?select=week_no,day_no,title,exercises&template_id=eq.${templateId}&order=week_no,day_no`)).rows)).toBe(daysBefore)

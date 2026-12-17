@@ -9,11 +9,11 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { type Country, formatDate, localDateIso } from '@/lib/locale'
-import { WEEKDAYS, planToText, type PlanJson, type Weekday } from '@/lib/plan-structure'
+import { WEEKDAYS, planToText, type PlanExercise, type PlanJson, type Weekday } from '@/lib/plan-structure'
 import {
   type PlanTemplate, type TemplateDay, type ExistingPlan, type TemplateLevel, TEMPLATE_COLUMNS, TEMPLATE_DAY_COLUMNS,
   TEMPLATE_LEVELS, levelLabel, sortTemplates, defaultWeekdays, nextMondayFrom, weekdaysProblem, startProblem,
-  rangeEnd, scheduleTemplate, overlapping, applyActions, weekdayOf, templateFromPlan, templateNameProblem,
+  rangeEnd, scheduleTemplate, overlapping, applyActions, weekdayOf, templateFromPlan, templateNameProblem, weightedCount,
 } from '@/lib/plan-templates'
 import { plusDays } from '@/lib/self-training'
 
@@ -200,7 +200,7 @@ export default function PlanTemplateSheet({
                     {schedule.filter(s => s.week_no === w).map(s => (
                       <li key={s.date} className="rounded-xl bg-gray-800/60 border border-gray-800 px-3 py-2" data-testid="template-preview-day">
                         <p className="text-sm text-white font-semibold">{weekdayOf(s.date)} {dm(s.date)} · {s.title}</p>
-                        <p className="text-xs text-gray-400 mt-0.5">{s.exercises.map(e => `${e.name} ${e.sets}×${e.reps}`).join(' · ')}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">{s.exercises.map(e => `${e.name} ${e.sets}×${e.reps}${e.weight ? ` @ ${e.weight}` : ''}`).join(' · ')}</p>
                       </li>
                     ))}
                   </ul>
@@ -237,10 +237,12 @@ export default function PlanTemplateSheet({
 
 // "Save as my gym's template": the plan's workout days become a 1-week template of the viewer's gym
 export function SaveTemplateSheet({
-  plan, companyId, onClose, onSaved,
+  plan, companyId, onClose, onSaved, loggedKg,
 }: {
   plan: PlanJson | null
   companyId: string
+  // The client's last logged weight of an exercise (heaviest set of the last log), kept as the template's kg
+  loggedKg?: (e: PlanExercise) => number | null
   onClose: () => void
   onSaved: (toast: string) => void
 }) {
@@ -249,7 +251,8 @@ export function SaveTemplateSheet({
   const [taken, setTaken] = useState<string[] | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const shape = plan ? templateFromPlan(plan) : null
+  const shape = plan ? templateFromPlan(plan, loggedKg) : null
+  const weighted = shape ? weightedCount(shape.days) : 0
 
   useEffect(() => {
     let live = true
@@ -281,7 +284,7 @@ export function SaveTemplateSheet({
     <Sheet title="Save as my gym’s template" onClose={onClose} testId="save-template-sheet">
       {!shape ? <p className="text-sm text-gray-400">This plan has no workout days with exercises to save.</p> : (
         <>
-          <p className="text-xs text-gray-400">{shape.days_per_week} {shape.days_per_week === 1 ? 'day' : 'days'} a week, 1 week: {shape.days.map(d => d.title).join(' · ')}. Weights are left out.</p>
+          <p className="text-xs text-gray-400">{shape.days_per_week} {shape.days_per_week === 1 ? 'day' : 'days'} a week, 1 week: {shape.days.map(d => d.title).join(' · ')}. {weighted ? `${weighted} ${weighted === 1 ? 'exercise keeps its' : 'exercises keep their'} weight (last logged, else planned) as the starting weight.` : 'No weights to keep.'}</p>
           <label htmlFor="template-name" className="text-xs text-gray-500 mt-5 mb-1.5 block uppercase tracking-wider">Name</label>
           <input id="template-name" value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="e.g. Fat loss – 3 days"
             className="w-full min-h-[44px] bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />

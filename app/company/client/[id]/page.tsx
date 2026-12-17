@@ -46,7 +46,7 @@ import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
-import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
+import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, firstTimeText, heaviestSet, setsOf, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
 import { fetchCoachCard } from '@/lib/coach-profile'
 
@@ -964,8 +964,8 @@ export default function ClientDetailPage() {
     // The rows themselves are app/set-rows.tsx (shared with a self-training member's own day, 19 Nov)
     return (
       <SetRows name={e.name} rows={draftFor(key, i, e).sets} onChange={rows => setDraftSets(key, i, rows)}
-        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
-        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} />
+        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : firstTimeText(e)}
+        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} suggested={!logDrafts[key]?.[i]} />
     )
   }
 
@@ -2833,6 +2833,8 @@ const handleResetPassword = async () => {
         }} />}
       {saveTemplatePlan && companyId && (
         <SaveTemplateSheet plan={planJsonOf(saveTemplatePlan)} companyId={companyId}
+          // Each exercise keeps the client's last logged weight (heaviest set), else the planned one (17 Dec)
+          loggedKg={e => { const l = lastLogFor(e, datedLogs, exLibrary); return l ? heaviestSet(setsOf(l))?.kg ?? null : null }}
           onClose={() => setSaveTemplatePlan(null)}
           onSaved={t => { setSaveTemplatePlan(null); showToast(t) }} />
       )}

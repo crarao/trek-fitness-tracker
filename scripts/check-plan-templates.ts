@@ -4,9 +4,10 @@
 import {
   STARTER_TEMPLATES, starterDays, scheduleTemplate, applyActions, overlapping, defaultWeekdays, nextMondayFrom,
   weekdaysProblem, startProblem, rangeEnd, weekdayOf, templateFromPlan, templateNameProblem, sortTemplates,
-  copyExercises, type TemplateDay,
+  copyExercises, STARTER_NOTE, STARTING_KG, plannedKg, weightedCount, type TemplateDay,
 } from '../lib/plan-templates'
 import { emptyPlan, normalizePlan, type PlanJson, type Weekday } from '../lib/plan-structure'
+import { prefill, firstTimeText } from '../lib/exercise-logs'
 
 let failed = 0
 const check = (label: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++ }
@@ -32,14 +33,18 @@ for (const t of STARTER_TEMPLATES) {
   check(`${t.name}: ${t.days_per_week} days defined`, t.days.length === t.days_per_week)
   const rows = starterDays(t)
   check(`${t.name}: ${t.days_per_week * 3} template days`, rows.length === t.days_per_week * 3)
-  check(`${t.name}: no weights anywhere`, rows.every(r => r.exercises.every(e => !e.weight)))
+  check(`${t.name}: no weight text, only kg`, rows.every(r => r.exercises.every(e => !e.weight)))
+  check(`${t.name}: every kg comes from the starting weights`, rows.every(r => r.exercises.every(e => e.kg == null || STARTING_KG[t.level][e.name] === e.kg)))
+  const kgW = (w: number) => rows.filter(r => r.week_no === w).map(r => r.exercises.map(e => e.kg ?? '-').join()).join('|')
+  check(`${t.name}: weights the same in weeks 1–3`, kgW(1) === kgW(2) && kgW(2) === kgW(3))
+  check(`${t.name}: warm-up, cool-down and planks have no kg`, rows.every(r => r.exercises.every(e => !/Treadmill|Stretch|Plank|Push-Up|Dead Bug|Pull-Up|Dips|Hanging|Glute Bridge|Back Extension/.test(e.name) || e.kg == null)))
   check(`${t.name}: warm-up first and cool-down last every day`, rows.every(r => r.exercises[0].name === 'Treadmill Walk' && r.exercises[r.exercises.length - 1].name === 'Hamstring Stretch'))
   const w1 = rows.filter(r => r.week_no === 1).map(r => JSON.stringify(r.exercises))
   const w3 = rows.filter(r => r.week_no === 3).map(r => JSON.stringify(r.exercises))
   check(`${t.name}: week 3 differs from week 1`, w1.join() !== w3.join())
   const warm = rows.map(r => `${r.exercises[0].sets}x${r.exercises[0].reps}`)
   check(`${t.name}: warm-up the same every week`, new Set(warm).size === 1)
-  check(`${t.name}: notes`, t.notes === 'Starter programme. Review with your coach. Not medical advice.')
+  check(`${t.name}: notes`, t.notes === STARTER_NOTE && /Starting weights are a guide\. Adjust at the first session\.$/.test(t.notes))
 }
 const b3 = starterDays(STARTER_TEMPLATES[0])
 const squat = (w: number) => b3.find(r => r.week_no === w && r.day_no === 1)!.exercises[1]
@@ -51,6 +56,24 @@ const bench = (w: number) => i4.find(r => r.week_no === w && r.day_no === 1)!.ex
 check('I4 bench: 4×8 → 4×6 → 5×5, rest 2 min', [1, 2, 3].map(w => `${bench(w).sets}x${bench(w).reps}`).join() === '4x8,4x6,5x5' && bench(1).rest === '2 min')
 const i4acc = i4.find(r => r.week_no === 1 && r.day_no === 1)!.exercises.find(e => e.name === 'Triceps Dips')!
 check('I4 accessory: 3 × 10–12, rest 75 s', i4acc.sets === '3' && i4acc.reps === '10–12' && i4acc.rest === '75 s')
+check('B3 goblet squat 8 kg, DB bench 7.5 kg', squat(1).kg === 8 && b3[0].exercises[2].kg === 7.5)
+check('I4 bench 40, squat 50, deadlift 60', bench(1).kg === 40 && i4.find(r => r.day_no === 2)!.exercises[1].kg === 50 && i4.find(r => r.day_no === 4)!.exercises[1].kg === 60)
+check('I4 curl is a dumbbell curl at 7.5 kg', i4.find(r => r.day_no === 3)!.exercises.find(e => /Curl/.test(e.name))!.name === 'Dumbbell Curl')
+check('every starting-weight name is used', Object.entries(STARTING_KG).every(([lv, m]) => Object.keys(m).every(n => STARTER_TEMPLATES.some(t => t.level === lv && t.days.some(d => d.items.some(i => i.name === n))))))
+// Applying: kg becomes the plan's weight text; none stays none
+const applied = copyExercises([{ name: 'Goblet Squat', sets: '2', reps: '12', rest: '', note: '', kg: 8 }, { name: 'Plank', sets: '3', reps: '20 s', rest: '', note: '' }, { name: 'X', sets: '3', reps: '10', weight: '99 kg' }, { name: 'Y', sets: '3', reps: '10', kg: -2 }])
+check('apply: kg 8 → weight "8 kg"', applied[0].weight === '8 kg' && !('kg' in applied[0]))
+check('apply: no kg → no weight', !('weight' in applied[1]))
+check('apply: weight text without kg left out', !('weight' in applied[2]))
+check('apply: bad kg ignored', !('weight' in applied[3]))
+check('apply: 7.5 kg kept', copyExercises([{ name: 'A', sets: '3', reps: '10', kg: 7.5 }])[0].weight === '7.5 kg')
+// The log screen: an applied template weight pre-fills an exercise never logged; the client's last log wins
+const tplEx = copyExercises([{ name: 'Goblet Squat', sets: '3', reps: '12', rest: '', note: '', kg: 8 }])[0]
+check('prefill: template weight, 3 × 12 @ 8 kg', JSON.stringify(prefill(tplEx, null).sets) === JSON.stringify([{ kg: 8, reps: 12 }, { kg: 8, reps: 12 }, { kg: 8, reps: 12 }]))
+check('prefill: last log beats the template weight', prefill(tplEx, { sets: 2, reps: 10, weight: 12, set_details: [{ kg: 12, reps: 10 }, { kg: 14, reps: 8 }] }).sets.map(x => `${x.kg}x${x.reps}`).join() === '12x10,14x8,14x8')
+check('first time line: from the plan', firstTimeText(tplEx) === 'First time · starting weight from the plan')
+check('first time line: no weight', firstTimeText({ weight: '', reps: '12', sets: '3' }) === 'First time logging this exercise')
+check('first time line: plank', firstTimeText({ weight: '', reps: '20 s', sets: '3' }) === 'First time logging this exercise')
 check('resolve gives the library id and name', starterDays(STARTER_TEMPLATES[0], i => ({ id: '00000000-0000-4000-8000-000000000001', name: i.name.toUpperCase() }))[0].exercises[0].exercise_id === '00000000-0000-4000-8000-000000000001')
 
 // 3. Scheduling
@@ -109,7 +132,15 @@ p.days[0].focus = 'Upper'; p.days[0].exercises = [{ name: 'Bench', sets: '3', re
 p.days[3].focus = ''; p.days[3].exercises = [{ name: 'Squat', sets: '3', reps: '5', rest: '', note: '' }]
 const fromPlan = templateFromPlan(p)!
 check('from plan: 2 days, Mon then Thu', fromPlan.days_per_week === 2 && fromPlan.days.map(x => x.title).join() === 'Upper,Workout')
-check('from plan: weight left out', !fromPlan.days[0].exercises[0].weight)
+check('from plan: planned weight kept as kg', fromPlan.days[0].exercises[0].kg === 40 && !fromPlan.days[0].exercises[0].weight)
+check('from plan: no weight = no kg', !('kg' in fromPlan.days[1].exercises[0]))
+const fromLogs = templateFromPlan(p, e => (e.name === 'Squat' ? 70 : e.name === 'Bench' ? 45 : null))!
+check('from plan: last logged weight beats the planned one', fromLogs.days[0].exercises[0].kg === 45 && fromLogs.days[1].exercises[0].kg === 70)
+check('from plan: weightedCount', weightedCount(fromLogs.days) === 2 && weightedCount(fromPlan.days) === 1)
+check('plannedKg: heaviest per-set target', plannedKg({ set_targets: [{ kg: 20, reps: 10 }, { kg: 30, reps: 6 }] }) === 30)
+check('plannedKg: bodyweight = null', plannedKg({ weight: 'bodyweight' }) === null)
+// A template saved from a plan, applied again: its kg comes back as the weight
+check('round trip: kg → weight', copyExercises(fromLogs.days[0].exercises)[0].weight === '45 kg')
 check('from plan: empty plan = null', templateFromPlan(emptyPlan()) === null)
 check('copyExercises drops set targets', !copyExercises([{ name: 'X', sets: '3', reps: '10', set_targets: [{ kg: 10, reps: 10 }] }])[0].set_targets)
 check('name: too short', templateNameProblem(' a ', []) !== null)

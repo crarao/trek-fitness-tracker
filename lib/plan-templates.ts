@@ -20,6 +20,7 @@ import {
   WEEKDAYS, normalizePlan, type PlanDay, type PlanExercise, type PlanJson, type Weekday,
 } from './plan-structure'
 import { plusDays } from './self-training'
+import { parseWeight } from './exercise-logs'
 
 export type TemplateLevel = 'beginner' | 'intermediate'
 export const TEMPLATE_LEVELS: { value: TemplateLevel; label: string }[] = [
@@ -38,17 +39,22 @@ export type PlanTemplate = {
   notes: string | null
   archived: boolean
 }
+// A template's exercise: the plan shape plus an optional starting weight (17 Dec, weights on templates).
+// `kg` lives only in plan_template_days.exercises; applying copies it into the plan as weight "8 kg"
+// (copyExercises), where the log screen pre-fills it for an exercise the client has never logged.
+// No kg = bodyweight / no starting weight.
+export type TemplateExercise = PlanExercise & { kg?: number }
 export type TemplateDay = {
   template_id: string
   week_no: number
   day_no: number
   title: string
-  exercises: PlanExercise[]
+  exercises: TemplateExercise[]
 }
 
 export const TEMPLATE_COLUMNS = 'id, company_id, name, level, days_per_week, weeks, notes, archived'
 export const TEMPLATE_DAY_COLUMNS = 'template_id, week_no, day_no, title, exercises'
-export const STARTER_NOTE = 'Starter programme. Review with your coach. Not medical advice.'
+export const STARTER_NOTE = 'Starter programme. Review with your coach. Not medical advice. Starting weights are a guide. Adjust at the first session.'
 
 // ---------------------------------------------------------------------------------------------
 // Weekdays and dates
@@ -122,14 +128,33 @@ export function scheduleTemplate(
   return out
 }
 
-// A clean copy of a day's exercises: never a weight (the first session sets the baseline), no per-set targets
+// A template's starting weight: a number of kg above 0 (up to 1000), else null
+export function templateKg(v: unknown): number | null {
+  const n = typeof v === 'string' ? Number(v) : v
+  return typeof n === 'number' && isFinite(n) && n > 0 && n <= 1000 ? Math.round(n * 100) / 100 : null
+}
+
+// A clean copy of a template day's exercises for a plan: the template's `kg` becomes the plan's weight "8 kg"
+// (17 Dec; none = no weight, as before), any other weight text and per-set targets are left out
 export function copyExercises(list: unknown): PlanExercise[] {
-  const plan = normalizePlan({ days: [{ day: 'Mon', focus: 'x', exercises: Array.isArray(list) ? list : [] }] })
-  return (plan?.days[0].exercises ?? []).map(e => {
+  const items = Array.isArray(list) ? list : []
+  return items.flatMap(raw => {
+    const plan = normalizePlan({ days: [{ day: 'Mon', focus: 'x', exercises: [raw] }] })
+    const e = plan?.days[0].exercises[0]
+    if (!e) return []
     const { weight: _w, set_targets: _t, ...rest } = e
     void _w; void _t
-    return { ...rest }
+    const kg = templateKg(raw && typeof raw === 'object' ? (raw as { kg?: unknown }).kg : null)
+    return [kg == null ? { ...rest } : { ...rest, weight: `${kg} kg` }]
   })
+}
+
+// The weight an exercise is planned at: its weight text ("40 kg"), else the heaviest per-set target. null = none.
+export function plannedKg(e: Pick<PlanExercise, 'weight' | 'set_targets'>): number | null {
+  const w = parseWeight(e.weight)
+  if (w != null) return w
+  const t = (e.set_targets || []).map(x => x.kg).filter((x): x is number => typeof x === 'number' && x > 0)
+  return t.length ? Math.max(...t) : null
 }
 
 // The 7-day plan for the window starting `weekStart`: dates inside [start, end] get the schedule's day (or rest),
@@ -216,14 +241,32 @@ function daysBetween(a: string, b: string): number {
 // "Save as my gym's template": one client plan → a 1-week template of its workout days (Mon…Sun order)
 // ---------------------------------------------------------------------------------------------
 
-export function templateFromPlan(plan: PlanJson): { days_per_week: number; days: { week_no: 1; day_no: number; title: string; exercises: PlanExercise[] }[] } | null {
+// Each exercise keeps a starting weight as `kg` (17 Dec): the client's last logged weight for it (`loggedKg`,
+// the heaviest set of their last log), else the weight it is planned at, else none (bodyweight).
+export function templateFromPlan(
+  plan: PlanJson, loggedKg?: (e: PlanExercise) => number | null,
+): { days_per_week: number; days: { week_no: 1; day_no: number; title: string; exercises: TemplateExercise[] }[] } | null {
   const work = plan.days.filter(d => !d.rest && d.exercises.length)
   if (!work.length) return null
   return {
     days_per_week: work.length,
-    days: work.map((d, i) => ({ week_no: 1, day_no: i + 1, title: (d.focus || 'Workout').slice(0, 60), exercises: copyExercises(d.exercises) })),
+    days: work.map((d, i) => ({
+      week_no: 1, day_no: i + 1, title: (d.focus || 'Workout').slice(0, 60),
+      exercises: d.exercises.flatMap((e): TemplateExercise[] => {
+        const [copy] = copyExercises([e])
+        if (!copy) return []
+        const { weight: _w, ...rest } = copy
+        void _w
+        const kg = templateKg(loggedKg?.(e) ?? null) ?? templateKg(plannedKg(e))
+        return [kg == null ? rest : { ...rest, kg }]
+      }),
+    })),
   }
 }
+
+// How many exercises of a template shape carry a starting weight (the Save sheet's line)
+export const weightedCount = (days: { exercises: TemplateExercise[] }[]) =>
+  days.reduce((n, d) => n + d.exercises.filter(e => e.kg != null).length, 0)
 
 export function templateNameProblem(name: string, taken: string[]): string | null {
   const n = name.trim()
@@ -376,7 +419,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       { title: 'Upper volume', items: withWarm([
         it('Incline Barbell Bench Press', 'Incline barbell press'), it('Lat Pulldown', 'Lat pulldown', 'accessory'),
         it('Seated Dumbbell Shoulder Press', 'DB shoulder press', 'accessory'), it('Seated Cable Row', 'Cable row', 'accessory'),
-        it('Barbell Curl', 'Bicep curl', 'accessory'), it('Dumbbell Lateral Raise', 'Lateral raise', 'accessory'),
+        it('Dumbbell Curl', 'Bicep curl', 'accessory'), it('Dumbbell Lateral Raise', 'Lateral raise', 'accessory'),
       ]) },
       { title: 'Lower volume', items: withWarm([
         it('Deadlift', 'Barbell deadlift'), it('Front Squat', 'Front squat or leg press', 'main', 'Or leg press'),
@@ -387,12 +430,31 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   },
 ]
 
+// Starting weights (17 Dec brief), kg; dumbbells per hand. The same every week: the coach raises them.
+// Exercises not listed (push-ups, planks, dead bug, back extension, glute bridge, pull-ups, dips, hanging
+// knee raise, warm-up, cool-down) are bodyweight: no kg.
+export const STARTING_KG: Record<TemplateLevel, Record<string, number>> = {
+  beginner: {
+    'Goblet Squat': 8, 'Dumbbell Bench Press': 7.5, 'Incline Dumbbell Press': 6, 'Seated Dumbbell Shoulder Press': 5,
+    'Arnold Press': 5, 'One-Arm Dumbbell Row': 8, 'Dumbbell Romanian Deadlift': 8, 'Bulgarian Split Squat': 5,
+    'Walking Lunge': 5, 'Dumbbell Lateral Raise': 2.5, 'Dumbbell Curl': 5, 'Hammer Curl': 5, 'Overhead Triceps Extension': 7.5,
+    'Lat Pulldown': 25, 'Seated Cable Row': 25, 'Face Pull': 10, 'Triceps Pushdown': 15, 'Leg Press': 40,
+    'Leg Extension': 20, 'Lying Leg Curl': 20, 'Barbell Hip Thrust': 20, 'Standing Calf Raise': 20,
+  },
+  intermediate: {
+    'Barbell Bench Press': 40, 'Barbell Bent-Over Row': 35, 'Barbell Overhead Press': 25, 'Barbell Back Squat': 50,
+    'Romanian Deadlift': 40, 'Deadlift': 60, 'Incline Barbell Bench Press': 30, 'Front Squat': 35, 'Barbell Hip Thrust': 40,
+    'Lat Pulldown': 40, 'Seated Cable Row': 35, 'Seated Dumbbell Shoulder Press': 10, 'Bulgarian Split Squat': 8,
+    'Dumbbell Curl': 7.5, 'Dumbbell Lateral Raise': 4, 'Lying Leg Curl': 25, 'Walking Lunge': 8, 'Standing Calf Raise': 30,
+  },
+}
+
 // The template's days as rows: week 1…3 × day 1…N, sets / reps / rest from the scheme for that week.
 // `resolve` gives each exercise its library id and name (the seed script); without it the names stay as written.
 export function starterDays(
   t: StarterTemplate, resolve?: (item: StarterItem) => { id: string; name: string },
-): { week_no: number; day_no: number; title: string; exercises: PlanExercise[] }[] {
-  const out: { week_no: number; day_no: number; title: string; exercises: PlanExercise[] }[] = []
+): { week_no: number; day_no: number; title: string; exercises: TemplateExercise[] }[] {
+  const out: { week_no: number; day_no: number; title: string; exercises: TemplateExercise[] }[] = []
   for (let w = 1; w <= t.weeks; w++) {
     t.days.forEach((day, i) => {
       out.push({
@@ -400,8 +462,10 @@ export function starterDays(
         exercises: day.items.map(item => {
           const dose = t.scheme[item.kind][w - 1]
           const lib = resolve?.(item)
-          const ex: PlanExercise = { name: lib?.name ?? item.name, sets: dose.sets, reps: dose.reps, rest: dose.rest, note: item.note ?? '' }
+          const ex: TemplateExercise = { name: lib?.name ?? item.name, sets: dose.sets, reps: dose.reps, rest: dose.rest, note: item.note ?? '' }
           if (lib?.id) ex.exercise_id = lib.id
+          const kg = STARTING_KG[t.level][item.name]
+          if (kg) ex.kg = kg
           return ex
         }),
       })
