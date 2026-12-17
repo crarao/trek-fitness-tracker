@@ -196,6 +196,13 @@ export function prefill(e: PlanExercise, last: Pick<ExerciseLog, 'sets' | 'reps'
   }
 }
 
+// The line over the set rows when the client has never logged this exercise (17 Dec): the rows then start
+// from the plan's weight (a template's starting weight), else they are empty
+export function firstTimeText(e: Pick<PlanExercise, 'weight' | 'set_targets' | 'reps' | 'sets'>): string {
+  const fromPlan = !isTimedOrDistance(e) && (parseWeight(e.weight) != null || (e.set_targets || []).some(t => t.kg != null))
+  return fromPlan ? 'First time · starting weight from the plan' : 'First time logging this exercise'
+}
+
 // "Target 20 kg × 10 · 25 kg × 8" over the set rows when the plan has per-set targets and the rows were
 // filled from the last log instead (4 Dec). '' when there is nothing to show.
 export function targetHint(e: Pick<PlanExercise, 'set_targets'>, fromLastLog: boolean): string {

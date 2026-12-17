@@ -100,7 +100,7 @@ async function main() {
     const rows = starterDays(t, resolve)
     if (!supabase) {
       console.log(`\n${t.name}: ${t.level}, ${t.days_per_week} days × ${t.weeks} weeks = ${rows.length} days`)
-      for (const r of rows.filter(x => x.week_no === 1)) console.log(`  W1 D${r.day_no} ${r.title}: ${r.exercises.map(e => `${e.name} ${e.sets}×${e.reps}`).join(' · ')}`)
+      for (const r of rows.filter(x => x.week_no === 1)) console.log(`  W1 D${r.day_no} ${r.title}: ${r.exercises.map(e => `${e.name} ${e.sets}×${e.reps}${e.kg ? ` @ ${e.kg} kg` : ''}`).join(' · ')}`)
       continue
     }
     const fields = { name: t.name, level: t.level, days_per_week: t.days_per_week, weeks: t.weeks, notes: t.notes, archived: false }
