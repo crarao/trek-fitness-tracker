@@ -19,6 +19,7 @@ import { weekStatus, dayKey, isRestDay, doneDayKeys, weekEnd, localToday } from 
 import { type PlanJson, type PlanDay, type ExercisesDone, planJsonOf, summarizeAny, planToText, cleanPlan, workoutDays, emptyPlan, textToPlan, tickedFromSaved, exercisesDoneFor, todayWeekday, daysInWeekOrder, exerciseDetail, dayLabel, remapPositions } from '@/lib/plan-structure'
 import PlanEditor from '@/app/plan-editor'
 import PlanCopySheet from '@/app/plan-copy-sheet'
+import PlanTemplateSheet, { SaveTemplateSheet } from '@/app/plan-template-sheet'
 import { recentPlans, liftText } from '@/lib/recent-plans'
 import { estimateKcal, kcalText, thisWeekMonday, doneDayNotes } from '@/lib/calories'
 import { activityText } from '@/lib/activities'
@@ -121,6 +122,8 @@ type Plan = {
   plan_details: string
   workout_time: string | null
   plan_json?: unknown   // structured days (newer plans); null for text-only plans
+  created_by?: string | null // who saved it (a self-training member's own plan = the member)
+  created_at?: string | null
 }
 
 type Session = {
@@ -212,6 +215,8 @@ export default function ClientDetailPage() {
   const [selDay, setSelDay] = useState<Record<string, string>>({})
   const [newPlanSheetOpen, setNewPlanSheetOpen] = useState(false)
   const [copyClientOpen, setCopyClientOpen] = useState(false) // New plan → Copy from a client
+  const [templateSheetOpen, setTemplateSheetOpen] = useState(false) // New plan → Start from a template (lib/plan-templates.ts)
+  const [saveTemplatePlan, setSaveTemplatePlan] = useState<Plan | null>(null) // plan ⋯ → Save as my gym's template
   const [recentOpenId, setRecentOpenId] = useState<string | null>(null) // New plan → recent plan card opened (4 Dec)
   const [sheetWeek, setSheetWeek] = useState('')   // "Week starts" in the + New plan sheet
   const sheetDragY = useRef<number | null>(null)
@@ -2692,6 +2697,12 @@ const handleResetPassword = async () => {
                     <span className="block text-sm font-semibold text-white">📋 Copy from a client</span>
                     <span className="block text-xs text-gray-400 mt-1">Start from a plan you gave another client. You review before assigning.</span>
                   </button>
+                  <button type="button" disabled={generatingPlan} data-testid="start-from-template"
+                    onClick={() => { close(); setTemplateSheetOpen(true) }}
+                    className={`${option} bg-gray-800/60 border-gray-700 hover:border-orange-500`}>
+                    <span className="block text-sm font-semibold text-white">📚 Start from a template</span>
+                    <span className="block text-xs text-gray-400 mt-1">A 3-week starter programme filled into {first}&apos;s next weeks. Pick the start date and days; edit any day after.</span>
+                  </button>
                 </div>
 
                 {recent.length > 0 && (
@@ -2809,6 +2820,22 @@ const handleResetPassword = async () => {
           showToast(`Copied from ${from} ✓ Check it, then save`)
         }}
         currentClientId={clientId} country={country ?? 'IN'} />
+      {/* New plan → Start from a template: copies a programme's days into this client's weekly plans */}
+      {templateSheetOpen && <PlanTemplateSheet onClose={() => setTemplateSheetOpen(false)}
+        clientId={clientId} clientFirstName={clientFirstName} country={country ?? 'IN'} plans={plans}
+        workoutTime={latestWorkoutTime()}
+        onApplied={(_first, toastText) => {
+          loadData(['plans'])
+          if (!toastText) return // a save failed part-way: the sheet stays open with the message
+          setTemplateSheetOpen(false)
+          setActiveTab('plans')
+          showToast(toastText)
+        }} />}
+      {saveTemplatePlan && companyId && (
+        <SaveTemplateSheet plan={planJsonOf(saveTemplatePlan)} companyId={companyId}
+          onClose={() => setSaveTemplatePlan(null)}
+          onSaved={t => { setSaveTemplatePlan(null); showToast(t) }} />
+      )}
       {toast && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center px-6 pointer-events-none">
           <div role="status"
@@ -3705,6 +3732,11 @@ const handleResetPassword = async () => {
                         <button role="menuitem" type="button" disabled={saving}
                           onClick={e => { e.stopPropagation(); setPlanMenuId(null); copyPlanTo(plan, nextStart) }}
                           className={`${item} text-gray-100 disabled:opacity-50`}>Copy to next week <span className="ml-auto text-xs text-gray-500">{formatDate(nextStart, country, 'dayMonth')}</span></button>
+                        {planJsonOf(plan) && (
+                          <button role="menuitem" type="button" data-testid="save-as-template"
+                            onClick={e => { e.stopPropagation(); setPlanMenuId(null); setSaveTemplatePlan(plan) }}
+                            className={`${item} text-gray-100`}>Save as my gym&apos;s template</button>
+                        )}
                         {!isCoach && (
                           <button role="menuitem" type="button" disabled={deletingPlanId === plan.id}
                             onClick={e => { e.stopPropagation(); setPlanMenuId(null); handleDeletePlan(plan.id) }}
