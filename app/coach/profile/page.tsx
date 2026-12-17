@@ -92,13 +92,15 @@ export default function CoachProfileEditPage() {
   if (showPreview && preview) {
     return (
       <div className="min-h-screen bg-gray-50">
-        <div className="sticky top-0 z-10 bg-gray-950 text-white px-4 py-2.5 flex items-center justify-between text-sm">
-          <button type="button" onClick={() => setShowPreview(false)} className="text-gray-300 hover:text-white">← Back to editing</button>
+        <div className="sticky top-0 z-10 bg-gray-950 text-white px-4 py-2.5 text-sm">
+          <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+          <button type="button" onClick={() => { setShowPreview(false); window.scrollTo(0, 0) }} className="text-gray-300 hover:text-white">← Back to editing</button>
           {handle && mine?.slug && (
             <a href={previewPath(mine.slug, handle)} target="_blank" rel="noopener noreferrer" data-testid="open-public-page" className="text-orange-400 hover:text-orange-300">
               Open public page ↗
             </a>
           )}
+          </div>
         </div>
         <p className="max-w-md mx-auto px-4 pt-3 text-xs text-gray-500">Preview{handle ? '' : ' (not saved yet)'}: this is how people see your page.</p>
         <CoachProfileView profile={preview} preview />
@@ -230,7 +232,7 @@ export default function CoachProfileEditPage() {
           <div className="max-w-2xl mx-auto space-y-2">
             {message && <p data-testid="cp-message" className={`text-sm text-center ${message.ok ? 'text-green-400' : 'text-red-400'}`}>{message.text}</p>}
             <div className="flex gap-2">
-              <button type="button" data-testid="cp-preview" onClick={() => setShowPreview(true)}
+              <button type="button" data-testid="cp-preview" onClick={() => { setShowPreview(true); window.scrollTo(0, 0) }}
                 className="flex-1 border border-gray-700 hover:border-gray-500 text-white font-semibold py-2.5 rounded-xl text-sm transition">
                 Preview
               </button>
