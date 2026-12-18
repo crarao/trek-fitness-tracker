@@ -19,6 +19,7 @@ import { weekStatus, dayKey, isRestDay, doneDayKeys, weekEnd, localToday } from 
 import { type PlanJson, type PlanDay, type ExercisesDone, planJsonOf, summarizeAny, planToText, cleanPlan, workoutDays, emptyPlan, textToPlan, tickedFromSaved, exercisesDoneFor, todayWeekday, daysInWeekOrder, exerciseDetail, dayLabel, remapPositions } from '@/lib/plan-structure'
 import PlanEditor from '@/app/plan-editor'
 import PlanCopySheet from '@/app/plan-copy-sheet'
+import PlanTemplateSheet, { SaveTemplateSheet } from '@/app/plan-template-sheet'
 import { recentPlans, liftText } from '@/lib/recent-plans'
 import { estimateKcal, kcalText, thisWeekMonday, doneDayNotes } from '@/lib/calories'
 import { activityText } from '@/lib/activities'
@@ -45,8 +46,9 @@ import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
-import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
+import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, firstTimeText, heaviestSet, setsOf, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport } from '@/lib/progress'
+import { fetchCoachCard } from '@/lib/coach-profile'
 
 // Charts load only when the Progress view is shown (keeps Chart.js out of the first download)
 const ProgressCharts = dynamic(() => import('@/app/progress-charts'), {
@@ -120,6 +122,8 @@ type Plan = {
   plan_details: string
   workout_time: string | null
   plan_json?: unknown   // structured days (newer plans); null for text-only plans
+  created_by?: string | null // who saved it (a self-training member's own plan = the member)
+  created_at?: string | null
 }
 
 type Session = {
@@ -211,6 +215,8 @@ export default function ClientDetailPage() {
   const [selDay, setSelDay] = useState<Record<string, string>>({})
   const [newPlanSheetOpen, setNewPlanSheetOpen] = useState(false)
   const [copyClientOpen, setCopyClientOpen] = useState(false) // New plan → Copy from a client
+  const [templateSheetOpen, setTemplateSheetOpen] = useState(false) // New plan → Start from a template (lib/plan-templates.ts)
+  const [saveTemplatePlan, setSaveTemplatePlan] = useState<Plan | null>(null) // plan ⋯ → Save as my gym's template
   const [recentOpenId, setRecentOpenId] = useState<string | null>(null) // New plan → recent plan card opened (4 Dec)
   const [sheetWeek, setSheetWeek] = useState('')   // "Week starts" in the + New plan sheet
   const sheetDragY = useRef<number | null>(null)
@@ -958,8 +964,8 @@ export default function ClientDetailPage() {
     // The rows themselves are app/set-rows.tsx (shared with a self-training member's own day, 19 Nov)
     return (
       <SetRows name={e.name} rows={draftFor(key, i, e).sets} onChange={rows => setDraftSets(key, i, rows)}
-        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : 'First time logging this exercise'}
-        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} />
+        last={last ? <>Last: {logDetail(last) || '—'} · {formatDate(last.session_date, country, 'dayMonth')}</> : firstTimeText(e)}
+        hint={targetHint(e, !!last)} sameAsLast={!!last && !logDrafts[key]?.[i]} suggested={!logDrafts[key]?.[i]} />
     )
   }
 
@@ -2223,7 +2229,11 @@ const handleResetPassword = async () => {
   const moneyOf = (m: Membership) => formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency))
 
   // ---- Share progress on WhatsApp ----
-  const company = (client as { companies?: { name?: string | null; business_type?: string | null } } | null)?.companies
+  const company = (client as { companies?: { name?: string | null; business_type?: string | null; logo_url?: string | null; logo_needs_dark_bg?: boolean | null } } | null)?.companies
+  // Sign-off on progress / monthly reports (17 Dec): the client's own coach (an active coach login), else whoever
+  // is making the report, as before. Dojos keep the attendance message's own sign-off.
+  const reportCoach = client?.primary_coach_id ? staff.find(x => x.id === client.primary_coach_id && x.role === 'coach' && !x.archived_at) ?? null : null
+  const signOffName = reportCoach?.full_name || coachName
   // The week being shared is always Monday–Sunday, like the Progress charts and "Calories since Mon"
   // (decided 28 Oct). Days done of the plan come from the plan covering today (or a day a week ago).
   const shareWeekPlan = () => {
@@ -2256,7 +2266,7 @@ const handleResetPassword = async () => {
     if (shareKind === 'month' && client) {
       const summary = shareMonthSummary()
       return buildMonthlyMessage({
-        client: client as ShareClient, companyName: company?.name || '', businessType: company?.business_type, coachName,
+        client: client as ShareClient, companyName: company?.name || '', businessType: company?.business_type, coachName: signOffName,
         summary, gains: exerciseLogsOn ? strengthGains(datedLogs, exLibrary, summary.month, summary.upTo) : [],
         note: shareNote, country: country ?? 'IN',
       })
@@ -2266,7 +2276,7 @@ const handleResetPassword = async () => {
       client: (client || { full_name: '', phone: null }) as ShareClient,
       companyName: company?.name || '',
       businessType: company?.business_type,
-      coachName,
+      coachName: signOffName,
       plan,
       sessions: countSessions,
       weekStart,
@@ -2280,12 +2290,18 @@ const handleResetPassword = async () => {
     setMakingPdf(true)
     try {
       const safeName = client.full_name.trim().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'client'
+      // Logo in the header + "Your coach" block for the client's coach (17 Dec; no profile = no block)
+      const extras = {
+        logo: company?.logo_url ? { url: company.logo_url, dark: !!company.logo_needs_dark_bg } : null,
+        coach: reportCoach && !dojo ? await fetchCoachCard(reportCoach.id) : null,
+      }
       if (shareKind === 'month') {
         // Monthly report: the month's tiles, sessions / minutes for the last 6 months, the strength
         // table up to the month's last counted day; no day-by-day plan (a month has several)
         const m = shareMonthSummary()
         const { downloadProgressPdf } = await import('@/lib/progress-pdf')
         await downloadProgressPdf({
+          ...extras,
           companyName: company?.name || '', clientName: client.full_name, weekStart: m.from, country: country ?? 'IN', text,
           month: {
             rangeText: monthRangeText(m, country ?? 'IN'),
@@ -2310,6 +2326,7 @@ const handleResetPassword = async () => {
       const four = recentWeeksAdherence({ plans, sessions: countSessions, weekStart })
       const { downloadProgressPdf } = await import('@/lib/progress-pdf')
       await downloadProgressPdf({
+        ...extras,
         companyName: company?.name || '', clientName: client.full_name, weekStart, country: country ?? 'IN',
         text, week, fourWeeks: four, totals: weeklyTotals(sessions, weekStart, 8), // same weeks as the Progress tab
         // The day-by-day plan only when the coach leaves "Include the week's plan" on
@@ -2680,6 +2697,12 @@ const handleResetPassword = async () => {
                     <span className="block text-sm font-semibold text-white">📋 Copy from a client</span>
                     <span className="block text-xs text-gray-400 mt-1">Start from a plan you gave another client. You review before assigning.</span>
                   </button>
+                  <button type="button" disabled={generatingPlan} data-testid="start-from-template"
+                    onClick={() => { close(); setTemplateSheetOpen(true) }}
+                    className={`${option} bg-gray-800/60 border-gray-700 hover:border-orange-500`}>
+                    <span className="block text-sm font-semibold text-white">📚 Start from a template</span>
+                    <span className="block text-xs text-gray-400 mt-1">A 3-week starter programme filled into {first}&apos;s next weeks. Pick the start date and days; edit any day after.</span>
+                  </button>
                 </div>
 
                 {recent.length > 0 && (
@@ -2797,6 +2820,24 @@ const handleResetPassword = async () => {
           showToast(`Copied from ${from} ✓ Check it, then save`)
         }}
         currentClientId={clientId} country={country ?? 'IN'} />
+      {/* New plan → Start from a template: copies a programme's days into this client's weekly plans */}
+      {templateSheetOpen && <PlanTemplateSheet onClose={() => setTemplateSheetOpen(false)}
+        clientId={clientId} clientFirstName={clientFirstName} country={country ?? 'IN'} plans={plans}
+        workoutTime={latestWorkoutTime()}
+        onApplied={(_first, toastText) => {
+          loadData(['plans'])
+          if (!toastText) return // a save failed part-way: the sheet stays open with the message
+          setTemplateSheetOpen(false)
+          setActiveTab('plans')
+          showToast(toastText)
+        }} />}
+      {saveTemplatePlan && companyId && (
+        <SaveTemplateSheet plan={planJsonOf(saveTemplatePlan)} companyId={companyId}
+          // Each exercise keeps the client's last logged weight (heaviest set), else the planned one (17 Dec)
+          loggedKg={e => { const l = lastLogFor(e, datedLogs, exLibrary); return l ? heaviestSet(setsOf(l))?.kg ?? null : null }}
+          onClose={() => setSaveTemplatePlan(null)}
+          onSaved={t => { setSaveTemplatePlan(null); showToast(t) }} />
+      )}
       {toast && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center px-6 pointer-events-none">
           <div role="status"
@@ -3693,6 +3734,11 @@ const handleResetPassword = async () => {
                         <button role="menuitem" type="button" disabled={saving}
                           onClick={e => { e.stopPropagation(); setPlanMenuId(null); copyPlanTo(plan, nextStart) }}
                           className={`${item} text-gray-100 disabled:opacity-50`}>Copy to next week <span className="ml-auto text-xs text-gray-500">{formatDate(nextStart, country, 'dayMonth')}</span></button>
+                        {planJsonOf(plan) && (
+                          <button role="menuitem" type="button" data-testid="save-as-template"
+                            onClick={e => { e.stopPropagation(); setPlanMenuId(null); setSaveTemplatePlan(plan) }}
+                            className={`${item} text-gray-100`}>Save as my gym&apos;s template</button>
+                        )}
                         {!isCoach && (
                           <button role="menuitem" type="button" disabled={deletingPlanId === plan.id}
                             onClick={e => { e.stopPropagation(); setPlanMenuId(null); handleDeletePlan(plan.id) }}
