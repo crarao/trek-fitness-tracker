@@ -16,37 +16,56 @@ export async function POST(request: Request) {
   const { error: callerError } = await getCaller(['super_admin'])
   if (callerError) return callerError
 
+  // Every step is checked: before this, a failed step was ignored and the route
+  // still answered success, so the company stayed on the list after "deleted".
+  const fail = (step: string, err: { message?: string } | null) => {
+    console.error('delete-company', step, err)
+    return NextResponse.json({ error: `Could not delete ${step}: ${err?.message || 'unknown error'}` }, { status: 500 })
+  }
+
   // Get all profile IDs for this company
-  const { data: profiles } = await supabaseAdmin
+  const { data: profiles, error: profilesReadError } = await supabaseAdmin
     .from('profiles')
     .select('id')
     .eq('company_id', company_id)
+  if (profilesReadError) return fail('members (read)', profilesReadError)
 
   const profileIds = profiles?.map(p => p.id) || []
 
   // Clean up all user data before deleting profiles
   if (profileIds.length) {
-    const { data: sessions } = await supabaseAdmin
+    const { data: sessions, error: sessionsReadError } = await supabaseAdmin
       .from('logged_sessions')
       .select('id')
       .in('client_id', profileIds)
+    if (sessionsReadError) return fail('sessions (read)', sessionsReadError)
 
     const sessionIds = sessions?.map(s => s.id) || []
     if (sessionIds.length) {
-      await supabaseAdmin.from('session_feedback').delete().in('session_id', sessionIds)
+      const { error } = await supabaseAdmin.from('session_feedback').delete().in('session_id', sessionIds)
+      if (error) return fail('session feedback', error)
     }
 
-    await supabaseAdmin.from('logged_sessions').delete().in('client_id', profileIds)
-    await supabaseAdmin.from('weekly_plans').delete().in('client_id', profileIds)
+    const { error: sessionsError } = await supabaseAdmin.from('logged_sessions').delete().in('client_id', profileIds)
+    if (sessionsError) return fail('sessions', sessionsError)
+    const { error: plansError } = await supabaseAdmin.from('weekly_plans').delete().in('client_id', profileIds)
+    if (plansError) return fail('plans', plansError)
   }
 
-  await supabaseAdmin.from('memberships').delete().eq('company_id', company_id)
-  await supabaseAdmin.from('profiles').delete().eq('company_id', company_id)
+  const { error: membershipsError } = await supabaseAdmin.from('memberships').delete().eq('company_id', company_id)
+  if (membershipsError) return fail('memberships', membershipsError)
+  const { error: profilesError } = await supabaseAdmin.from('profiles').delete().eq('company_id', company_id)
+  if (profilesError) return fail('members', profilesError)
 
   // Delete auth users after profiles are gone
-  await Promise.all(profileIds.map(id => supabaseAdmin.auth.admin.deleteUser(id)))
+  const authResults = await Promise.all(profileIds.map(id => supabaseAdmin.auth.admin.deleteUser(id)))
+  const authError = authResults.find(r => r.error)?.error
+  if (authError) return fail('logins', authError)
 
-  await supabaseAdmin.from('companies').delete().eq('id', company_id)
+  const { data: deleted, error: companyError } = await supabaseAdmin
+    .from('companies').delete().eq('id', company_id).select('id')
+  if (companyError) return fail('the company', companyError)
+  if (!deleted?.length) return fail('the company', { message: 'no row was removed' })
 
   return NextResponse.json({ success: true })
 }
