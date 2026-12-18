@@ -121,4 +121,5 @@ commit;
 --   4. A PT client whose primary coach is that coach → Share progress → PDF: "Your coach" block, address written out,
 --      sign-off with the coach's name; the logo on a dark strip in the header.
 --
--- Run in: (fill in) dev — ___ ; Mumbai — ___
+-- Run in: dev (nnxrmaiinbmxfwzefbwx) 17 Dec 2026 (table and column confirmed there 18 Dec); Mumbai (nptxjfvkqjuekgkspemu) 18 Dec 2026.
+-- Checks matched on Mumbai: 5 rules, logo_needs_dark_bg boolean default false.
