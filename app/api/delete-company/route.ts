@@ -61,6 +61,21 @@ export async function POST(request: Request) {
     const { error } = await supabaseAdmin.from(table).delete().eq('company_id', company_id)
     if (error) return fail(table.replace(/_/g, ' '), error)
   }
+
+  // Coach profiles and the gym's own plan templates (approved by Anand, 18 Dec).
+  // Global templates (company_id null) are never touched.
+  const { data: templates, error: templatesReadError } = await supabaseAdmin
+    .from('plan_templates').select('id').eq('company_id', company_id)
+  if (templatesReadError) return fail('plan templates (read)', templatesReadError)
+  const templateIds = templates?.map(t => t.id) || []
+  if (templateIds.length) {
+    const { error } = await supabaseAdmin.from('plan_template_days').delete().in('template_id', templateIds)
+    if (error) return fail('plan template days', error)
+  }
+  for (const table of ['plan_templates', 'coach_profiles']) {
+    const { error } = await supabaseAdmin.from(table).delete().eq('company_id', company_id)
+    if (error) return fail(table.replace(/_/g, ' '), error)
+  }
   const { error: profilesError } = await supabaseAdmin.from('profiles').delete().eq('company_id', company_id)
   if (profilesError) return fail('members', profilesError)
 
