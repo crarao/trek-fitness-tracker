@@ -54,6 +54,13 @@ export async function POST(request: Request) {
 
   const { error: membershipsError } = await supabaseAdmin.from('memberships').delete().eq('company_id', company_id)
   if (membershipsError) return fail('memberships', membershipsError)
+
+  // Newer tables whose company link doesn't cascade (approved by Anand, 18 Dec).
+  // Before members: holds and monthly reports also point at profiles.
+  for (const table of ['member_holds', 'monthly_reports', 'student_count_snapshots', 'dojo_subscriptions', 'company_plans']) {
+    const { error } = await supabaseAdmin.from(table).delete().eq('company_id', company_id)
+    if (error) return fail(table.replace(/_/g, ' '), error)
+  }
   const { error: profilesError } = await supabaseAdmin.from('profiles').delete().eq('company_id', company_id)
   if (profilesError) return fail('members', profilesError)
 
