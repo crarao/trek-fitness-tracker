@@ -201,4 +201,7 @@ commit;
 --
 -- Test on the dev link (QA Gym): see "Verify" in the PR description.
 --
--- Run in: (fill in) dev — ___ ; Mumbai — ___
+-- Run in: dev (nnxrmaiinbmxfwzefbwx) 17 Dec 2026; Mumbai (nptxjfvkqjuekgkspemu) 18 Dec 2026. Checks matched on both.
+-- The four global templates (with starting weights, lib/plan-templates.ts STARTING_KG) were loaded on dev 17 Dec
+-- and on Mumbai 18 Dec by SQL generated from starterDays() (same rows as `npm run seed:templates`):
+-- 9 / 12 / 15 / 12 days, 63 / 96 / 105 / 87 exercises, 30 / 66 / 63 / 54 with a weight, every exercise linked.
