@@ -241,8 +241,18 @@ export const statLine = (shown: ShownStat[]) => shown.map(s => s.text).join(' ·
 
 export const firstNameOf = (name: string | null | undefined) => (name || '').trim().split(/\s+/)[0] || ''
 
+// The name without a "Coach" the coach typed in front of it ("Coach Srinivas" → "Srinivas"), so the page, the report
+// and the WhatsApp text never read "Coach Coach …" (18 Dec). A name that is only "Coach" is kept as it is.
+export function nameWithoutCoach(name: string | null | undefined): string {
+  const trimmed = (name || '').trim().replace(/\s+/g, ' ')
+  const rest = trimmed.replace(/^(coach\.?\s+)+/i, '')
+  return rest || trimmed
+}
+// "Coach Srinivas" for headings, whether the saved name is "Srinivas" or "Coach Srinivas"
+export const coachTitle = (name: string | null | undefined) => `Coach ${nameWithoutCoach(name)}`.trim()
+
 // Pre-filled WhatsApp to the gym from the public page
-export const trialMessage = (coachName: string) => `Hi, I'd like to know about training with Coach ${firstNameOf(coachName) || coachName}`
+export const trialMessage = (coachName: string) => `Hi, I'd like to know about training with Coach ${firstNameOf(nameWithoutCoach(coachName)) || coachName}`
 export const trialLink = (waDigits: string, coachName: string) =>
   `https://wa.me/${waDigits}?text=${encodeURIComponent(trialMessage(coachName))}`
 

@@ -1,7 +1,7 @@
 // Coach profile as the public sees it (17 Dec): the public page (app/coaches/[handle], server-rendered),
 // the coach's Preview and the owner's read-only view. No hooks, so it renders on the server and in the browser.
 // White cards, orange accent: the same look as the progress report. Never shows client names or client data.
-import { type PublicCoachProfile, instagramUrl, trialLink } from '@/lib/coach-profile'
+import { type PublicCoachProfile, instagramUrl, trialLink, coachTitle, nameWithoutCoach } from '@/lib/coach-profile'
 import { initials } from '@/lib/staff-photo'
 
 export function GymLogo({ url, name, dark, size = 40 }: { url: string | null; name: string; dark: boolean; size?: number }) {
@@ -45,10 +45,10 @@ export default function CoachProfileView({ profile, preview = false }: { profile
             <img src={p.coach.photo_url} alt={p.coach.name} className="w-28 h-28 rounded-full object-cover mx-auto border-4 border-orange-100" />
           ) : (
             <div className="w-28 h-28 rounded-full bg-orange-100 text-orange-600 text-3xl font-bold flex items-center justify-center mx-auto" aria-hidden="true">
-              {initials(p.coach.name)}
+              {initials(nameWithoutCoach(p.coach.name))}
             </div>
           )}
-          <h1 data-testid="coach-profile-name" className="text-2xl font-bold mt-3">Coach {p.coach.name}</h1>
+          <h1 data-testid="coach-profile-name" className="text-2xl font-bold mt-3">{coachTitle(p.coach.name)}</h1>
           {p.tagline && <p className="text-gray-600 mt-1">{p.tagline}</p>}
           {p.categories.length > 0 && (
             <div className="flex flex-wrap justify-center gap-2 mt-3">
