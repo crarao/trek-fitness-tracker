@@ -37,4 +37,4 @@ commit;
 -- Check (read-only), logged in as each role or with `set local request.jwt.claims` in a transaction:
 --   select count(*) from plan_templates;  -- self-training member: global + their gym's; PT client: 0
 --
--- Run in: (not yet)
+-- Run in: Dev and Mumbai (19 Dec 2026).
