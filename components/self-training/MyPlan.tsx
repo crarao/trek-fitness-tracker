@@ -6,7 +6,10 @@
 // (app/set-rows.tsx), pre-filled from their last time. Saves: the session first, then one exercise_logs row
 // per ticked exercise, both logged_by the member. Every save checks rows came back and says so when not
 // (a blocked write returns nothing). Unsaved ticks and numbers are kept on the phone for the day.
+// Start from a template (19 Dec): the staff template sheet in `self` mode (app/plan-template-sheet.tsx) saves one
+// own plan per template week from its Monday; the last week repeats until they change it.
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { supabase } from '@/lib/supabase'
 import PlanEditor from '@/app/plan-editor'
 import SetRows from '@/app/set-rows'
@@ -21,6 +24,8 @@ import {
 } from '@/lib/exercise-logs'
 import { type ProgressLog } from '@/lib/progress'
 import { ownPlanOn, expandOwnPlans, mondayOf } from '@/lib/self-training'
+
+const PlanTemplateSheet = dynamic(() => import('@/app/plan-template-sheet'), { ssr: false })
 
 export type MyPlanRow = { id: string; client_id?: string; week_start: string; plan_details: string; plan_json?: unknown; created_by?: string | null; created_at?: string | null }
 export type MyPlanSession = {
@@ -58,6 +63,7 @@ export default function MyPlan({
   const [savingPlan, setSavingPlan] = useState(false)
   const [planError, setPlanError] = useState('')
   const [showEarlier, setShowEarlier] = useState(false)
+  const [showTemplates, setShowTemplates] = useState(false)
   const [openDay, setOpenDay] = useState<string | null>(null)
   const [draft, setDraft] = useState<DayDraft>(emptyDraft)
   const [dayError, setDayError] = useState('')
@@ -138,6 +144,28 @@ export default function MyPlan({
       )}
     </div>
   )
+  // The next own plan that starts after this week (a template's later weeks, or a plan saved for next week)
+  const upcoming = plans.filter(p => p.created_by === memberId && mondayOf(p.week_start) > monday)
+    .sort((a, b) => mondayOf(a.week_start).localeCompare(mondayOf(b.week_start)))[0] ?? null
+  const upcomingNote = (p: MyPlanRow) => planJsonOf(p)?.note?.split('.')[0] || ''
+
+  const templateButton = (
+    <button type="button" onClick={() => setShowTemplates(true)} data-testid="self-plan-template"
+      className="w-full flex items-center justify-between gap-3 px-3 min-h-[44px] text-left text-sm text-orange-300 rounded-xl border border-gray-800 bg-gray-950/60">
+      <span>Start from a template</span><span className="text-gray-500 text-xs">Programmes</span>
+    </button>
+  )
+  const templateSheet = showTemplates && (
+    <PlanTemplateSheet self clientId={memberId} clientFirstName="" country={country} plans={plans} workoutTime=""
+      onClose={() => setShowTemplates(false)}
+      onApplied={(_start, text) => {
+        setShowTemplates(false)
+        setEditing(null)
+        if (text) toast(text)
+        onSaved()
+      }} />
+  )
+
   const savePlan = async () => {
     if (!editing) return
     const clean = cleanPlan(editing)
@@ -163,7 +191,14 @@ export default function MyPlan({
         <p className="text-base font-semibold text-white">{current ? 'Edit my plan' : 'Build my plan'}</p>
         <p className="text-xs text-gray-500 mt-0.5">Tap a day, then add exercises from your gym&apos;s list. Your plan repeats every week until you change it.</p>
       </div>
+      {upcoming && (
+        <p className="text-xs text-amber-300" data-testid="self-plan-upcoming-warning">
+          Your plan changes again from {formatDate(upcoming.week_start, country, 'dayMonth')}{upcomingNote(upcoming) ? ` (${upcomingNote(upcoming)})` : ''}. Changes here last until then.
+        </p>
+      )}
+      {templateButton}
       {earlierList}
+      {templateSheet}
       <PlanEditor value={editing} onChange={setEditing} weekStart={monday} companyId={companyId} clientId={memberId} businessType={businessType}
         country={country} allowCopy={false} libraryOnly />
       {planError && <p className="text-sm text-red-400">{planError}</p>}
@@ -181,7 +216,10 @@ export default function MyPlan({
       <p className="text-base font-semibold text-white">Plan your training week</p>
       <p className="text-sm text-gray-400 mt-1">Pick your days and exercises. It repeats every week, and your progress builds as you log.</p>
       <button type="button" onClick={startEditing} className={`mt-4 w-full bg-orange-500 hover:bg-orange-400 text-white ${btn}`}>Build my plan</button>
+      <div className="mt-3 text-left">{templateButton}</div>
+      {upcoming && <p className="mt-3 text-xs text-gray-400" data-testid="self-plan-upcoming">Your plan starts {formatDate(upcoming.week_start, country, 'dayMonth')}{upcomingNote(upcoming) ? `: ${upcomingNote(upcoming)}` : ''}.</p>}
       {earlier.length > 0 && <div className="mt-3 text-left">{earlierList}</div>}
+      {templateSheet}
     </div>
   )
 
@@ -246,6 +284,8 @@ export default function MyPlan({
             <p className="text-xs text-gray-500 uppercase tracking-wider">My plan</p>
             <p className="text-sm text-white mt-0.5">{workoutDays(json).length} training day{workoutDays(json).length === 1 ? '' : 's'} · repeats every week</p>
             <p className="text-[11px] text-gray-500 mt-0.5">Since {formatDate(current.week_start, country, 'dayMonth')} · {done.size} of {workoutDays(json).length} done this week</p>
+            {json.note && <p className="text-[11px] text-gray-400 mt-0.5" data-testid="self-plan-note">{json.note.split('.')[0]}</p>}
+            {upcoming && <p className="text-[11px] text-gray-400 mt-0.5" data-testid="self-plan-upcoming">Changes from {formatDate(upcoming.week_start, country, 'dayMonth')}{upcomingNote(upcoming) ? `: ${upcomingNote(upcoming)}` : ''}</p>}
           </div>
           <button type="button" onClick={startEditing}
             className="shrink-0 text-xs text-orange-400 border border-orange-900 hover:border-orange-500 px-3 py-1.5 rounded-lg">Edit plan</button>

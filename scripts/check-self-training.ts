@@ -62,6 +62,11 @@ eq('week of 16 Nov after the edit: Mon + Wed = 2 of 3', ad('p2'), { planned: 3, 
 const long = expandOwnPlans([p1], [], ME, '2026-11-30')
 eq('one plan, four weeks', long.plans.map(p => p.week_start), ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30'])
 
+// A template's later weeks saved ahead (19 Dec): no copies past today's week, future rows left out
+const ahead = expandOwnPlans([plan('t1', '2026-11-16', ME), plan('t2', '2026-11-23', ME), plan('t3', '2026-11-30', ME)], [], ME, '2026-11-19')
+eq('template weeks ahead: only this week', ahead.plans.map(p => p.id), ['t1'])
+eq('template weeks ahead: week 2 in effect next week', ownPlanOn([plan('t1', '2026-11-16', ME), plan('t2', '2026-11-23', ME)], ME, '2026-11-25')?.id, 't2')
+
 // Two saves in one week: the later one is that week's plan
 const same = expandOwnPlans([plan('a', '2026-11-16', ME), plan('b', '2026-11-16', ME)], [], ME, '2026-11-19')
 eq('two saves in a week: the later one wins', same.plans.map(p => p.id), ['b'])

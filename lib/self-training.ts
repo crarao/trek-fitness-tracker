@@ -65,7 +65,9 @@ export function expandOwnPlans<P extends OwnPlanLike, S extends OwnSessionLike>(
   const weekly = new Map<string, P>() // monday → the plan or its copy for that week
   starts.forEach((start, i) => {
     const p = byWeek.get(start)!
-    const end = i + 1 < starts.length ? plusDays(starts[i + 1], -7) : last
+    // Capped at upTo's week: a plan saved for a later week (a template's weeks 2, 3…, 19 Dec) isn't copied ahead
+    const next = i + 1 < starts.length ? plusDays(starts[i + 1], -7) : last
+    const end = next < last ? next : last
     for (let w = start; w <= end; w = plusDays(w, 7)) {
       weekly.set(w, w === start && p.week_start.slice(0, 10) === start ? p
         : { ...p, id: `${p.id}${COPY}${w}`, week_start: w })
