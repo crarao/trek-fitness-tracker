@@ -19,7 +19,7 @@
 import {
   WEEKDAYS, normalizePlan, MAX_EXERCISES_PER_DAY, type PlanDay, type PlanExercise, type PlanJson, type Weekday,
 } from './plan-structure'
-import { plusDays } from './self-training'
+import { plusDays, mondayOf } from './self-training'
 import { parseWeight } from './exercise-logs'
 
 export type TemplateLevel = 'beginner' | 'intermediate'
@@ -95,6 +95,25 @@ export function startProblem(start: string, today: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '')) return 'Pick the start date.'
   if (start < today) return 'Pick today or a later date.'
   return null
+}
+
+// A self-training member's own plans start on a Monday (lib/self-training.ts), so they pick this week or a
+// later week: the start must be a Monday, from this week's Monday on (19 Dec)
+export function selfStartProblem(start: string, today: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '')) return 'Pick the week to start.'
+  if (weekdayOf(start) !== 'Mon') return 'Pick a week (it starts on a Monday).'
+  if (start < mondayOf(today)) return 'Pick this week or a later one.'
+  return null
+}
+
+// What a self-training member's Apply writes: one new own plan per template week, from each week's Monday.
+// Nothing is edited: a newer own plan for the same Monday wins (lib/self-training.ts), so earlier ones stay as
+// they were, and the last week repeats until they change it, like any own plan.
+export function selfApplyActions(
+  tpl: Pick<PlanTemplate, 'name' | 'weeks' | 'notes' | 'days_per_week'>, days: TemplateDay[], start: string,
+  picked: readonly Weekday[],
+): ApplyAction[] {
+  return applyActions(tpl, days, start, picked, [], '')
 }
 
 // The last day a template applied from `start` covers

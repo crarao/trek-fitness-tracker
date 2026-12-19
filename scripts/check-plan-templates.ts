@@ -5,6 +5,7 @@ import {
   STARTER_TEMPLATES, starterDays, scheduleTemplate, applyActions, overlapping, defaultWeekdays, nextMondayFrom,
   weekdaysProblem, startProblem, rangeEnd, weekdayOf, templateFromPlan, templateNameProblem, sortTemplates,
   copyExercises, STARTER_NOTE, STARTING_KG, plannedKg, weightedCount, type TemplateDay,
+  selfStartProblem, selfApplyActions,
   blankDraft, draftFrom, draftProblems, draftRows, copyWeekOneToAll, filledLaterWeeks, copyName, templateSummary, dayKey,
 } from '../lib/plan-templates'
 import { emptyPlan, normalizePlan, type PlanJson, type Weekday } from '../lib/plan-structure'
@@ -178,6 +179,22 @@ check('sort: beginner by days, then intermediate', sortTemplates([
   check('copyName: first copy', copyName('Beginner – 3 days', []) === 'Beginner – 3 days (my gym)')
   check('copyName: second copy', copyName('B', ['b (my gym)']) === 'B (my gym 2)')
   check('summary', templateSummary({ days_per_week: 1, weeks: 3 }, 1) === '1 day a week · 3 weeks · 1 exercise')
+}
+
+// Self-training members (19 Dec): weeks from a Monday, only new rows
+{
+  check('self start: this Monday mid-week is fine', selfStartProblem('2026-12-14', '2026-12-17') === null)
+  check('self start: next Monday is fine', selfStartProblem('2026-12-21', '2026-12-17') === null)
+  check('self start: last week refused', selfStartProblem('2026-12-07', '2026-12-17') !== null)
+  check('self start: not a Monday refused', selfStartProblem('2026-12-17', '2026-12-17') !== null)
+  const b3t = STARTER_TEMPLATES.find(t => t.level === 'beginner' && t.days.length === 3)!
+  const rows = starterDays(b3t).map(d => ({ template_id: 't', ...d })) as TemplateDay[]
+  const acts = selfApplyActions({ name: b3t.name, weeks: 3, notes: null, days_per_week: 3 }, rows, '2026-12-14', ['Mon', 'Wed', 'Fri'])
+  check('self apply: 3 inserts, no updates', acts.length === 3 && acts.every(a => a.kind === 'insert'))
+  check('self apply: weeks start on Mondays', acts.map(a => a.week_start).join() === '2026-12-14,2026-12-21,2026-12-28')
+  const w1 = acts[0].plan_json.days
+  check('self apply: Mon / Wed / Fri train, the rest rest', w1.filter(d => !d.rest).map(d => d.day).join() === 'Mon,Wed,Fri')
+  check('self apply: week note', /week 2 of 3/.test(acts[1].plan_json.note || ''))
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
