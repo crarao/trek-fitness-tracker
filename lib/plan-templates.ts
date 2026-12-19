@@ -17,7 +17,7 @@
 //     rewriting it would repeat the template's week forever. The new rows cover the range instead.
 
 import {
-  WEEKDAYS, normalizePlan, type PlanDay, type PlanExercise, type PlanJson, type Weekday,
+  WEEKDAYS, normalizePlan, MAX_EXERCISES_PER_DAY, type PlanDay, type PlanExercise, type PlanJson, type Weekday,
 } from './plan-structure'
 import { plusDays } from './self-training'
 import { parseWeight } from './exercise-logs'
@@ -472,4 +472,138 @@ export function starterDays(
     })
   }
   return out
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Templates page (19 Dec, app/company/templates/page.tsx): build, edit, copy and archive a gym's own templates
+// ---------------------------------------------------------------------------------------------
+// The builder keeps every day it has seen in a grid keyed "week:day", so making the template shorter and then
+// longer again brings those days back. Saving writes only the days inside weeks × days_per_week (upsert on
+// template_id, week_no, day_no). Rows outside stay in the database (nothing is deleted, Rule #1) and are never
+// read: scheduleTemplate stops at the template's weeks and days_per_week.
+
+export type DraftDay = { title: string; exercises: TemplateExercise[] }
+export type TemplateDraft = {
+  name: string
+  level: TemplateLevel
+  days_per_week: number
+  weeks: number
+  notes: string
+  grid: Record<string, DraftDay> // "week:day"
+}
+
+export const MAX_TEMPLATE_WEEKS = 12
+export const MAX_TEMPLATE_NOTES = 400
+export const dayKey = (week: number, day: number) => `${week}:${day}`
+
+export const blankDraft = (): TemplateDraft =>
+  ({ name: '', level: 'beginner', days_per_week: 3, weeks: 1, notes: '', grid: {} })
+
+// A saved template (with its days) as a draft for the builder
+export function draftFrom(
+  tpl: Pick<PlanTemplate, 'name' | 'level' | 'days_per_week' | 'weeks' | 'notes'>,
+  days: Pick<TemplateDay, 'week_no' | 'day_no' | 'title' | 'exercises'>[],
+): TemplateDraft {
+  const grid: Record<string, DraftDay> = {}
+  for (const d of days) {
+    grid[dayKey(d.week_no, d.day_no)] = {
+      title: d.title || '',
+      exercises: (Array.isArray(d.exercises) ? d.exercises : []).map(e => ({ ...e })),
+    }
+  }
+  return {
+    name: tpl.name, level: tpl.level === 'intermediate' ? 'intermediate' : 'beginner',
+    days_per_week: tpl.days_per_week, weeks: tpl.weeks, notes: tpl.notes || '', grid,
+  }
+}
+
+export const draftDay = (draft: TemplateDraft, week: number, day: number): DraftDay =>
+  draft.grid[dayKey(week, day)] ?? { title: '', exercises: [] }
+
+// Week 1's days copied over every other week (the builder's "Copy week 1 to weeks 2–N")
+export function copyWeekOneToAll(draft: TemplateDraft): TemplateDraft {
+  const grid = { ...draft.grid }
+  for (let w = 2; w <= draft.weeks; w++) {
+    for (let n = 1; n <= draft.days_per_week; n++) {
+      const src = draftDay(draft, 1, n)
+      grid[dayKey(w, n)] = { title: src.title, exercises: src.exercises.map(e => ({ ...e })) }
+    }
+  }
+  return { ...draft, grid }
+}
+
+// Weeks (other than week 1) that already have exercises: "Copy week 1" asks before replacing them
+export function filledLaterWeeks(draft: TemplateDraft): number[] {
+  const out: number[] = []
+  for (let w = 2; w <= draft.weeks; w++) {
+    let has = false
+    for (let n = 1; n <= draft.days_per_week; n++) if (draftDay(draft, w, n).exercises.some(e => e.name.trim())) has = true
+    if (has) out.push(w)
+  }
+  return out
+}
+
+// What stops a save, in plain words (empty = fine). `taken` = the gym's other template names.
+export function draftProblems(draft: TemplateDraft, taken: string[]): string[] {
+  const out: string[] = []
+  const nameP = templateNameProblem(draft.name, taken)
+  if (nameP) out.push(nameP)
+  if (!(draft.days_per_week >= 1 && draft.days_per_week <= 7)) out.push('Pick 1 to 7 training days a week.')
+  if (!(draft.weeks >= 1 && draft.weeks <= MAX_TEMPLATE_WEEKS)) out.push(`Pick 1 to ${MAX_TEMPLATE_WEEKS} weeks.`)
+  if (draft.notes.length > MAX_TEMPLATE_NOTES) out.push(`Keep the note under ${MAX_TEMPLATE_NOTES} characters.`)
+  const empty: string[] = []
+  for (let w = 1; w <= draft.weeks; w++) {
+    for (let n = 1; n <= draft.days_per_week; n++) {
+      if (!draftDay(draft, w, n).exercises.some(e => e.name.trim())) empty.push(draft.weeks > 1 ? `week ${w} day ${n}` : `day ${n}`)
+    }
+  }
+  if (empty.length) {
+    const shown = empty.length > 4 ? `${empty.slice(0, 4).join(', ')} and ${empty.length - 4} more` : empty.join(', ')
+    out.push(`Add at least one exercise to ${shown}.`)
+  }
+  for (let w = 1; w <= draft.weeks; w++) {
+    for (let n = 1; n <= draft.days_per_week; n++) {
+      if (draftDay(draft, w, n).exercises.length > MAX_EXERCISES_PER_DAY) out.push(`Up to ${MAX_EXERCISES_PER_DAY} exercises a day.`)
+    }
+  }
+  return [...new Set(out)]
+}
+
+// The rows a save writes: weeks × days_per_week, tidy exercises (no blank names, kg checked), titles ≤ 60
+export function draftRows(draft: TemplateDraft): { week_no: number; day_no: number; title: string; exercises: TemplateExercise[] }[] {
+  const rows: { week_no: number; day_no: number; title: string; exercises: TemplateExercise[] }[] = []
+  for (let w = 1; w <= draft.weeks; w++) {
+    for (let n = 1; n <= draft.days_per_week; n++) {
+      const d = draftDay(draft, w, n)
+      rows.push({
+        week_no: w, day_no: n, title: d.title.trim().slice(0, 60),
+        exercises: d.exercises.filter(e => e.name.trim()).map(e => {
+          const { kg: _kg, weight: _w, set_targets: _t, ...rest } = e
+          void _kg; void _w; void _t
+          const kg = templateKg(e.kg)
+          return kg == null ? { ...rest, name: rest.name.trim() } : { ...rest, name: rest.name.trim(), kg }
+        }),
+      })
+    }
+  }
+  return rows
+}
+
+// A starter template's name made free for a copy in the gym: "<name> (my gym)", then "(my gym 2)"…
+export function copyName(name: string, taken: string[]): string {
+  const low = new Set(taken.map(t => t.trim().toLowerCase()))
+  const base = `${name.trim()} (my gym)`.slice(0, 80)
+  if (!low.has(base.toLowerCase())) return base
+  for (let i = 2; i < 100; i++) {
+    const n = `${name.trim()} (my gym ${i})`.slice(0, 80)
+    if (!low.has(n.toLowerCase())) return n
+  }
+  return base
+}
+
+// One line per template for the list: "3 days a week · 3 weeks · 27 exercises"
+export function templateSummary(t: Pick<PlanTemplate, 'days_per_week' | 'weeks'>, exerciseCount?: number): string {
+  const parts = [`${t.days_per_week} ${t.days_per_week === 1 ? 'day' : 'days'} a week`, `${t.weeks} ${t.weeks === 1 ? 'week' : 'weeks'}`]
+  if (exerciseCount != null) parts.push(`${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'}`)
+  return parts.join(' · ')
 }

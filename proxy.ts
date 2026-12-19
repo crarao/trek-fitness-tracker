@@ -25,6 +25,7 @@ import { companyOff } from '@/lib/company-type'
 //   /company/activities company_admin, partner         (dojo class activities; senseis tick them on the roll call)
 //   /company/holidays  company_admin, partner          (dojo holiday calendar)
 //   /company/absentees company_admin, partner          (today's absentees, WhatsApp to parents)
+//   /company/templates company_admin, partner, coach   (plan templates; managers need the training switch)
 //   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
@@ -63,6 +64,8 @@ const SECTIONS: { prefix: string; roles: Role[] }[] = [
   { prefix: '/company/holidays', roles: ['company_admin', 'partner'] },
   // Today's absentees + the absence WhatsApp (19 Nov): owner / partner only (they send the messages)
   { prefix: '/company/absentees', roles: ['company_admin', 'partner'] },
+  // Plan templates (19 Dec): coaches build and edit their gym's templates too (the database allows them)
+  { prefix: '/company/templates', roles: ['company_admin', 'partner', 'coach'] },
   { prefix: '/company', roles: ['company_admin', 'partner'] },
   { prefix: '/client', roles: ['client'] },
 ]
@@ -73,6 +76,7 @@ const PAGE_PERMISSIONS: { prefix: string; key: PermissionKey }[] = [
   { prefix: '/company/leads', key: 'leads' },
   { prefix: '/company/billing', key: 'money' },
   { prefix: '/company/exercises', key: 'training' },
+  { prefix: '/company/templates', key: 'training' },
   { prefix: '/company/activities', key: 'training' },
 ]
 

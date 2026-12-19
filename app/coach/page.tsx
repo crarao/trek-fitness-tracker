@@ -381,6 +381,14 @@ export default function CoachHomePage() {
           </button>
         )}
 
+        {/* Plan templates (19 Dec): the gym's ready-made programmes; coaches build and edit them too */}
+        {!dojo && (
+          <button type="button" data-nav onClick={() => router.push('/company/templates')} data-testid="templates-link"
+            className="w-full text-left bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 text-sm text-gray-400 hover:border-gray-600 transition">
+            Ready-made programmes for your clients <span className="text-white font-medium">→ Plan templates</span>
+          </button>
+        )}
+
         {/* Belt grading on: exams and results, read-only for senseis */}
         {Object.keys(beltById).length > 0 && (
           <button type="button" data-nav onClick={() => router.push('/company/grading')} data-testid="grading-link"
