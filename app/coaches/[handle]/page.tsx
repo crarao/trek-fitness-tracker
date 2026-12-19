@@ -10,7 +10,7 @@ import { createClient } from '@supabase/supabase-js'
 import { tenantSlugFromHost } from '@/lib/tenant'
 import { publicProfileByHandle } from '@/lib/coach-profile-server'
 import CoachProfileView from '@/app/coach-profile-view'
-import { validHandle } from '@/lib/coach-profile'
+import { validHandle, coachTitle } from '@/lib/coach-profile'
 
 type Props = {
   params: Promise<{ handle: string }>
@@ -42,7 +42,7 @@ const loadProfile = cache(async (slug: string, handle: string) => {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const profile = await load(props)
   return {
-    title: profile ? `Coach ${profile.coach.name} · ${profile.gym.name}` : 'Coach · CoachBoard',
+    title: profile ? `${coachTitle(profile.coach.name)} · ${profile.gym.name}` : 'Coach · CoachBoard',
     description: profile?.tagline || undefined,
     robots: { index: false, follow: false },
   }

@@ -10,7 +10,7 @@ import { type PlanJson, daysInWeekOrder, exerciseDetail } from './plan-structure
 // Same grouping / numbers as the progress list (lib/progress.ts re-exports the exercise-log helpers)
 import { type StrengthReport, changeText, weightText } from './progress'
 import { withoutCalories } from './progress-share'
-import type { CoachCard } from './coach-profile'
+import { type CoachCard, coachTitle, nameWithoutCoach } from './coach-profile'
 
 // The line chart of one exercise under the Strength table (off since 14 Nov, see the strength section)
 const SHOW_EXERCISE_CHART = false
@@ -547,7 +547,7 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
       ctx.fillStyle = '#c2410c'
       ctx.font = font(56, 700)
       ctx.textAlign = 'center'
-      const parts = c.name.trim().split(/\s+/)
+      const parts = nameWithoutCoach(c.name).split(/\s+/)
       ctx.fillText(((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(), cx, cy + 20)
       ctx.textAlign = 'left'
     }
@@ -557,7 +557,7 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
     let ty = y + 70
     ctx.fillStyle = DARK
     ctx.font = font(36, 700)
-    ctx.fillText(`Coach ${c.name}`, tx, ty, tw)
+    ctx.fillText(coachTitle(c.name), tx, ty, tw)
     ty += 42
     if (c.tagline) {
       ctx.fillStyle = GRAY

@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert'
 import {
   COACH_CATEGORIES, MAX_CATEGORIES, handleFromName, uniqueHandle, validHandle, toggleCategory, pickedText,
   cleanInstagram, cleanProfile, monthsSince, shownStats, statLine, floorNote, profileAddress, previewPath,
-  trialMessage, trialLink, cardFrom, certificationsFromText, EMPTY_PROFILE, type PublicCoachProfile,
+  trialMessage, trialLink, cardFrom, coachTitle, nameWithoutCoach, certificationsFromText, EMPTY_PROFILE, type PublicCoachProfile,
 } from '../lib/coach-profile'
 
 // Handle from the name
@@ -83,6 +83,16 @@ assert.equal(profileAddress('infiniti', 'imran'), 'infiniti.getcoachboard.com/co
 assert.equal(profileAddress(null, 'imran'), null)
 assert.equal(previewPath('infiniti', 'imran'), '/coaches/imran?company=infiniti')
 assert.equal(trialMessage('Imran Khan'), "Hi, I'd like to know about training with Coach Imran")
+// A name typed with "Coach" in front never reads "Coach Coach" (18 Dec)
+assert.equal(nameWithoutCoach('Coach Srinivas'), 'Srinivas')
+assert.equal(nameWithoutCoach('  coach.  Ravi  Kumar '), 'Ravi Kumar')
+assert.equal(nameWithoutCoach('Coach Coach Ravi'), 'Ravi')
+assert.equal(nameWithoutCoach('Coach'), 'Coach')
+assert.equal(nameWithoutCoach('Coachella Rao'), 'Coachella Rao')
+assert.equal(nameWithoutCoach(null), '')
+assert.equal(coachTitle('Srinivas'), 'Coach Srinivas')
+assert.equal(coachTitle('Coach Srinivas'), 'Coach Srinivas')
+assert.equal(trialMessage('Coach Srinivas'), "Hi, I'd like to know about training with Coach Srinivas")
 assert.ok(trialLink('919876543210', 'Imran Khan').startsWith('https://wa.me/919876543210?text=Hi%2C%20I'))
 
 // Report block: up to 3 categories, one stat line
