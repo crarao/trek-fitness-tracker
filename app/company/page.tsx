@@ -2086,6 +2086,7 @@ export default function CompanyAdminPage() {
     trainModule && ptCount > 0 && !dojo && gymMenuItem(coachCompany ? 'My day' : 'Today’s schedule', () => gymGo('/company/today'), { hint: coachCompany ? 'Who you’re training today, by time' : 'PT sessions by time and coach', nav: true }),
     trainModule && !dojo && gymMenuItem('Monthly reports', () => gymGo('/company/reports'), { hint: `Review a month, send each ${mw.one.toLowerCase()} their report`, testId: 'link-reports', nav: true }),
     trainModule && !dojo && can('training') && gymMenuItem('Exercise list', () => gymGo('/company/exercises'), { hint: 'Exercises for plans', nav: true }),
+    trainModule && !dojo && can('training') && gymMenuItem('Plan templates', () => gymGo('/company/templates'), { hint: 'Ready-made programmes to start a client’s plan', testId: 'link-templates', nav: true }),
     can('leads') && gymMenuItem('Leads', () => gymGo('/company/leads'), { nav: true }),
     dojo && batchesOn && gymMenuItem('Branches & batches', () => gymGo('/company/batches'), { nav: true }),
     beltsOn && gymMenuItem('Belt grading', () => gymGo('/company/grading'), { nav: true }),
