@@ -287,22 +287,24 @@ export default function PlanEditor({
                   </div>
                 )
               })() : (
-              <div className={`grid ${showWeight ? 'grid-cols-[auto_minmax(5.5rem,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(5.5rem,1.3fr)_minmax(0,1fr)]'} gap-1.5 pl-6 items-end`}>
-                <div>
+              // Two rows (19 Dec): Sets · Reps, then Weight · Rest. Four boxes on one line left Weight and
+              // Rest one digit wide on a phone
+              <div className="grid grid-cols-2 gap-x-2 gap-y-2 pl-6 items-end">
+                <div className="min-w-0">
                   <span className="block text-[10px] text-gray-500 mb-0.5">{yoga ? 'Rounds' : 'Sets'}</span>
                   {numericSets ? (
                     <div className="flex items-center rounded-lg border border-gray-700 bg-gray-800 overflow-hidden">
                       <button type="button" aria-label="One set fewer" onClick={() => stepSets(d.day, i, e, -1)}
-                        className="w-7 h-[30px] text-gray-300 active:bg-gray-700">−</button>
+                        className="w-9 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">−</button>
                       <input size={1} aria-label="Sets" value={e.sets} maxLength={20} inputMode="numeric"
                         onChange={ev => updateExercise(d.day, i, { sets: ev.target.value })}
-                        className="w-6 bg-transparent text-center text-xs text-white outline-none" />
+                        className="w-full min-w-0 bg-transparent text-center text-xs text-white outline-none" />
                       <button type="button" aria-label="One more set" onClick={() => stepSets(d.day, i, e, 1)}
-                        className="w-7 h-[30px] text-gray-300 active:bg-gray-700">+</button>
+                        className="w-9 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">+</button>
                     </div>
                   ) : (
                     <input size={1} aria-label="Sets" value={e.sets} maxLength={20}
-                      onChange={ev => updateExercise(d.day, i, { sets: ev.target.value })} className={smallInput + ' w-20'} />
+                      onChange={ev => updateExercise(d.day, i, { sets: ev.target.value })} className={smallInput} />
                   )}
                 </div>
                 {/* Reps (4 Dec): − / + when it's a plain number (no keyboard for 10 → 12); ranges and times
@@ -312,12 +314,12 @@ export default function PlanEditor({
                   {!yoga && /^\d+$/.test(e.reps) ? (
                     <div className="flex items-center rounded-lg border border-gray-700 bg-gray-800 overflow-hidden">
                       <button type="button" aria-label="Fewer reps" onClick={() => stepReps(d.day, i, e, -1)}
-                        className="w-6 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">−</button>
+                        className="w-9 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">−</button>
                       <input size={1} value={e.reps} maxLength={40} aria-label="Reps or time"
                         onChange={ev => updateExercise(d.day, i, { reps: ev.target.value })}
                         className="w-full min-w-0 bg-transparent text-center text-xs text-white outline-none" />
                       <button type="button" aria-label="More reps" onClick={() => stepReps(d.day, i, e, 1)}
-                        className="w-6 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">+</button>
+                        className="w-9 h-[30px] shrink-0 text-gray-300 active:bg-gray-700">+</button>
                     </div>
                   ) : (
                     <input size={1} value={e.reps} maxLength={40} placeholder={yoga ? '30 s' : '10'} aria-label={yoga ? 'Hold time' : 'Reps or time'}
@@ -355,7 +357,7 @@ export default function PlanEditor({
                   {showNote
                     ? <span className="text-[11px] text-orange-300 truncate">{exerciseDetail(e)}</span>
                     : <button type="button" onClick={() => setNotesOpen(o => ({ ...o, [noteKey]: true }))}
-                        className="text-[11px] text-gray-400 hover:text-white">+ Note</button>}
+                        className="text-[11px] text-gray-400 hover:text-white whitespace-nowrap">+ Note</button>}
                   {/* Switch between one target for every set and a weight / reps per set (17 Nov). Not for yoga */}
                   {(!yoga || !!e.set_targets?.length) && <button type="button" aria-pressed={!!e.set_targets?.length}
                     onClick={() => updateExerciseTo(d.day, i, e.set_targets?.length ? withoutSetTargets(e) : withSetTargets(e, startSetTargets(e)))}
