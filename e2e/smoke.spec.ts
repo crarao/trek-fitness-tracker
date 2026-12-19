@@ -72,6 +72,9 @@ test.describe('@smoke', () => {
     // CoachBoard plan & payments (read-only; before db/2026-12-06-subscription-payments.md it says "not set up yet")
     await page.goto(gymUrl('qagym', '/company/billing'))
     await expect(page.getByTestId('page-billing')).toBeVisible()
+    // Plan templates (19 Dec): the list and the "How templates work" box (read-only here: nothing is saved)
+    await page.goto(gymUrl('qagym', '/company/templates'))
+    await expect(page.getByTestId('templates-how')).toBeVisible()
   })
 
   test('S9 partner @smoke', async ({ page }) => {
@@ -89,6 +92,7 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-coach')).toBeVisible()
     // Coach profile entry (17 Dec); the screen itself is checked by hand / regression (it needs its SQL)
     await expect(page.getByTestId('my-profile-link')).toBeVisible()
+    await expect(page.getByTestId('templates-link')).toBeVisible()
     await page.goto(gymUrl('qagym', '/company'))
     await page.waitForURL(url => url.pathname === '/coach')
     await expect(page.getByTestId('page-coach')).toBeVisible()

@@ -5,6 +5,7 @@ import {
   STARTER_TEMPLATES, starterDays, scheduleTemplate, applyActions, overlapping, defaultWeekdays, nextMondayFrom,
   weekdaysProblem, startProblem, rangeEnd, weekdayOf, templateFromPlan, templateNameProblem, sortTemplates,
   copyExercises, STARTER_NOTE, STARTING_KG, plannedKg, weightedCount, type TemplateDay,
+  blankDraft, draftFrom, draftProblems, draftRows, copyWeekOneToAll, filledLaterWeeks, copyName, templateSummary, dayKey,
 } from '../lib/plan-templates'
 import { emptyPlan, normalizePlan, type PlanJson, type Weekday } from '../lib/plan-structure'
 import { prefill, firstTimeText } from '../lib/exercise-logs'
@@ -150,6 +151,34 @@ check('sort: beginner by days, then intermediate', sortTemplates([
   { name: 'I4', level: 'intermediate' as const, days_per_week: 4 }, { name: 'B5', level: 'beginner' as const, days_per_week: 5 },
   { name: 'B3', level: 'beginner' as const, days_per_week: 3 },
 ]).map(x => x.name).join() === 'B3,B5,I4')
+
+// Templates page (19 Dec): the builder's draft
+{
+  const ex = (name: string, kg?: number) => ({ name, sets: '3', reps: '10', rest: '60 s', note: '', ...(kg ? { kg } : {}) })
+  const d0 = { ...blankDraft(), name: 'Fat loss', days_per_week: 2, weeks: 2 }
+  const p0 = draftProblems(d0, [])
+  check('draft: empty days are named', p0.some(p => /week 1 day 1, week 1 day 2, week 2 day 1, week 2 day 2/.test(p)))
+  const d1 = { ...d0, grid: { [dayKey(1, 1)]: { title: 'Legs', exercises: [ex('Squat', 40)] }, [dayKey(1, 2)]: { title: 'Upper', exercises: [ex('Bench')] } } }
+  check('draft: week 2 empty before copy', filledLaterWeeks(d1).length === 0 && draftProblems(d1, []).length === 1)
+  const d2 = copyWeekOneToAll(d1)
+  check('draft: copy week 1 fills week 2', draftProblems(d2, []).length === 0 && d2.grid[dayKey(2, 1)].title === 'Legs')
+  check('draft: copy is a copy, not shared', d2.grid[dayKey(2, 1)].exercises[0] !== d1.grid[dayKey(1, 1)].exercises[0])
+  check('draft: filled later weeks', filledLaterWeeks(d2).join() === '2')
+  check('draft: taken name refused', draftProblems(d2, ['fat loss']).some(p => /already/.test(p)))
+  const rows = draftRows({ ...d2, days_per_week: 1 })
+  check('rows: only weeks × days_per_week', rows.length === 2 && rows.every(r => r.day_no === 1))
+  check('rows: kg kept, no weight text', rows[0].exercises[0].kg === 40 && !('weight' in rows[0].exercises[0]))
+  const withBlank = draftRows({ ...d2, grid: { ...d2.grid, [dayKey(1, 1)]: { title: ' Legs ', exercises: [ex(' '), ex('Squat', -5)] } } })
+  check('rows: blank names dropped, bad kg dropped, title trimmed', withBlank[0].exercises.length === 1 && withBlank[0].exercises[0].kg === undefined && withBlank[0].title === 'Legs')
+  const shrunk = { ...d2, days_per_week: 1 }
+  check('draft: shrinking keeps the hidden day for later', !!shrunk.grid[dayKey(1, 2)] && draftProblems(shrunk, []).length === 0)
+  const back = draftFrom({ name: 'X', level: 'intermediate', days_per_week: 1, weeks: 1, notes: null },
+    [{ week_no: 1, day_no: 1, title: 'A', exercises: [ex('Row', 20)] }])
+  check('draftFrom: reads the saved days', back.grid[dayKey(1, 1)].exercises[0].kg === 20 && back.level === 'intermediate' && back.notes === '')
+  check('copyName: first copy', copyName('Beginner – 3 days', []) === 'Beginner – 3 days (my gym)')
+  check('copyName: second copy', copyName('B', ['b (my gym)']) === 'B (my gym 2)')
+  check('summary', templateSummary({ days_per_week: 1, weeks: 3 }, 1) === '1 day a week · 3 weeks · 1 exercise')
+}
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed')
 process.exit(failed ? 1 : 0)
