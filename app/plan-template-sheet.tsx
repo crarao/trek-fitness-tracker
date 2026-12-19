@@ -3,6 +3,9 @@
 // Starter plan templates (17 Dec 2026, lib/plan-templates.ts). Two bottom sheets for the client page's Plans tab:
 //   * PlanTemplateSheet: "Start from a template" → pick a programme → start date + weekdays → preview the weeks →
 //     Apply copies its days into the client's weekly_plans (asking first when plans already cover those dates).
+//     With `self` (19 Dec) a self-training member starts their own plan from a template in the client app
+//     (components/self-training/MyPlan.tsx): they pick this week or a later one, each template week becomes a new
+//     own plan from its Monday (selfApplyActions; nothing edited), and the last week repeats until they change it.
 //   * SaveTemplateSheet: "Save as my gym's template" from one of the client's plans (a 1-week template).
 // The template tables are probed when the sheet opens: an error = the SQL hasn't run yet ("not set up yet").
 
@@ -13,9 +16,9 @@ import { WEEKDAYS, planToText, type PlanExercise, type PlanJson, type Weekday } 
 import {
   type PlanTemplate, type TemplateDay, type ExistingPlan, type TemplateLevel, TEMPLATE_COLUMNS, TEMPLATE_DAY_COLUMNS,
   TEMPLATE_LEVELS, levelLabel, sortTemplates, defaultWeekdays, nextMondayFrom, weekdaysProblem, startProblem,
-  rangeEnd, scheduleTemplate, overlapping, applyActions, weekdayOf, templateFromPlan, templateNameProblem, weightedCount,
+  rangeEnd, scheduleTemplate, overlapping, applyActions, weekdayOf, selfStartProblem, selfApplyActions, templateFromPlan, templateNameProblem, weightedCount,
 } from '@/lib/plan-templates'
-import { plusDays } from '@/lib/self-training'
+import { plusDays, mondayOf, ownPlanOn } from '@/lib/self-training'
 
 const sheetBox = 'relative w-full max-w-2xl bg-gray-900 border-t border-gray-800 rounded-t-3xl shadow-2xl max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)]'
 const chip = (on: boolean) => `min-h-[44px] min-w-[48px] px-3 rounded-xl text-sm font-semibold border transition ${on ? 'bg-orange-500 border-orange-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-orange-500'}`
@@ -43,7 +46,7 @@ function Sheet({ title, onClose, children, testId }: { title: string; onClose: (
 type Step = 'list' | 'setup' | 'preview'
 
 export default function PlanTemplateSheet({
-  onClose, onApplied, clientId, clientFirstName, country, plans, workoutTime,
+  onClose, onApplied, clientId, clientFirstName, country, plans, workoutTime, self = false,
 }: {
   onClose: () => void
   onApplied: (firstWeek: string, toast: string) => void
@@ -52,8 +55,12 @@ export default function PlanTemplateSheet({
   country: Country
   plans: ExistingPlan[]
   workoutTime: string
+  // A self-training member starting their own plan (client app): weeks from a Monday, only new own plans
+  self?: boolean
 }) {
   const today = localDateIso()
+  const thisMonday = mondayOf(today)
+  const defaultStart = self ? thisMonday : nextMondayFrom(today)
   const [templates, setTemplates] = useState<PlanTemplate[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState<Step>('list')
@@ -80,7 +87,7 @@ export default function PlanTemplateSheet({
 
   const pick = async (t: PlanTemplate) => {
     setPicked(t); setDays(null); setError('')
-    setStart(nextMondayFrom(today))
+    setStart(defaultStart)
     setWeekdays(defaultWeekdays(t.days_per_week))
     setStep('setup')
     const { data, error } = await supabase.from('plan_template_days').select(TEMPLATE_DAY_COLUMNS)
@@ -89,10 +96,12 @@ export default function PlanTemplateSheet({
     setDays((data || []) as TemplateDay[])
   }
 
-  const problem = picked ? (startProblem(start, today) || weekdaysProblem(weekdays, picked.days_per_week)) : null
+  const problem = picked ? ((self ? selfStartProblem(start, today) : startProblem(start, today)) || weekdaysProblem(weekdays, picked.days_per_week)) : null
   const end = picked && start ? rangeEnd(start, picked.weeks) : ''
   const schedule = picked && days && !problem ? scheduleTemplate(picked, days, start, weekdays) : []
-  const clash = picked && start && !problem ? overlapping(plans, start, end) : []
+  const clash = picked && start && !problem && !self ? overlapping(plans, start, end) : []
+  // Self: the own plan in effect the week before the start keeps running until then
+  const ownBefore = self && start && !problem ? ownPlanOn(plans, clientId, plusDays(start, -7)) : null
 
   const dm = (d: string) => formatDate(d, country, 'dayMonth')
   const wd = (d: string) => formatDate(d, country, 'weekday')
@@ -101,7 +110,7 @@ export default function PlanTemplateSheet({
     if (!picked || !days || problem) return
     if (clash.length && !askReplace) { setAskReplace(true); return }
     setSaving(true); setError('')
-    const actions = applyActions(picked, days, start, weekdays, plans, clientId)
+    const actions = self ? selfApplyActions(picked, days, start, weekdays) : applyActions(picked, days, start, weekdays, plans, clientId)
     let done = 0
     for (const a of actions) {
       const fields = { plan_json: a.plan_json as PlanJson, plan_details: planToText(a.plan_json) }
@@ -117,7 +126,9 @@ export default function PlanTemplateSheet({
       done++
     }
     setSaving(false)
-    onApplied(start, `✓ ${picked.name} set for ${clientFirstName}: ${schedule.length} days from ${dm(start)}`)
+    onApplied(start, self
+      ? `✓ ${picked.name} is your plan from ${dm(start)}`
+      : `✓ ${picked.name} set for ${clientFirstName}: ${schedule.length} days from ${dm(start)}`)
   }
 
   const groups = TEMPLATE_LEVELS.map(l => ({ ...l, list: (templates || []).filter(t => t.level === l.value) })).filter(g => g.list.length)
@@ -148,7 +159,7 @@ export default function PlanTemplateSheet({
                 </ul>
               </div>
             ))}
-            <p className="text-xs text-gray-500">The days are copied into {clientFirstName}&apos;s plan. Edit any day after; the template stays as it is.</p>
+            <p className="text-xs text-gray-500">The days are copied into {self ? 'your' : `${clientFirstName}'s`} plan. Edit any day after; the template stays as it is.</p>
           </div>
       )}
 
@@ -157,6 +168,19 @@ export default function PlanTemplateSheet({
           <p className="text-xs text-gray-400">{levelLabel(picked.level)} · {picked.days_per_week} days a week · {picked.weeks} {picked.weeks === 1 ? 'week' : 'weeks'}</p>
           {picked.notes && <p className="text-xs text-gray-500 mt-1">{picked.notes}</p>}
 
+          {self ? (
+            <>
+              <p className="text-xs text-gray-500 mt-5 mb-1.5 uppercase tracking-wider">Start</p>
+              <div className="flex flex-wrap gap-2 mb-2" data-testid="template-self-start">
+                {[thisMonday, plusDays(thisMonday, 7)].map((m, i) => (
+                  <button key={m} type="button" aria-pressed={start === m} className={chip(start === m)} onClick={() => setStart(m)}>
+                    {i === 0 ? 'This week' : 'Next week'} · from {dm(m)}
+                  </button>
+                ))}
+              </div>
+              {start && !problem && <p className="text-xs text-gray-400 mt-1">Week 1 is {dm(start)} – {dm(plusDays(start, 6))}. After week {picked.weeks}, week {picked.weeks} repeats until you change your plan.</p>}
+            </>
+          ) : (<>
           <label htmlFor="template-start" className="text-xs text-gray-500 mt-5 mb-1.5 block uppercase tracking-wider">Start date</label>
           <div className="flex gap-2 mb-2">
             <button type="button" className={chip(start === nextMondayFrom(today))} onClick={() => setStart(nextMondayFrom(today))}>
@@ -167,6 +191,7 @@ export default function PlanTemplateSheet({
           <input id="template-start" type="date" value={start} min={today} onChange={e => setStart(e.target.value)}
             className="w-full min-h-[44px] bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
           {start && !startProblem(start, today) && <p className="text-xs text-gray-400 mt-1">Covers {wd(start)} – {wd(end)} ({picked.weeks * 7} days)</p>}
+          </>)}
 
           <p className="text-xs text-gray-500 mt-5 mb-1.5 uppercase tracking-wider">Training days ({weekdays.length} of {picked.days_per_week})</p>
           <div className="flex flex-wrap gap-2" data-testid="template-weekdays">
@@ -209,6 +234,18 @@ export default function PlanTemplateSheet({
             })}
           </div>
 
+          {self && (
+            <div className="mt-5 rounded-2xl border border-gray-700 bg-gray-800/60 p-4" data-testid="template-self-note">
+              <p className="text-xs text-gray-300">
+                {ownBefore
+                  ? start === thisMonday
+                    ? `This replaces your plan from this week. Past weeks keep the plan they had, and workouts you already logged stay.`
+                    : `Your current plan stays until ${dm(plusDays(start, -1))}. From ${dm(start)} this programme takes over.`
+                  : `Your plan starts ${start === thisMonday ? 'this week' : `on ${dm(start)}`}.`}
+                {` After week ${picked.weeks} it repeats every week until you change it.`}
+              </p>
+            </div>
+          )}
           {askReplace && clash.length > 0 && (
             <div className="mt-5 rounded-2xl border border-amber-700 bg-amber-950/40 p-4" data-testid="template-replace">
               <p className="text-sm font-semibold text-amber-200">Replace the plan for these dates?</p>
@@ -223,7 +260,7 @@ export default function PlanTemplateSheet({
 
           <div className="space-y-2 mt-6">
             <button type="button" className={primary} disabled={saving || !schedule.length} onClick={apply} data-testid="template-apply">
-              {saving ? 'Saving…' : askReplace ? 'Replace and apply' : `Apply to ${clientFirstName}`}
+              {saving ? 'Saving…' : self ? 'Start this plan' : askReplace ? 'Replace and apply' : `Apply to ${clientFirstName}`}
             </button>
             <button type="button" className={secondary} disabled={saving} onClick={() => { setAskReplace(false); setStep('setup') }}>
               {askReplace ? 'Cancel' : 'Back'}
