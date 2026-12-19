@@ -168,12 +168,24 @@ async function draw(input: GymReportPdfInput, withLogo: boolean): Promise<HTMLCa
   }
 
   // Footnotes, then the footer on every page
+  // Footnotes wrap onto more lines (they used to be cut off with "…")
   for (const f of input.footnotes) {
-    ensure(36)
-    ctx.fillStyle = GRAY
     ctx.font = font(20)
-    ctx.fillText(fit(ctx, f, W - 2 * M), M, y + 22)
-    y += 32
+    const lines: string[] = []
+    let line = ''
+    for (const word of f.split(' ')) {
+      const next = line ? `${line} ${word}` : word
+      if (line && ctx.measureText(next).width > W - 2 * M) { lines.push(line); line = word } else line = next
+    }
+    if (line) lines.push(line)
+    for (const l of lines) {
+      ensure(32)
+      ctx.fillStyle = GRAY
+      ctx.font = font(20)
+      ctx.fillText(l, M, y + 22)
+      y += 28
+    }
+    y += 6
   }
   pages.forEach((c, i) => {
     const g = c.getContext('2d')!

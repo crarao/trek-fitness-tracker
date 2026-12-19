@@ -269,15 +269,15 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
   tiles.forEach(([label, value], i) => {
     const x = M + i * (tileW + gap)
     ctx.fillStyle = '#fff7ed'
-    roundRect(ctx, x, y, tileW, 150, 20)
+    roundRect(ctx, x, y, tileW, 128, 20)
     ctx.fillStyle = GRAY
     ctx.font = font(21, 600)
-    ctx.fillText(label.toUpperCase(), x + 26, y + 48)
+    ctx.fillText(label.toUpperCase(), x + 26, y + 44)
     ctx.fillStyle = ORANGE
     ctx.font = font(tiles.length > 3 ? 38 : 44, 700)
-    ctx.fillText(value, x + 26, y + 112, tileW - 40)
+    ctx.fillText(value, x + 26, y + 100, tileW - 40)
   })
-  y += 150 + 60
+  y += 128 + 50
 
   // The coach's message, as edited (without the calorie estimate unless showCalories)
   const message = (input.showCalories ? input.text : withoutCalories(input.text)).trim()
@@ -327,7 +327,7 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
   // Side by side, so a usual week fits on one page
   const chartGap = 40
   const chartW = (W - 2 * M - chartGap) / 2
-  const chartH = 320
+  const chartH = 270
   ensure(50 + chartH)
   const charts = [
     [months ? 'Sessions per month' : 'Sessions per week', 'bar', series.map(t => t.sessions)],
@@ -340,13 +340,13 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
     ctx.fillText(title.toUpperCase(), x, y + 22)
     ctx.drawImage(await chartImage(kind, labels, [...data], chartW, chartH), x, y + 50)
   }
-  y += 50 + chartH + 40
+  y += 50 + chartH + 30
 
   // Strength by exercise (#80): heaviest weight per month, last 3 months, change since the first
   // month and a small trend line per row (the chart of the most logged exercise is off, SHOW_EXERCISE_CHART). Kept together on one page.
   const st = input.strength
   if (st && st.rows.length) {
-    const rowH = 50
+    const rowH = 44
     const colW = 130
     const changeW = 160
     const trendW = 150
@@ -374,7 +374,7 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
     for (const r of st.rows) {
       ctx.fillStyle = DARK
       ctx.font = font(25, 500)
-      ctx.fillText(r.name, M, y + 28, nameW - 20)
+      ctx.fillText(r.name, M, y + 26, nameW - 20)
       ctx.textAlign = 'right'
       ctx.font = font(25)
       r.values.forEach((v, i) => {
@@ -425,7 +425,7 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
       }
     }
     if (rv.weeks.length) {
-      const chartW = (W - 2 * M - 40) / 2, chartH = 280
+      const chartW = (W - 2 * M - 40) / 2, chartH = 230
       ensure(50 + chartH + 40)
       heading('Week by week')
       const wl = rv.weeks.map(w => w.label)
@@ -524,15 +524,15 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
   // Your coach (17 Dec): photo, name, tagline, up to 3 categories, one stat line and the profile link written out
   if (input.coach) {
     const c = input.coach
-    const boxH = 300
-    ensure(boxH + 70)
-    y += 20
+    const boxH = 230
+    ensure(boxH + 60)
+    y += 10
     heading('Your coach')
     ctx.fillStyle = '#fff7ed'
     roundRect(ctx, M, y, W - 2 * M, boxH, 24)
-    const r = 80
-    const cx = M + 40 + r
-    const cy = y + 40 + r
+    const r = 64
+    const cx = M + 36 + r
+    const cy = y + (boxH / 2)
     ctx.save()
     ctx.beginPath()
     ctx.arc(cx, cy, r, 0, Math.PI * 2)
@@ -545,25 +545,25 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
       ctx.fillStyle = '#fed7aa'
       ctx.fill()
       ctx.fillStyle = '#c2410c'
-      ctx.font = font(56, 700)
+      ctx.font = font(46, 700)
       ctx.textAlign = 'center'
       const parts = c.name.trim().split(/\s+/)
-      ctx.fillText(((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(), cx, cy + 20)
+      ctx.fillText(((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(), cx, cy + 16)
       ctx.textAlign = 'left'
     }
     ctx.restore()
     const tx = cx + r + 40
     const tw = W - M - 40 - tx
-    let ty = y + 70
+    let ty = y + 56
     ctx.fillStyle = DARK
-    ctx.font = font(36, 700)
+    ctx.font = font(32, 700)
     ctx.fillText(`Coach ${c.name}`, tx, ty, tw)
-    ty += 42
+    ty += 38
     if (c.tagline) {
       ctx.fillStyle = GRAY
       ctx.font = font(24)
       ctx.fillText(c.tagline, tx, ty, tw)
-      ty += 44
+      ty += 36
     }
     if (c.categories.length) {
       ctx.font = font(20, 600)
@@ -577,20 +577,20 @@ export async function buildProgressPdf(input: ProgressPdfInput): Promise<Blob> {
         ctx.fillText(cat, chipX + 16, ty + 20)
         chipX += cw + 12
       }
-      ty += 66
+      ty += 56
     }
     if (c.statLine) {
       ctx.fillStyle = ORANGE
       ctx.font = font(22, 600)
       ctx.fillText(c.statLine, tx, ty, tw)
-      ty += 36
+      ty += 32
     }
     if (c.address) {
       ctx.fillStyle = DARK
       ctx.font = font(22)
       ctx.fillText(c.address, tx, ty, tw)
     }
-    y += boxH + 20
+    y += boxH + 10
   }
 
   // Footer on every page
