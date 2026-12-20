@@ -47,6 +47,9 @@ export const SETUP_FIELDS: { key: string; label: string; kind: FieldKind }[] = [
   { key: 'collections_enabled', label: 'Collections', kind: 'bool' },
   // v3 (13 Dec): sensei / coach login limit (null = no limit)
   { key: 'sensei_limit', label: 'Sensei limit', kind: 'limit' },
+  // 20 Dec: staff attendance (switch + minutes after a shift's start before a check-in counts as Late)
+  { key: 'staff_attendance_enabled', label: 'Staff attendance', kind: 'bool' },
+  { key: 'staff_late_grace_min', label: 'Staff late after (min)', kind: 'number' },
 ]
 
 const SKIP_ON_CREATE = new Set(['company_type', 'business_type', 'country', 'currency', 'multi_country_enabled', 'allowed_currencies', 'owner_word', 'sensei_logins_enabled'])
