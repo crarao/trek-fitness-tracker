@@ -253,4 +253,4 @@ commit;
 --   2. Staff attendance → a sensei → Shifts: Add shift (Tue / Thu, the school).
 --   3. Sensei login → I'm here → Check in (allow / deny location). Owner board shows the chip.
 --
--- Run in: not run yet.
+-- Run in: dev (nnxrmaiinbmxfwzefbwx) 20 Dec 2026. Mumbai (nptxjfvkqjuekgkspemu): not yet.
