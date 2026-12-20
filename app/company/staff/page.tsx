@@ -7,6 +7,7 @@
 // Absent is never stored: a shift that has ended with no check-in shows as Absent. Nothing is ever deleted.
 
 import PageNav from '@/app/page-nav'
+import PlaceLocationForm from '@/app/place-location-form'
 import StaffDaySheet from '@/app/staff-day-sheet'
 import { StaffAvatar } from '@/app/staff-photo'
 import { useEffect, useMemo, useState } from 'react'
@@ -18,8 +19,8 @@ import { partnerWord } from '@/lib/staff-permissions'
 import { monthBounds, shiftMonth } from '@/lib/holidays'
 import {
   type WorkPlace, type StaffAttendanceRow, type PlaceKind,
-  localNow, shiftsOn, dayStatus, monthSummary, schoolVisits, shiftTimeText, clockText, locationChip, parseLocation,
-  addDays, toCsv, downloadCsv, distanceText, STATUS_TEXT, DEFAULT_RADIUS_M, awayDay,
+  localNow, shiftsOn, dayStatus, monthSummary, schoolVisits, shiftTimeText, clockText, locationChip,
+  addDays, toCsv, downloadCsv, distanceText, STATUS_TEXT, awayDay,
 } from '@/lib/staff-attendance'
 import { loadStaffData, loadRows, staffForDay, type StaffData, type StaffPerson } from '@/lib/staff-attendance-load'
 
@@ -349,8 +350,6 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
   const [newName, setNewName] = useState('')
   const [newAddress, setNewAddress] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
-  const [locText, setLocText] = useState('')
-  const [radius, setRadius] = useState(String(DEFAULT_RADIUS_M))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const kindText: Record<PlaceKind, string> = { branch: 'Branch', school: 'School', other: 'Other place' }
@@ -368,7 +367,7 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
     if (e || !data?.length) { setError("Couldn't add it. Try again."); return }
     onChange([...places, data[0] as WorkPlace])
     setAdding(null); setNewName(''); setNewAddress('')
-    setEditing((data[0] as WorkPlace).id); setLocText(''); setRadius(String(DEFAULT_RADIUS_M))
+    setEditing((data[0] as WorkPlace).id)
   }
 
   async function update(id: string, patch: Partial<WorkPlace>) {
@@ -378,27 +377,6 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
     if (e || !data?.length) { setError("Couldn't save. Try again."); return false }
     onChange(places.map(p => (p.id === id ? (data[0] as WorkPlace) : p)))
     return true
-  }
-
-  function pickMyLocation(id: string) {
-    if (!navigator.geolocation) { setError("This phone can't share its location"); return }
-    setBusy(true); setError('')
-    navigator.geolocation.getCurrentPosition(
-      async pos => {
-        setBusy(false)
-        const r = Math.max(20, Math.min(5000, Number(radius) || DEFAULT_RADIUS_M))
-        if (await update(id, { lat: pos.coords.latitude, lng: pos.coords.longitude, radius_m: r })) setEditing(null)
-      },
-      () => { setBusy(false); setError('Location not allowed. Allow it in the browser, or paste a Google Maps link.') },
-      { enableHighAccuracy: true, timeout: 15_000 },
-    )
-  }
-  async function saveTyped(id: string) {
-    const r = Math.max(20, Math.min(5000, Number(radius) || DEFAULT_RADIUS_M))
-    if (!locText.trim()) { if (await update(id, { radius_m: r })) setEditing(null); return }
-    const loc = parseLocation(locText)
-    if (!loc) { setError('Paste a Google Maps link or "lat, lng" (e.g. 17.44, 78.35)'); return }
-    if (await update(id, { lat: loc.lat, lng: loc.lng, radius_m: r })) setEditing(null)
   }
 
   return (
@@ -417,7 +395,7 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
               </div>
               {canManage && (
                 <div className="flex gap-2 shrink-0">
-                  <button type="button" onClick={() => { setEditing(editing === p.id ? null : p.id); setLocText(''); setRadius(String(p.radius_m)); setError('') }}
+                  <button type="button" onClick={() => { setEditing(editing === p.id ? null : p.id); setError('') }}
                     className="text-xs border border-gray-700 hover:border-gray-500 text-gray-300 px-2.5 py-1 rounded-lg">{p.lat == null ? 'Set location' : 'Location'}</button>
                   {p.kind !== 'branch' && (
                     <button type="button" disabled={busy} onClick={() => update(p.id, { is_active: !p.is_active })}
@@ -427,21 +405,7 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
               )}
             </div>
             {editing === p.id && (
-              <div className="space-y-2 border-t border-gray-800 pt-2">
-                <button type="button" data-testid="place-use-location" disabled={busy} onClick={() => pickMyLocation(p.id)}
-                  className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-50">
-                  {busy ? 'Getting the location…' : 'Use my current location (stand at the place)'}
-                </button>
-                <input type="text" placeholder="…or paste a Google Maps link / lat, lng" value={locText} onChange={e => setLocText(e.target.value)}
-                  className="w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm border border-gray-700" />
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-gray-400 flex items-center gap-2">Radius
-                    <input type="number" min={20} max={5000} value={radius} onChange={e => setRadius(e.target.value)}
-                      className="w-20 bg-gray-800 text-white rounded-lg px-2 py-1.5 text-sm border border-gray-700" /> m
-                  </label>
-                  <button type="button" disabled={busy} onClick={() => saveTyped(p.id)} className="ml-auto text-sm text-orange-400 hover:text-orange-300">Save</button>
-                </div>
-              </div>
+              <PlaceLocationForm place={p} onSaved={row => { onChange(places.map(x => (x.id === row.id ? { ...x, ...row, name: x.name, is_active: x.is_active } : x))); setEditing(null) }} />
             )}
           </li>
         ))}

@@ -3,7 +3,7 @@
 
 import {
   distanceMeters, locationStatus, shiftsOn, isLate, dayStatus, monthSummary, schoolVisits, parseLocation, localNow,
-  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay, withBranches,
+  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay, withBranches, branchPlaceFor,
   type StaffShift, type StaffAttendanceRow, type WorkPlace,
 } from '../lib/staff-attendance'
 
@@ -163,6 +163,10 @@ eq('branch restored: place back on', withBranches([bp('p3', { branch_id: 'b2' })
 eq('place turned off by hand stays off with an active branch', withBranches([bp('p1', { is_active: false })], [{ id: 'b1', name: 'Kokapet', is_archived: false }])[0].is_active, false)
 eq('branches not readable: places as stored', withBranches([bp('p1')], null)[0].name, 'Old name')
 eq('branch missing from the list: place as stored', withBranches([bp('p1', { branch_id: 'zz' })], [{ id: 'b1', name: 'Kokapet', is_archived: false }])[0].name, 'Old name')
+
+const linked = [bp('p2', { kind: 'school', branch_id: 'b1' }), { ...bp('p5'), created_at: '2026-12-21' }, { ...bp('p4'), created_at: '2026-12-20' }]
+eq('branch editor: finds the branch place (oldest), not a school', branchPlaceFor(linked, 'b1')?.id, 'p4')
+eq('branch editor: no place yet', branchPlaceFor(linked, 'b9'), undefined)
 
 // --- Forms and CSV
 eq('shift form: no days', shiftProblem({ weekdays: [], start: '06:00', end: '11:00' }), 'Pick at least one day')

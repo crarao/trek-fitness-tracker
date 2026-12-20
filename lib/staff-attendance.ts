@@ -86,6 +86,13 @@ export const NOTE_MAX = 200
 export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']   // index + 1 = weekday number
 
 // Is staff attendance on for this company? (super admin switch; missing column = off)
+/** A branch's check-in place (kind 'branch', linked by branch_id); the oldest if there are several. */
+export function branchPlaceFor<T extends Pick<WorkPlace, 'kind' | 'branch_id'> & { created_at?: string | null }>(places: T[], branchId: string): T | undefined {
+  return places
+    .filter(p => p.kind === 'branch' && p.branch_id === branchId)
+    .sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))[0]
+}
+
 export function staffAttendanceOn(company: { staff_attendance_enabled?: boolean | null } | null | undefined): boolean {
   return !!company?.staff_attendance_enabled
 }

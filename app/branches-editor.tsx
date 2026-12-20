@@ -6,10 +6,14 @@
 // active branches; supabase/migrations/20261212140000_owner_branches.sql): `ownerMode` on /company/batches.
 // Partners and senseis never add branches.
 // Nothing is deleted (CLAUDE.md Rule #1): branches are archived; students keep a saved archived branch.
+// With staff attendance on (companies.staff_attendance_enabled, #137) each branch also gets Set location: it saves
+// to the branch's linked check-in place (work_places, kind 'branch'), made on first use if there isn't one yet.
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { type Branch, BRANCH_COLUMNS, tidyName, nameTaken, branchLimitReached, branchLimitText, branchCountText } from '@/lib/batches'
+import { type WorkPlace, staffAttendanceOn, branchPlaceFor, distanceText } from '@/lib/staff-attendance'
+import PlaceLocationForm from '@/app/place-location-form'
 
 const INPUT = 'w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-500'
 const BTN = 'text-xs text-gray-300 border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg'
@@ -29,6 +33,9 @@ export default function BranchesEditor({ companyId, onSaved, onChanged, limit = 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [batchCount, setBatchCount] = useState<Record<string, number>>({})
+  const [places, setPlaces] = useState<WorkPlace[] | null>(null)   // null = staff attendance off / not set up: no location buttons
+  const [locFor, setLocFor] = useState<string | null>(null)        // branch whose location form is open
+  const [locBusy, setLocBusy] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -43,9 +50,30 @@ export default function BranchesEditor({ companyId, onSaved, onChanged, limit = 
       const n: Record<string, number> = {}
       for (const b of (ba.data || []) as { branch_id: string; is_archived: boolean }[]) if (!b.is_archived) n[b.branch_id] = (n[b.branch_id] || 0) + 1
       setBatchCount(n)
+      // Staff attendance: the branches' check-in places (an error = tables not there yet = hidden)
+      const { data: co } = await supabase.from('companies').select('*').eq('id', companyId).maybeSingle()
+      if (!live || !staffAttendanceOn(co)) return
+      const wp = await supabase.from('work_places').select('*').eq('company_id', companyId).eq('kind', 'branch')
+      if (live && !wp.error) setPlaces((wp.data || []) as WorkPlace[])
     })()
     return () => { live = false }
   }, [companyId])
+
+  // Open the location form; a branch without a check-in place gets one first (same row the Places tab would make)
+  const openLocation = async (b: Branch) => {
+    if (!places) return
+    if (locFor === b.id) { setLocFor(null); return }
+    if (branchPlaceFor(places, b.id)) { setLocFor(b.id); return }
+    setLocBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.from('work_places').insert({
+      company_id: companyId, name: b.name, kind: 'branch', branch_id: b.id, address: b.address || null, created_by: session?.user.id ?? null,
+    }).select('*')
+    setLocBusy(false)
+    if (error || !data?.length) { onSaved?.("Couldn't set up the check-in place: not allowed for this login", 'error'); return }
+    setPlaces(l => [...(l || []), data[0] as WorkPlace])
+    setLocFor(b.id)
+  }
 
   const activeCount = (branches || []).filter(b => !b.is_archived).length
   const atLimit = ownerMode && branchLimitReached(activeCount, limit)
@@ -116,11 +144,24 @@ export default function BranchesEditor({ companyId, onSaved, onChanged, limit = 
                 <div className="flex-1 min-w-0">
                   <p className={`text-sm truncate ${b.is_archived ? 'text-gray-500' : 'text-white'}`}>{b.name}{b.is_archived ? ' (archived)' : ''}</p>
                   <p className="text-[11px] text-gray-500 truncate">{[b.address, `${batchCount[b.id] || 0} batch${(batchCount[b.id] || 0) === 1 ? '' : 'es'}`].filter(Boolean).join(' · ')}</p>
+                  {places && !b.is_archived && (() => {
+                    const p = branchPlaceFor(places, b.id)
+                    return (
+                      <p data-testid="branch-location" className={`text-[11px] ${p?.lat == null ? 'text-amber-300' : 'text-gray-400'}`}>
+                        {p?.lat == null ? 'Check-in location not set' : `Check-in location set · within ${distanceText(p.radius_m)}`}
+                      </p>
+                    )
+                  })()}
                 </div>
                 {b.is_archived ? (
                   <button type="button" onClick={() => setArchived(b, false)} className={BTN}>Restore</button>
                 ) : (
                   <>
+                    {places && (
+                      <button type="button" data-testid="branch-set-location" disabled={locBusy} onClick={() => openLocation(b)} className={BTN}>
+                        {branchPlaceFor(places, b.id)?.lat == null ? 'Set location' : 'Location'}
+                      </button>
+                    )}
                     <button type="button" onClick={() => { setError(''); setDraft({ id: b.id, name: b.name, address: b.address || '' }) }} className={BTN}>Edit</button>
                     <button type="button" onClick={() => setArchived(b, true)}
                       className="text-xs text-gray-400 border border-gray-700 hover:border-amber-600 hover:text-amber-300 px-3 py-1.5 rounded-lg">Archive</button>
@@ -128,6 +169,18 @@ export default function BranchesEditor({ companyId, onSaved, onChanged, limit = 
                 )}
               </div>
             )}
+            {places && locFor === b.id && !b.is_archived && draft?.id !== b.id && (() => {
+              const p = branchPlaceFor(places, b.id)
+              return p ? (
+                <div className="mt-2">
+                  <PlaceLocationForm place={p} hint="stand in the branch" onSaved={row => {
+                    setPlaces(l => (l || []).map(x => (x.id === row.id ? row : x)))
+                    setLocFor(null)
+                    onSaved?.(`${b.name}: check-in location saved ✓`)
+                  }} />
+                </div>
+              ) : null
+            })()}
           </li>
         ))}
       </ul>
