@@ -85,6 +85,7 @@ type Props<S extends DojoStudent> = {
     onOpenSenseis: () => void
     managers?: ReactNode | null      // the owner's Managers section (8 Dec, #125); null = not the owner
     managersLabel?: string           // the gym's word for them, plural ("Managers")
+    staffAttendance?: boolean        // Staff attendance on and this login manages staff (20 Dec, /company/staff)
     revenue: ReactNode | null        // This month card + revenue drill-in + Plan breakdown; null = no money for this login
     onOpenRevenue: () => void
     plan: ReactNode | null           // CoachBoard subscription status card
@@ -736,6 +737,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <ul>
               {p.manage.senseis && sheetItem(sw.many, () => openManage('senseis'))}
               {p.manage.managers && sheetItem(p.manage.managersLabel || 'Managers', () => openManage('managers'))}
+              {p.manage.staffAttendance && sheetItem('Staff attendance', () => go('/company/staff'), 'Check-ins, shifts, school visits')}
               {sheetItem('Branches & batches', () => go('/company/batches'))}
               {sheetItem('Attendance this month', () => go('/company/attendance'))}
               {can.training && sheetItem('Class activities', () => go('/company/activities'))}

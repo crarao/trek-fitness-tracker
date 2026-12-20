@@ -5,6 +5,7 @@
 // Coaches see PT clients only (all of them) and staff names; never memberships, payments, leads or settings.
 
 import { PhotoPicker, StaffAvatar } from '@/app/staff-photo'
+import StaffCheckinCard from '@/app/staff-checkin-card'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -31,7 +32,7 @@ export default function CoachHomePage() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [me, setMe] = useState<{ id: string; full_name: string } | null>(null)
+  const [me, setMe] = useState<{ id: string; full_name: string; company_id?: string | null } | null>(null)
   const [company, setCompany] = useState<{ name: string; logo_url: string | null; country: Country; business_type: string | null } | null>(null)
   // Dojo: each student's branch / home batch (db/2026-11-03-branches-batches.md); empty before that SQL
   const [placement, setPlacement] = useState<Record<string, string>>({})
@@ -107,7 +108,7 @@ export default function CoachHomePage() {
     if (membershipRes.error) console.error('Membership status error:', membershipRes.error)
 
     const profile = profileRes.data as { id: string; full_name: string | null; company_id: string | null; companies: { name?: string | null; logo_url?: string | null; country?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null } | null
-    setMe({ id: user.id, full_name: profile?.full_name || '' })
+    setMe({ id: user.id, full_name: profile?.full_name || '', company_id: profile?.company_id ?? null })
     // Staff photos: only with the gym's Staff photos switch on (super admin) and the photo_url column there.
     // Both read on their own so the page works before the SQL (an error = not yet = no photos)
     if (profile?.company_id) {
@@ -330,6 +331,9 @@ export default function CoachHomePage() {
 
       <div className="max-w-2xl mx-auto px-4 py-5 space-y-4">
         {error && <p className="text-sm text-red-300 bg-red-950 border border-red-900 rounded-xl px-4 py-3">{error}</p>}
+
+        {/* Staff attendance (20 Dec): check in at a branch or school; hidden unless the gym has it switched on */}
+        <StaffCheckinCard companyId={me?.company_id ?? null} userId={me?.id ?? null} />
 
         {/* Dojo: today's batches across every branch; tap one to take the roll call */}
         {attendanceMode && (

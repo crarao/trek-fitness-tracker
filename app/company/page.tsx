@@ -36,6 +36,9 @@ import ManagersSection from './managers-section'
 import { staffCan, partnerWord, partnerWordPlural, type PermissionKey } from '@/lib/staff-permissions'
 import { feesOn, senseiLimit, senseiSlotsLeft, senseiLimitMessage, type FeatureCompany } from '@/lib/features'
 import { placesNotice } from '@/lib/billing-plans'
+import { staffAttendanceOn } from '@/lib/staff-attendance'
+import StaffCheckinCard from '@/app/staff-checkin-card'
+import StaffTodayCard from '@/app/staff-today-card'
 import { ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 
 type Membership = {
@@ -177,6 +180,8 @@ export default function CompanyAdminPage() {
   const [myName, setMyName] = useState('')
   // Own photo (owner / partner; lib/staff-photo.ts). photosOn = the gym's Staff photos switch is on and photo_url exists
   const [myId, setMyId] = useState('')
+  // Staff attendance (20 Dec, #137): super admin switch companies.staff_attendance_enabled (missing column = off)
+  const [staffAttOn, setStaffAttOn] = useState(false)
   const [myPhoto, setMyPhoto] = useState<string | null>(null)
   const [photosOn, setPhotosOn] = useState(false)
   // Belt grading (companies.grading_enabled, super admin; lib/belts.ts): the gym's belts. Empty = off (Belt fields hidden)
@@ -343,6 +348,7 @@ export default function CompanyAdminPage() {
         .then(({ count, error }) => { if (!error && (count ?? 0) > 0) setManagersOk(true) })
     } else setManagersOk(managersAllowedHere)
     setOwnerTitle(ownerWord(companyWords))
+    setStaffAttOn(staffAttendanceOn((profile as { companies?: { staff_attendance_enabled?: boolean | null } | null }).companies))
     setPartnerLimit(companyWords?.partner_limit ?? 2)
     setSenseiCap(senseiLimit(profile.companies as FeatureCompany))
     setMyName(((profile as { full_name?: string | null }).full_name || '').trim())
@@ -1342,6 +1348,13 @@ export default function CompanyAdminPage() {
       {places.text}
     </div>
   )
+  // Staff attendance (20 Dec): a partner checks themselves in here; the owner / partners who manage staff see today's counts
+  const staffAttendanceLine = staffAttOn && (
+    <>
+      {myRole === 'partner' && <div className="mx-4 sm:mx-8 mt-3"><StaffCheckinCard companyId={companyId} userId={myId || null} /></div>}
+      <StaffTodayCard companyId={companyId} show={can('coaches')} />
+    </>
+  )
   const subscriptionBanners = (
     <>
       {/* Subscription banners. Once a CoachBoard payment exists, the paid period's banner below replaces the 20-day
@@ -2094,6 +2107,7 @@ export default function CompanyAdminPage() {
   const gymMenuTeam = [
     coachesSection && gymMenuItem(sw.many, () => { setShowCoaches(true); openGymManage('manage-coaches') }, { hint: `${activeCoaches.length} active`, testId: 'menu-coaches' }),
     managersSection && gymMenuItem(managerWord.many, () => openGymManage('manage-managers'), { testId: 'menu-managers' }),
+    staffAttOn && can('coaches') && gymMenuItem('Staff attendance', () => gymGo('/company/staff'), { hint: 'Who checked in, shifts, places, school visits', testId: 'menu-staff-attendance', nav: true }),
   ].filter(Boolean)
   const gymMenu = gymMenuOpen ? (
         <div className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center" onClick={() => setGymMenuOpen(false)}>
@@ -2213,13 +2227,14 @@ export default function CompanyAdminPage() {
           onOpenClient={id => openClient(id)}
           onShowTab={tab => setActiveFilter(tab)}
           onLogout={handleLogout}
-          banners={<>{subscriptionBanners}{placesLine}</>}
+          banners={<>{subscriptionBanners}{placesLine}{staffAttendanceLine}</>}
           studentList={membersTable}
           manage={{
             senseis: coachesSection,
             onOpenSenseis: () => setShowCoaches(true),
             managers: managersSection,
             managersLabel: managerWord.many,
+            staffAttendance: staffAttOn && can('coaches'),
             revenue: canFees ? <><div className="px-4 sm:px-8 pt-3">{thisMonthCard}</div>{showRevenueDrillIn && revenueDrillIn}{planBreakdown}</> : null,
             onOpenRevenue: () => setShowRevenueDrillIn(true),
             plan: subscriptionStatus,
@@ -2277,6 +2292,7 @@ export default function CompanyAdminPage() {
 
       {subscriptionBanners}
       {placesLine}
+      {staffAttendanceLine}
 
       {/* Stat cards. Expiring / Expired open that tab of the list; the expired names (the old amber alert) sit in the
           Expired card and the On hold count (the old On hold card) in the Total card (8 Dec: fewer blocks above the list) */}

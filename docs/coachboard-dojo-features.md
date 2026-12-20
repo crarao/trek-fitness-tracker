@@ -1,6 +1,6 @@
 # CoachBoard for Dojos and Individual Karate Masters — Full Feature Guide
 
-*As of 12 December 2026 (everything below is live on getcoachboard.com)*
+*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026, on the dev link first)*
 
 ---
 
@@ -182,6 +182,15 @@ Tabs: **Profile · Attendance · Progress**.
 ### 6.7 Monthly attendance
 - Month view per batch / branch: days attended vs scheduled classes, counted from each student's join date.
 - Share a student's month to the parent on WhatsApp.
+
+### 6.8 Staff attendance and school visits (20 Dec 2026; built, switched on per school by CoachBoard)
+- CoachBoard switches it on at onboarding and sets "Late after N minutes" (default 10).
+- **Places:** every branch is a place automatically; the owner adds **schools** (and other places). "Use my current location" while standing there (or paste a Google Maps link) and a radius (default 150 m).
+- **Shifts** per sensei / manager: days, start, end, default place (two a day is fine). Ending a shift keeps its history.
+- **I'm here** on the sensei's (and manager's) home: pick the place, Check in. The phone's location is read once: within the radius = ✅ Verified, further = "⚠️ 420 m away", location refused = "No location". Check-in is always saved; the chip tells the owner. Optional Check out.
+- **Late** = more than the grace minutes after the shift start (counted, not deducted). **Absent** is never stored: a shift that ended with no check-in shows Absent.
+- **Owner:** "Staff today" line on the home; ⋯ → Staff attendance: Today board (any past day; Mark present, Leave paid / unpaid, Correct with a required note, original kept), Month counts + CSV, **Schools** (visits per school, expected vs missed + CSV), Places. Managers need "Manage coaches".
+- Senseis see only their own month counts. No salary yet.
 
 ---
 
