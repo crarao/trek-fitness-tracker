@@ -3,7 +3,7 @@
 
 import {
   distanceMeters, locationStatus, shiftsOn, isLate, dayStatus, monthSummary, schoolVisits, parseLocation, localNow,
-  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay,
+  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay, withBranches,
   type StaffShift, type StaffAttendanceRow, type WorkPlace,
 } from '../lib/staff-attendance'
 
@@ -150,6 +150,19 @@ const rowsAway = [
 const sumAway = monthSummary(shifts2, rowsAway, P, dec, { date: '2026-12-03', minutes: 23 * 60 })
 eq('month: 2 away days (two away shifts on 1 Dec count once), 3 present', [sumAway.away, sumAway.present], [2, 3])
 eq('month without away rows = 0 away', sum.away, 0)
+
+// --- A branch's place follows its branch
+const bp = (id: string, extra: Partial<WorkPlace> = {}): WorkPlace => ({ id, company_id: 'c', name: 'Old name', kind: 'branch', branch_id: 'b1', address: null, lat: 17, lng: 78, radius_m: 150, is_active: true, ...extra })
+const followed = withBranches([bp('p1'), bp('p2', { kind: 'school', branch_id: null, name: 'School A' }), bp('p3', { branch_id: 'b2' })],
+  [{ id: 'b1', name: 'Kokapet', is_archived: false }, { id: 'b2', name: 'Gachibowli', is_archived: true }])
+eq('branch renamed: place takes the new name', followed[0].name, 'Kokapet')
+eq('branch place stays on, location kept', [followed[0].is_active, followed[0].lat], [true, 17])
+eq('school untouched', [followed[1].name, followed[1].is_active], ['School A', true])
+eq('archived branch: place off, flagged', [followed[2].name, followed[2].is_active, followed[2].branch_archived], ['Gachibowli', false, true])
+eq('branch restored: place back on', withBranches([bp('p3', { branch_id: 'b2' })], [{ id: 'b2', name: 'Gachibowli', is_archived: false }])[0].is_active, true)
+eq('place turned off by hand stays off with an active branch', withBranches([bp('p1', { is_active: false })], [{ id: 'b1', name: 'Kokapet', is_archived: false }])[0].is_active, false)
+eq('branches not readable: places as stored', withBranches([bp('p1')], null)[0].name, 'Old name')
+eq('branch missing from the list: place as stored', withBranches([bp('p1', { branch_id: 'zz' })], [{ id: 'b1', name: 'Kokapet', is_archived: false }])[0].name, 'Old name')
 
 // --- Forms and CSV
 eq('shift form: no days', shiftProblem({ weekdays: [], start: '06:00', end: '11:00' }), 'Pick at least one day')

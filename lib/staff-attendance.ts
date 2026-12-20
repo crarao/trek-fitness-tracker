@@ -21,6 +21,7 @@ export type WorkPlace = {
   radius_m: number
   is_active: boolean
   created_at?: string
+  branch_archived?: boolean   // in memory only (withBranches): its branch is archived, so the place counts as off
 }
 export type StaffShift = {
   id: string
@@ -62,6 +63,21 @@ export type StaffAttendanceRow = {
 }
 
 export const PLACE_COLUMNS = '*'
+
+// A branch's place follows its branch: the branch's current name, and off while the branch is archived
+// (restoring the branch brings it back). Worked out on read, nothing is written. Places of other kinds, and
+// branch places whose branch can't be read, are left as they are.
+export type BranchLite = { id: string; name: string | null; is_archived: boolean | null }
+export function withBranches<T extends WorkPlace>(places: T[], branches: BranchLite[] | null | undefined): T[] {
+  if (!branches?.length) return places
+  const byId = new Map(branches.map(b => [b.id, b]))
+  return places.map(p => {
+    const b = p.kind === 'branch' && p.branch_id ? byId.get(p.branch_id) : undefined
+    if (!b) return p
+    const archived = !!b.is_archived
+    return { ...p, name: (b.name || '').trim() || p.name, is_active: p.is_active && !archived, branch_archived: archived }
+  })
+}
 export const SHIFT_COLUMNS = '*'
 export const ATTENDANCE_COLUMNS = '*'
 export const DEFAULT_RADIUS_M = 150

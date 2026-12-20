@@ -5,7 +5,7 @@ import { supabase } from './supabase'
 import { type Country, normalizeCountry } from './locale'
 import {
   type WorkPlace, type StaffShift, type StaffAttendanceRow,
-  PLACE_COLUMNS, SHIFT_COLUMNS, ATTENDANCE_COLUMNS, staffAttendanceOn, graceMinutes,
+  PLACE_COLUMNS, SHIFT_COLUMNS, ATTENDANCE_COLUMNS, staffAttendanceOn, graceMinutes, withBranches, type BranchLite,
 } from './staff-attendance'
 
 export type StaffPerson = { id: string; full_name: string; role: 'coach' | 'partner'; archived_at: string | null; photo_url: string | null }
@@ -25,11 +25,12 @@ export type StaffData = {
 export async function loadStaffData(companyId: string, from: string, to: string): Promise<StaffData | null> {
   const { data: company, error } = await supabase.from('companies').select('*').eq('id', companyId).maybeSingle()
   if (error || !company || !staffAttendanceOn(company as { staff_attendance_enabled?: boolean | null })) return null
-  const [people, pl, sh, at] = await Promise.all([
+  const [people, pl, sh, at, br] = await Promise.all([
     supabase.from('profiles').select('*').eq('company_id', companyId).in('role', ['coach', 'partner']),
     supabase.from('work_places').select(PLACE_COLUMNS).eq('company_id', companyId).order('created_at'),
     supabase.from('staff_shifts').select(SHIFT_COLUMNS).eq('company_id', companyId),
     loadRows(companyId, from, to),
+    loadBranches(companyId),
   ])
   if (pl.error || sh.error || at === null) return null
   const c = company as { name?: string; country?: string | null; business_type?: string | null; partner_word?: string | null; staff_photos_enabled?: boolean | null }
@@ -47,10 +48,16 @@ export async function loadStaffData(companyId: string, from: string, to: string)
       archived_at: (p.archived_at as string | null) ?? null,
       photo_url: (p.photo_url as string | null) ?? null,
     })).sort((a, b) => a.full_name.localeCompare(b.full_name)),
-    places: (pl.data || []) as WorkPlace[],
+    places: withBranches((pl.data || []) as WorkPlace[], br),
     shifts: (sh.data || []) as StaffShift[],
     rows: at,
   }
+}
+
+// The gym's branches (for withBranches). null = no branches table / not readable: places stay as stored
+export async function loadBranches(companyId: string): Promise<BranchLite[] | null> {
+  const { data, error } = await supabase.from('branches').select('id, name, is_archived').eq('company_id', companyId)
+  return error ? null : (data || []) as BranchLite[]
 }
 
 // Rows of a date range, paged (the 1,000-row cap). null = table not there / not allowed

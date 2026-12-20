@@ -403,14 +403,14 @@ function PlacesTab({ places, canManage, companyId, dojo, onChange }: {
 
   return (
     <section className="space-y-3" data-testid="staff-places">
-      <p className="text-xs text-gray-500">Staff check in at these places. With a location set, a check-in within the radius shows ✅ Verified; further away shows how far.{dojo ? ' Schools are tracked as one place each.' : ''}</p>
+      <p className="text-xs text-gray-500">Staff check in at these places. With a location set, a check-in within the radius shows ✅ Verified; further away shows how far. A branch&apos;s place takes the branch&apos;s name and goes off while the branch is archived.{dojo ? ' Schools are tracked as one place each.' : ''}</p>
       <ul className="space-y-2">
         {sorted.map(p => (
           <li key={p.id} data-testid="place-row" className={`bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 space-y-2 ${p.is_active ? '' : 'opacity-60'}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm text-white">{p.name}</p>
-                <p className="text-[11px] text-gray-500">{kindText[p.kind]}{p.address ? ` · ${p.address}` : ''}{!p.is_active ? ' · off' : ''}</p>
+                <p className="text-[11px] text-gray-500">{kindText[p.kind]}{p.address ? ` · ${p.address}` : ''}{!p.is_active ? (p.branch_archived ? ' · branch archived' : ' · off') : ''}</p>
                 <p className={`text-[11px] ${p.lat == null ? 'text-amber-300' : 'text-gray-400'}`}>
                   {p.lat == null ? 'No location set' : `Location set · within ${distanceText(p.radius_m)}`}
                 </p>
