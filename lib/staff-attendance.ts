@@ -237,6 +237,11 @@ export const STATUS_TEXT: Record<AttendanceStatus | 'absent' | 'upcoming' | 'not
 }
 export const isPresentStatus = (s: string) => s === 'present' || s === 'late' || s === 'half_day'
 export const isLeaveStatus = (s: string) => s === 'leave_paid' || s === 'leave_unpaid'
+// Away from place: a check-in (Present / Late / Half day) whose location reading was outside the place's radius.
+// No location, owner marked and leave are never "away".
+export const isAway = (r: Pick<StaffAttendanceRow, 'status' | 'location_status'>) => isPresentStatus(r.status) && r.location_status === 'far'
+// Did any check-in that day happen away from its place?
+export const awayDay = (dayRows: Pick<StaffAttendanceRow, 'status' | 'location_status'>[]) => dayRows.some(isAway)
 
 export type ShiftState = AttendanceStatus | 'absent' | 'upcoming' | 'not_in'
 export type DayLine = { shift: StaffShift | null; row: StaffAttendanceRow | null; state: ShiftState }
@@ -273,13 +278,14 @@ export type MonthSummary = {
   leaveUnpaid: number
   absent: number             // scheduled days that have ended with no row at all
   extra: number              // present on a day with no shift
+  away: number               // present days with at least one check-in away from its place (isAway)
 }
 
 // One person's month. A day with 2 shifts counts as ONE scheduled day: present if any shift was checked in
 // (half day only when the owner set it, never inferred). Leave on a day with no check-in = a leave day.
 // Absent = a scheduled day, ended (before today, or today after its last shift), with no row at all.
 export function monthSummary(shifts: StaffShift[], rows: StaffAttendanceRow[], profileId: string, monthIso: string, now: { date: string; minutes: number }): MonthSummary {
-  const out: MonthSummary = { scheduledDays: 0, scheduledSoFar: 0, present: 0, late: 0, halfDays: 0, leavePaid: 0, leaveUnpaid: 0, absent: 0, extra: 0 }
+  const out: MonthSummary = { scheduledDays: 0, scheduledSoFar: 0, present: 0, late: 0, halfDays: 0, leavePaid: 0, leaveUnpaid: 0, absent: 0, extra: 0, away: 0 }
   const mine = rows.filter(r => r.profile_id === profileId)
   for (const day of monthDays(monthIso)) {
     const todays = shiftsOn(shifts, profileId, day)
@@ -294,6 +300,7 @@ export function monthSummary(shifts: StaffShift[], rows: StaffAttendanceRow[], p
       if (kind === 'late' || dayRows.some(r => r.status === 'late')) out.late++
       if (dayRows.some(r => r.status === 'half_day')) out.halfDays++
       if (!todays.length) out.extra++
+      if (awayDay(dayRows)) out.away++
     } else if (kind === 'leave_paid') out.leavePaid++
     else if (kind === 'leave_unpaid') out.leaveUnpaid++
     else if (kind === 'absent') out.absent++

@@ -190,6 +190,7 @@ Tabs: **Profile · Attendance · Progress**.
 - **I'm here** on the sensei's (and manager's) home: pick the place, Check in. The phone's location is read once: within the radius = ✅ Verified, further = "⚠️ 420 m away", location refused = "No location". Check-in is always saved; the chip tells the owner. Optional Check out.
 - **Late** = more than the grace minutes after the shift start (counted, not deducted). **Absent** is never stored: a shift that ended with no check-in shows Absent.
 - **Owner:** "Staff today" line on the home; ⋯ → Staff attendance: Today board (any past day; Mark present, Leave paid / unpaid, Correct with a required note, original kept), Month counts + CSV, **Schools** (visits per school, expected vs missed + CSV), Places. Managers need "Manage coaches".
+- **Away from place:** a check-in outside the place's radius is counted: "⚠️ N away from place" on the home line and Today board, an Away column on Month (and in the CSV), and a ⚠️ on that day of the sensei's calendar.
 - Senseis see only their own month counts. No salary yet.
 
 ---

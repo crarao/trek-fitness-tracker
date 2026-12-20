@@ -1,7 +1,7 @@
 'use client'
 
 // One staff member's attendance (owner / partners with "Manage coaches"; 20 Dec, ROADMAP #137).
-// Month calendar (green present, amber late / half day, red absent, blue leave, grey no shift), the month's counts,
+// Month calendar (green present, amber late / half day, red absent, blue leave, grey no shift; ⚠️ = away from place), the month's counts,
 // tap a day to mark / correct (app/staff-day-sheet.tsx). Shifts: add (label, days, start, end, default place) and
 // End (sets valid_to: the shift's history stays, nothing is deleted).
 
@@ -16,7 +16,7 @@ import { partnerWord } from '@/lib/staff-permissions'
 import { monthBounds, shiftMonth, monthGrid } from '@/lib/holidays'
 import {
   type StaffShift, type StaffAttendanceRow,
-  localNow, shiftsOn, monthSummary, dayKind, shiftTimeText, weekdaysText, shiftProblem, WEEKDAY_LABELS,
+  localNow, shiftsOn, monthSummary, dayKind, awayDay, shiftTimeText, weekdaysText, shiftProblem, WEEKDAY_LABELS,
 } from '@/lib/staff-attendance'
 import { loadStaffData, loadRows, type StaffData } from '@/lib/staff-attendance-load'
 
@@ -132,23 +132,28 @@ export default function StaffPersonPage({ params }: { params: Promise<{ id: stri
           </div>
           <p data-testid="person-month-summary" className="text-xs text-gray-300">
             {summary.scheduledDays} shift days · <span className="text-green-400">{summary.present} present</span> · <span className="text-amber-300">{summary.late} late</span> · {summary.halfDays} half · <span className="text-sky-300">{summary.leavePaid + summary.leaveUnpaid} leave</span> · <span className="text-red-400">{summary.absent} absent</span>
+            {summary.away > 0 && <> · <span data-testid="person-month-away" className="text-amber-300">⚠️ {summary.away} away from place</span></>}
           </p>
           <div className="grid grid-cols-7 gap-1 text-center text-[11px]">
             {WEEKDAY_LABELS.map(d => <div key={d} className="text-gray-500 py-1">{d}</div>)}
             {monthGrid(month).flat().map((day, i) => {
               if (!day) return <div key={i} />
+              const dayRows = rows.filter(r => r.work_date === day)
               const kind = day > now.date ? (shiftsOn(data.shifts, id, day).length ? 'upcoming' : 'none')
-                : dayKind(shiftsOn(data.shifts, id, day), rows.filter(r => r.work_date === day), now, day)
+                : dayKind(shiftsOn(data.shifts, id, day), dayRows, now, day)
+              const away = day <= now.date && awayDay(dayRows)
               return (
                 <button key={day} type="button" disabled={day > now.date || !canManage} onClick={() => setOpenDay(day)}
-                  data-testid="person-day" data-kind={kind}
-                  className={`rounded-lg py-2 ${DAY_CLASS[kind]} ${day === now.date ? 'ring-1 ring-orange-500' : ''} disabled:cursor-default`}>
+                  data-testid="person-day" data-kind={kind} data-away={away ? 'true' : undefined}
+                  aria-label={away ? `${Number(day.slice(8))}, checked in away from the place` : undefined}
+                  className={`relative rounded-lg py-2 ${DAY_CLASS[kind]} ${day === now.date ? 'ring-1 ring-orange-500' : ''} disabled:cursor-default`}>
                   {Number(day.slice(8))}
+                  {away && <span aria-hidden className="absolute -top-1 -right-1 text-[10px] leading-none">⚠️</span>}
                 </button>
               )
             })}
           </div>
-          <p className="text-[11px] text-gray-500">Green present · amber late / half day · red absent · blue leave · grey no shift. Tap a day to mark or correct.</p>
+          <p className="text-[11px] text-gray-500">Green present · amber late / half day · red absent · blue leave · grey no shift · ⚠️ checked in away from the place. Tap a day to mark or correct.</p>
         </section>
 
         {/* Shifts */}

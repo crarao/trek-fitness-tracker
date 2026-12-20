@@ -19,7 +19,7 @@ import { monthBounds, shiftMonth } from '@/lib/holidays'
 import {
   type WorkPlace, type StaffAttendanceRow, type PlaceKind,
   localNow, shiftsOn, dayStatus, monthSummary, schoolVisits, shiftTimeText, clockText, locationChip, parseLocation,
-  addDays, toCsv, downloadCsv, distanceText, STATUS_TEXT, DEFAULT_RADIUS_M,
+  addDays, toCsv, downloadCsv, distanceText, STATUS_TEXT, DEFAULT_RADIUS_M, awayDay,
 } from '@/lib/staff-attendance'
 import { loadStaffData, loadRows, staffForDay, type StaffData, type StaffPerson } from '@/lib/staff-attendance-load'
 
@@ -117,8 +117,9 @@ export default function StaffAttendancePage() {
     if (states.includes('late')) c.late++
     if (states.includes('absent') && !states.some(s => s === 'present' || s === 'late' || s === 'half_day')) c.absent++
     if (states.some(s => s === 'leave_paid' || s === 'leave_unpaid')) c.leave++
+    if (awayDay(b.mine)) c.away++
     return c
-  }, { in: 0, late: 0, absent: 0, leave: 0 })
+  }, { in: 0, late: 0, absent: 0, leave: 0, away: 0 })
 
   const placeName = (id: string | null | undefined) => data?.places.find(p => p.id === id)?.name || ''
   const nameOf = (id: string) => data?.staff.find(p => p.id === id)?.full_name || 'Staff'
@@ -145,8 +146,8 @@ export default function StaffAttendancePage() {
 
   function exportMonth() {
     const m = month || monthBounds(date).from
-    const out: (string | number)[][] = [['Name', 'Role', 'Scheduled days', 'Present', 'Late', 'Half days', 'Leave (paid)', 'Leave (unpaid)', 'Absent', 'Days without a shift']]
-    for (const l of monthLines) out.push([l.person.full_name, roleWord(l.person), l.s.scheduledDays, l.s.present, l.s.late, l.s.halfDays, l.s.leavePaid, l.s.leaveUnpaid, l.s.absent, l.s.extra])
+    const out: (string | number)[][] = [['Name', 'Role', 'Scheduled days', 'Present', 'Late', 'Half days', 'Leave (paid)', 'Leave (unpaid)', 'Absent', 'Days without a shift', 'Days away from place']]
+    for (const l of monthLines) out.push([l.person.full_name, roleWord(l.person), l.s.scheduledDays, l.s.present, l.s.late, l.s.halfDays, l.s.leavePaid, l.s.leaveUnpaid, l.s.absent, l.s.extra, l.s.away])
     out.push([])
     out.push(['Date', 'Name', 'Shift', 'Status', 'Check in', 'Check out', 'Place', 'Location', 'Marked by', 'Correction note'])
     for (const r of [...rows].sort((a, b) => a.work_date.localeCompare(b.work_date) || nameOf(a.profile_id).localeCompare(nameOf(b.profile_id)))) {
@@ -199,6 +200,7 @@ export default function StaffAttendancePage() {
             </div>
             <p data-testid="staff-board-counts" className="text-sm text-gray-300">
               <span className="text-green-400">{counts.in} checked in</span> · <span className="text-amber-300">{counts.late} late</span> · <span className="text-red-400">{counts.absent} absent</span>{date === now.date ? ' so far' : ''} · <span className="text-sky-300">{counts.leave} on leave</span>
+              {counts.away > 0 && <> · <span data-testid="staff-board-away" className="text-amber-300">⚠️ {counts.away} away from place</span></>}
             </p>
             {rowsBusy && <p className="text-xs text-gray-500">Loading…</p>}
             {board.length === 0 ? (
@@ -262,7 +264,7 @@ export default function StaffAttendancePage() {
               <div className="overflow-x-auto bg-gray-900 border border-gray-800 rounded-2xl">
                 <table className="w-full text-sm" data-testid="staff-month-table">
                   <thead className="text-[11px] text-gray-500 uppercase">
-                    <tr><th className="text-left px-3 py-2">Staff</th><th className="px-2">Days</th><th className="px-2">Present</th><th className="px-2">Late</th><th className="px-2">Half</th><th className="px-2">Leave</th><th className="px-2">Absent</th></tr>
+                    <tr><th className="text-left px-3 py-2">Staff</th><th className="px-2">Days</th><th className="px-2">Present</th><th className="px-2">Late</th><th className="px-2">Half</th><th className="px-2">Leave</th><th className="px-2">Absent</th><th className="px-2" title="Days checked in away from the place">Away</th></tr>
                   </thead>
                   <tbody>
                     {monthLines.map(l => (
@@ -274,13 +276,14 @@ export default function StaffAttendancePage() {
                         <td className="text-center text-amber-200">{l.s.halfDays}</td>
                         <td className="text-center text-sky-300">{l.s.leavePaid + l.s.leaveUnpaid}</td>
                         <td className="text-center text-red-400">{l.s.absent}</td>
+                        <td data-testid="month-away" className={`text-center ${l.s.away ? 'text-amber-300' : 'text-gray-600'}`}>{l.s.away ? `⚠️ ${l.s.away}` : 0}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-            <p className="text-[11px] text-gray-500">Days = days with a shift. A day with two shifts counts once; Absent = a shift day that ended with no check-in. Late is counted, never deducted.</p>
+            <p className="text-[11px] text-gray-500">Days = days with a shift. A day with two shifts counts once; Absent = a shift day that ended with no check-in. Away = days checked in outside the place&apos;s radius. Late is counted, never deducted.</p>
             <button type="button" data-testid="staff-month-csv" onClick={exportMonth} className="text-sm text-orange-400 hover:text-orange-300">Export CSV</button>
           </section>
         )}

@@ -3,7 +3,7 @@
 
 import {
   distanceMeters, locationStatus, shiftsOn, isLate, dayStatus, monthSummary, schoolVisits, parseLocation, localNow,
-  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip,
+  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay,
   type StaffShift, type StaffAttendanceRow, type WorkPlace,
 } from '../lib/staff-attendance'
 
@@ -132,6 +132,24 @@ eq('3 visits, 4 expected (1, 3, 8, 10 Dec)', [rep[0].visits.length, rep[0].expec
 eq('missed Thursday 10 Dec', rep[0].missed.map(m => m.date), ['2026-12-10'])
 const repToday = schoolVisits([school], [tt], visits, dec, { date: '2026-12-10', minutes: 15 * 60 + 30 })
 eq('Thursday 10 Dec during the shift = not missed yet', repToday[0].missed.length, 0)
+
+// --- Away from place
+eq('far check-in = away', isAway(row('2026-12-01', { location_status: 'far', in_distance_m: 2000 })), true)
+eq('far + late = away', isAway(row('2026-12-01', { status: 'late', location_status: 'far' })), true)
+eq('verified = not away', isAway(row('2026-12-01', { location_status: 'verified' })), false)
+eq('no location = not away', isAway(row('2026-12-01', { location_status: 'no_location' })), false)
+eq('owner marked = not away', isAway(row('2026-12-01', { location_status: 'owner_marked', source: 'owner' })), false)
+eq('leave row = not away', isAway(row('2026-12-01', { status: 'leave_paid', location_status: 'far' })), false)
+eq('two shifts, evening away = day away', awayDay([row('2026-12-01', { shift_id: 'm', location_status: 'verified' }), row('2026-12-01', { shift_id: 'e', location_status: 'far' })]), true)
+const rowsAway = [
+  row('2026-12-01', { shift_id: 'm', location_status: 'far' }),
+  row('2026-12-01', { shift_id: 'e', location_status: 'far' }),   // two away shifts, one day
+  row('2026-12-02', { shift_id: 'm', location_status: 'verified' }),
+  row('2026-12-03', { shift_id: 'm', status: 'late', location_status: 'far' }),
+]
+const sumAway = monthSummary(shifts2, rowsAway, P, dec, { date: '2026-12-03', minutes: 23 * 60 })
+eq('month: 2 away days (two away shifts on 1 Dec count once), 3 present', [sumAway.away, sumAway.present], [2, 3])
+eq('month without away rows = 0 away', sum.away, 0)
 
 // --- Forms and CSV
 eq('shift form: no days', shiftProblem({ weekdays: [], start: '06:00', end: '11:00' }), 'Pick at least one day')
