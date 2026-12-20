@@ -185,7 +185,7 @@ Tabs: **Profile · Attendance · Progress**.
 
 ### 6.8 Staff attendance and school visits (20 Dec 2026; built, switched on per school by CoachBoard)
 - CoachBoard switches it on at onboarding and sets "Late after N minutes" (default 10).
-- **Places:** every branch is a place automatically; the owner adds **schools** (and other places). "Use my current location" while standing there (or paste a Google Maps link) and a radius (default 150 m).
+- **Places:** every branch is a place automatically (it keeps the branch's name and disappears while the branch is archived); the owner adds **schools** (and other places). "Use my current location" while standing there (or paste a Google Maps link) and a radius (default 150 m).
 - **Shifts** per sensei / manager: days, start, end, default place (two a day is fine). Ending a shift keeps its history.
 - **I'm here** on the sensei's (and manager's) home: pick the place, Check in. The phone's location is read once: within the radius = ✅ Verified, further = "⚠️ 420 m away", location refused = "No location". Check-in is always saved; the chip tells the owner. Optional Check out.
 - **Late** = more than the grace minutes after the shift start (counted, not deducted). **Absent** is never stored: a shift that ended with no check-in shows Absent.

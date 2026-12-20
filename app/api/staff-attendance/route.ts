@@ -17,7 +17,7 @@ import { getCaller, forbidden, callerCan, notPermitted } from '@/lib/auth-server
 import { normalizeCountry } from '@/lib/locale'
 import {
   locationStatus, localNow, localToIso, isLate, shiftActiveOn, timeToMinutes, validReading, graceMinutes,
-  NOTE_MAX, type StaffShift, type WorkPlace, type AttendanceStatus,
+  NOTE_MAX, withBranches, type StaffShift, type WorkPlace, type AttendanceStatus, type BranchLite,
 } from '@/lib/staff-attendance'
 
 const admin = () => createClient(
@@ -42,7 +42,14 @@ async function loadPlace(db: Db, companyId: string, id: unknown): Promise<WorkPl
   if (typeof id !== 'string') return 'bad'
   const { data } = await db.from('work_places').select('*').eq('id', id).maybeSingle()
   if (!data || data.company_id !== companyId) return 'bad'
-  return data as WorkPlace
+  return (await followBranches(db, [data as WorkPlace]))[0]
+}
+// A branch's place follows its branch (withBranches): its name, and off while the branch is archived
+async function followBranches(db: Db, places: WorkPlace[]): Promise<WorkPlace[]> {
+  const ids = places.filter(p => p.kind === 'branch' && p.branch_id).map(p => p.branch_id as string)
+  if (!ids.length) return places
+  const { data, error } = await db.from('branches').select('id, name, is_archived').in('id', ids)
+  return error ? places : withBranches(places, (data || []) as BranchLite[])
 }
 async function loadShift(db: Db, profileId: string, id: unknown): Promise<StaffShift | null | 'bad'> {
   if (id == null || id === '') return null
@@ -88,16 +95,14 @@ export async function POST(request: Request) {
     if (shift && !shiftActiveOn(shift, now.date)) return bad('That shift is not on today')
     let place = await loadPlace(db, caller.companyId, body.place_id ?? shift?.place_id ?? null)
     if (place === 'bad') return bad('Pick a place of this gym')
-    if (place && !place.is_active) return bad('That place is turned off')
+    if (place && !place.is_active) return bad(place.branch_archived ? 'That branch is archived' : 'That place is turned off')
     if (!place) {
       // No place picked: fine only when the gym has no active places at all
-      const { data: active, error: plErr } = await db.from('work_places').select('id').eq('company_id', caller.companyId).eq('is_active', true).limit(2)
+      const { data: activeRows, error: plErr } = await db.from('work_places').select('*').eq('company_id', caller.companyId).eq('is_active', true)
       if (plErr) return bad(NOT_SET_UP)
-      if ((active || []).length > 1) return bad('Pick where you are')
-      if ((active || []).length === 1) {
-        const only = await loadPlace(db, caller.companyId, active![0].id)
-        place = only === 'bad' ? null : only
-      }
+      const active = (await followBranches(db, (activeRows || []) as WorkPlace[])).filter(p => p.is_active)
+      if (active.length > 1) return bad('Pick where you are')
+      if (active.length === 1) place = active[0]
     }
 
     const reading = validReading(body.reading) ? body.reading as { lat: number; lng: number; accuracy?: number | null } : null

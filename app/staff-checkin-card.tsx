@@ -13,8 +13,9 @@ import { monthBounds } from '@/lib/holidays'
 import {
   type WorkPlace, type StaffShift, type StaffAttendanceRow,
   PLACE_COLUMNS, SHIFT_COLUMNS, ATTENDANCE_COLUMNS, staffAttendanceOn, localNow, shiftsOn, pickShift, dayStatus,
-  monthSummary, shiftTimeText, clockText, locationChip, STATUS_TEXT,
+  monthSummary, shiftTimeText, clockText, locationChip, STATUS_TEXT, withBranches,
 } from '@/lib/staff-attendance'
+import { loadBranches } from '@/lib/staff-attendance-load'
 
 const TONE: Record<string, string> = {
   green: 'text-green-400', amber: 'text-amber-300', gray: 'text-gray-400', blue: 'text-sky-300',
@@ -39,14 +40,15 @@ export default function StaffCheckinCard({ companyId, userId }: { companyId: str
     if (coErr || !staffAttendanceOn(company as { staff_attendance_enabled?: boolean | null } | null)) { setOn(false); return }
     const ctry = normalizeCountry((company as { country?: string | null }).country)
     const month = monthBounds(localNow(ctry).date)
-    const [pl, sh, at] = await Promise.all([
+    const [pl, sh, at, br] = await Promise.all([
       supabase.from('work_places').select(PLACE_COLUMNS).eq('company_id', companyId).order('created_at'),
       supabase.from('staff_shifts').select(SHIFT_COLUMNS).eq('profile_id', userId),
       supabase.from('staff_attendance').select(ATTENDANCE_COLUMNS).eq('profile_id', userId).gte('work_date', month.from).lte('work_date', month.to),
+      loadBranches(companyId),
     ])
     if (pl.error || sh.error || at.error) { setOn(false); return }   // tables not there yet
     setCountry(ctry)
-    setPlaces((pl.data || []) as WorkPlace[])
+    setPlaces(withBranches((pl.data || []) as WorkPlace[], br))
     setShifts((sh.data || []) as StaffShift[])
     setRows((at.data || []) as StaffAttendanceRow[])
     setOn(true)
