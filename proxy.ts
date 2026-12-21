@@ -26,7 +26,8 @@ import { companyOff } from '@/lib/company-type'
 //   /company/holidays  company_admin, partner          (dojo holiday calendar)
 //   /company/absentees company_admin, partner          (today's absentees, WhatsApp to parents)
 //   /company/templates company_admin, partner, coach   (plan templates; managers need the training switch)
-//   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing)
+//   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing,
+//                                                      /company/staff = staff attendance, managers need the coaches switch)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
 //   A manager (partner) also needs the page's switch: PAGE_PERMISSIONS below.
@@ -78,6 +79,7 @@ const PAGE_PERMISSIONS: { prefix: string; key: PermissionKey }[] = [
   { prefix: '/company/exercises', key: 'training' },
   { prefix: '/company/templates', key: 'training' },
   { prefix: '/company/activities', key: 'training' },
+  { prefix: '/company/staff', key: 'coaches' },
 ]
 
 const adminClient = () => createClient(

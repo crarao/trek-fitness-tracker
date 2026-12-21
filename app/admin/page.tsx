@@ -48,6 +48,8 @@ type Company = {
   membership_reports_enabled?: boolean | null   // membership section in the gym monthly report (supabase/migrations/20261208150000_monthly_reports.sql; absent before the SQL, default off)
   fees_enabled?: boolean | null         // 13 Dec plans and tiers: off = no fees anywhere (lib/features.ts); absent before the SQL
   collections_enabled?: boolean | null  // 13 Dec: Collections / cash with staff (schools), needs fees
+  staff_attendance_enabled?: boolean | null   // staff check-in, shifts, places (20 Dec; absent before its SQL)
+  staff_late_grace_min?: number | null        // minutes after a shift's start before a check-in counts as Late (default 10)
   sensei_limit?: number | null          // v3 13 Dec: coach / sensei logins allowed (null = no limit; Solo plan 1)
   staff_photos_enabled?: boolean | null   // owner / partner / sensei photos (db/2026-12-07-staff-photos.md; absent before the SQL, default off)
   ai_plans_enabled?: boolean | null  // AI weekly plans on/off (column added 26 Oct; absent before the SQL)
@@ -819,6 +821,11 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
         ...('fees_enabled' in editingCompany ? { fees_enabled: editingCompany.fees_enabled !== false, collections_enabled: !!editingCompany.collections_enabled } : {}),
         // Sensei limit (v3), once its column exists
         ...('sensei_limit' in editingCompany ? { sensei_limit: senseiCap } : {}),
+        // Staff attendance (20 Dec), once its columns exist; grace kept within 0–120 minutes
+        ...('staff_attendance_enabled' in editingCompany ? {
+          staff_attendance_enabled: !!editingCompany.staff_attendance_enabled,
+          staff_late_grace_min: Math.max(0, Math.min(120, Math.round(Number(editingCompany.staff_late_grace_min ?? 10)) || 0)),
+        } : {}),
         session_notes_enabled: editingCompany.session_notes_enabled,
         client_module_enabled: editingCompany.client_module_enabled,
         pt_limit: ptLimit,
@@ -2288,6 +2295,20 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                 help={'staff_photos_enabled' in editingCompany ? 'Owner, partners and coaches / senseis add their own photo; it shows in their header. Never members.' : 'Needs the SQL first (db/2026-12-07-staff-photos.md)'}
                                 on={!!editingCompany.staff_photos_enabled} disabled={!('staff_photos_enabled' in editingCompany)}
                                 onClick={() => setEditingCompany({ ...editingCompany, staff_photos_enabled: !editingCompany.staff_photos_enabled })} />
+                              <SwitchRow label="Staff attendance" testId="switch-staff-attendance"
+                                help={'staff_attendance_enabled' in editingCompany ? 'Coaches / senseis / managers check in at a branch or school with a location check; the owner sees who came, shifts, leave and school visits.' : 'Needs the SQL first (supabase/migrations/20261220100000_staff_attendance.sql)'}
+                                on={!!editingCompany.staff_attendance_enabled} disabled={!('staff_attendance_enabled' in editingCompany)}
+                                onClick={() => setEditingCompany({ ...editingCompany, staff_attendance_enabled: !editingCompany.staff_attendance_enabled })} />
+                              {'staff_attendance_enabled' in editingCompany && editingCompany.staff_attendance_enabled && (
+                                <label className="flex items-center gap-2 text-xs text-gray-400 pl-1">
+                                  Late after
+                                  <input type="number" min={0} max={120} data-testid="staff-grace-input"
+                                    value={editingCompany.staff_late_grace_min ?? 10}
+                                    onChange={e => setEditingCompany({ ...editingCompany, staff_late_grace_min: e.target.value === '' ? 0 : Number(e.target.value) })}
+                                    className="w-16 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1 text-white text-sm" />
+                                  minutes past the shift start (counted, never deducted)
+                                </label>
+                              )}
                               <SwitchRow label="Membership in monthly report" testId="switch-membership-reports"
                                 help={'membership_reports_enabled' in editingCompany ? 'Monthly reports show fees collected, overdue and renewals due (live, only to people who see money). Off for PT-only gyms.' : 'Needs the SQL first (supabase/migrations/20261208150000_monthly_reports.sql)'}
                                 on={!!editingCompany.membership_reports_enabled} disabled={!('membership_reports_enabled' in editingCompany)}
