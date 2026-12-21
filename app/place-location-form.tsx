@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { type WorkPlace, DEFAULT_RADIUS_M, parseLocation } from '@/lib/staff-attendance'
+import { type WorkPlace, DEFAULT_RADIUS_M, parseLocation, needsResolving } from '@/lib/staff-attendance'
 
 const clampRadius = (v: string) => Math.max(20, Math.min(5000, Number(v) || DEFAULT_RADIUS_M))
 
@@ -39,9 +39,18 @@ export default function PlaceLocationForm({ place, onSaved, hint = 'stand at the
       { enableHighAccuracy: true, timeout: 15_000 },
     )
   }
-  function saveTyped() {
+  async function saveTyped() {
     if (!locText.trim()) { update({ radius_m: clampRadius(radius) }); return }
-    const loc = parseLocation(locText)
+    let loc = parseLocation(locText)
+    if (!loc && needsResolving(locText)) {
+      // A share link (maps.app.goo.gl/…) holds no numbers: the server follows it
+      setBusy(true); setError('')
+      const res = await fetch('/api/resolve-map-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: locText }) }).catch(() => null)
+      const json = res ? await res.json().catch(() => ({})) as { lat?: number; lng?: number; error?: string } : {}
+      setBusy(false)
+      if (res?.ok && typeof json.lat === 'number' && typeof json.lng === 'number') loc = { lat: json.lat, lng: json.lng }
+      else { setError(json.error || "Couldn't open that link. Try again."); return }
+    }
     if (!loc) { setError('Paste a Google Maps link or "lat, lng" (e.g. 17.44, 78.35)'); return }
     update({ lat: loc.lat, lng: loc.lng, radius_m: clampRadius(radius) })
   }
@@ -50,10 +59,11 @@ export default function PlaceLocationForm({ place, onSaved, hint = 'stand at the
     <div className="space-y-2 border-t border-gray-800 pt-2" data-testid="place-location-form">
       <button type="button" data-testid="place-use-location" disabled={busy} onClick={pickMyLocation}
         className="w-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-50">
-        {busy ? 'Getting the location…' : `Use my current location (${hint})`}
+        {busy ? 'Working…' : `Use my current location (${hint})`}
       </button>
       <input type="text" placeholder="…or paste a Google Maps link / lat, lng" value={locText} onChange={e => setLocText(e.target.value)}
         className="w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm border border-gray-700" />
+      <p className="text-[11px] text-gray-500">Not there? In Google Maps, long-press the building to drop a pin, then Share the pin and paste the link here (a shared place name has no exact spot).</p>
       <div className="flex items-center gap-2">
         <label className="text-xs text-gray-400 flex items-center gap-2">Radius
           <input type="number" min={20} max={5000} value={radius} onChange={e => setRadius(e.target.value)}

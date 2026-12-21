@@ -3,7 +3,7 @@
 
 import {
   distanceMeters, locationStatus, shiftsOn, isLate, dayStatus, monthSummary, schoolVisits, parseLocation, localNow,
-  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay, withBranches, branchPlaceFor,
+  pickShift, dayKind, localToIso, timeToMinutes, minutesLabel, weekdayOf, weekdaysText, shiftProblem, toCsv, locationChip, isAway, awayDay, withBranches, branchPlaceFor, mapLinkUrl, needsResolving,
   type StaffShift, type StaffAttendanceRow, type WorkPlace,
 } from '../lib/staff-attendance'
 
@@ -167,6 +167,15 @@ eq('branch missing from the list: place as stored', withBranches([bp('p1', { bra
 const linked = [bp('p2', { kind: 'school', branch_id: 'b1' }), { ...bp('p5'), created_at: '2026-12-21' }, { ...bp('p4'), created_at: '2026-12-20' }]
 eq('branch editor: finds the branch place (oldest), not a school', branchPlaceFor(linked, 'b1')?.id, 'p4')
 eq('branch editor: no place yet', branchPlaceFor(linked, 'b9'), undefined)
+
+// --- Google Maps share links (followed by the server)
+eq('share link needs the server', needsResolving('https://maps.app.goo.gl/Fp8y2GkpJ7Z5NiyR9?g_st=aw'), true)
+eq('share link inside shared text', needsResolving('Sairam towers https://maps.app.goo.gl/Fp8y2GkpJ7Z5NiyR9'), true)
+eq('link with numbers needs nothing', needsResolving('https://www.google.com/maps/@17.44,78.35,17z'), false)
+eq('other sites never fetched', [mapLinkUrl('https://evil.example/maps'), mapLinkUrl('https://goo.gl/abc'), mapLinkUrl('https://www.google.com/search?q=x')], [null, null, null])
+eq('dropped pin link: numbers in the address', parseLocation('https://www.google.com/maps/search/17.4412,+78.3561?entry=tts'), { lat: 17.4412, lng: 78.3561 })
+eq('named place link: no numbers', parseLocation('https://www.google.com/maps/place/Sri+Sairam+Towers,+Hafeezpet,+Hyderabad,+Telangana+500049/data=!4m2!3m1!1s0x3bcb9242fbfb0c9b:0xbc61e88d2df5412c'), null)
+eq('maps.google.com allowed', mapLinkUrl('http://maps.google.com/?q=Sairam')?.toString(), 'https://maps.google.com/?q=Sairam')
 
 // --- Forms and CSV
 eq('shift form: no days', shiftProblem({ weekdays: [], start: '06:00', end: '11:00' }), 'Pick at least one day')
