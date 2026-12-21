@@ -187,6 +187,12 @@ Tabs: **Profile · Attendance · Progress**.
 
 **Turning it on.** Off by default. CoachBoard turns on **Staff attendance** for the school at onboarding (Super Admin → Companies → Edit → Staff tools) and sets **Late after N minutes** (default 10).
 
+**Setting it up for a school (checklist)**
+1. CoachBoard: Super Admin → Companies → Edit → Staff tools → turn on **Staff attendance**, set **Late after N min**.
+2. Set each branch's location: **Set location** next to the branch (Branches & batches, or Super Admin's branch list), or ⋯ → Staff attendance → **Places**. Add **schools** in Places and set theirs.
+3. Add shifts: ⋯ → Staff attendance → tap the sensei → **Shifts → + Add shift**. Shifts give Late, Absent and missed school visits.
+4. Senseis check in from **I'm here** on their home.
+
 **Branches and their check-in location**
 - Branches are added by CoachBoard up to the branch limit, or by the owner when "Owner can add branches" is on (see 9.3).
 - A branch has no location of its own. Each branch automatically gets a **check-in place** with the branch's name, and the location is set on that place: either in **⋯ → Staff attendance → Places → Set location**, or right where the branch is edited (**Set location** next to Edit).
