@@ -36,17 +36,18 @@ export default function StaffDaySheet({ name, profileId, date, country, places, 
   const [form, setForm] = useState<{ status: AttendanceStatus; time: string; place: string; note: string }>({ status: 'present', time: '', place: '', note: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [noteMissing, setNoteMissing] = useState(false)   // Save correction tapped with no note: say so by the box
   const placeName = (id: string | null | undefined) => places.find(p => p.id === id)?.name || ''
   const activePlaces = places.filter(p => p.is_active)
 
   function startMark(key: string, shift: StaffShift | null) {
     const start = timeToMinutes(shift?.start_time)
     setForm({ status: 'present', time: hhmm(date === now.date ? Math.min(start ?? now.minutes, now.minutes) : start ?? 9 * 60), place: shift?.place_id || (activePlaces.length === 1 ? activePlaces[0].id : ''), note: '' })
-    setError(''); setOpen(key)
+    setError(''); setNoteMissing(false); setOpen(key)
   }
   function startCorrect(key: string, row: StaffAttendanceRow) {
     setForm({ status: row.status, time: row.check_in_at ? hhmm(localNow(country, new Date(row.check_in_at)).minutes) : '', place: row.place_id || '', note: '' })
-    setError(''); setOpen(key)
+    setError(''); setNoteMissing(false); setOpen(key)
   }
 
   async function save(body: Record<string, unknown>) {
@@ -136,13 +137,18 @@ export default function StaffDaySheet({ name, profileId, date, country, places, 
                     </select>
                   )}
                   {l.row && (
-                    <input type="text" placeholder="Why it changed (required)" maxLength={NOTE_MAX} value={form.note} data-testid="staff-correct-note"
-                      onChange={e => setForm({ ...form, note: e.target.value })}
-                      className="w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm border border-gray-700" />
+                    <>
+                      <input type="text" placeholder="Why it changed (required)" maxLength={NOTE_MAX} value={form.note} data-testid="staff-correct-note"
+                        onChange={e => { setForm({ ...form, note: e.target.value }); if (e.target.value.trim()) setNoteMissing(false) }}
+                        className={`w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm border ${noteMissing ? 'border-red-500' : 'border-gray-700'}`} />
+                      {noteMissing && <p className="text-xs text-red-400" data-testid="staff-note-missing">Write why it changed (e.g. &quot;Forgot to check in at the school&quot;), then Save correction.</p>}
+                    </>
                   )}
                   <div className="flex gap-2">
-                    <button type="button" disabled={busy || (!!l.row && !form.note.trim())} data-testid="staff-save"
-                      onClick={() => l.row
+                    <button type="button" disabled={busy} data-testid="staff-save"
+                      onClick={() => l.row && !form.note.trim()
+                        ? setNoteMissing(true)
+                        : l.row
                         ? save({ action: 'correct', id: l.row.id, status: form.status, time: form.time || null, place_id: form.place || null, note: form.note })
                         : save({ action: 'mark', profile_id: profileId, date, status: 'present', shift_id: l.shift?.id ?? null, place_id: form.place || null, time: form.time })}
                       className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-semibold py-2 rounded-lg text-sm disabled:opacity-50">
