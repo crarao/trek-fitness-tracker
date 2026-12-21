@@ -221,7 +221,8 @@ export function parseLocation(text: string): { lat: number; lng: number } | null
   const tries = [
     /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
     /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
-    /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i,
+    /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?)(?:,|%2C)(?:\s|\+|%20)*(-?\d+(?:\.\d+)?)/i,
+    /\/maps\/(?:search|place|dir)\/(-?\d+\.\d+)(?:,|%2C)(?:\s|\+|%20)*(-?\d+\.\d+)/i,   // a dropped pin's share link
     /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/,
   ]
   for (const re of tries) {
@@ -234,6 +235,28 @@ export function parseLocation(text: string): { lat: number; lng: number } | null
   return null
 }
 
+// Google Maps share links ("https://maps.app.goo.gl/Fp8y…", what the phone's Share button gives) hold no
+// coordinates: the server follows their redirects (/api/resolve-map-link) and reads the numbers from the final
+// address. A dropped pin's link ends at /maps/search/17.44,+78.35 (numbers); a named place's link doesn't, and its
+// page only shows the viewer's own area, so it is never read. Only Google Maps hosts are ever fetched.
+const MAP_HOSTS = ['maps.app.goo.gl', 'goo.gl', 'maps.google.com', 'www.google.com', 'google.com', 'www.google.co.in', 'google.co.in']
+export function mapLinkUrl(text: string): URL | null {
+  const m = /https?:\/\/\S+/i.exec((text || '').trim())
+  if (!m) return null
+  try {
+    const u = new URL(m[0])
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+    if (!MAP_HOSTS.includes(u.hostname.toLowerCase())) return null
+    if (u.hostname.toLowerCase() === 'goo.gl' && !u.pathname.startsWith('/maps')) return null
+    if (/(^|\.)google\.(com|co\.in)$/i.test(u.hostname) && u.hostname !== 'maps.google.com' && !u.pathname.startsWith('/maps')) return null
+    u.protocol = 'https:'
+    return u
+  } catch { return null }
+}
+/** A link that needs the server to follow it (a share link, or a Maps link with no numbers in it). */
+export function needsResolving(text: string): boolean {
+  return !parseLocation(text) && !!mapLinkUrl(text)
+}
 // The chip text for a row ("✅ Verified", "⚠️ 420 m away", "No location", "Owner marked")
 export function locationChip(row: Pick<StaffAttendanceRow, 'location_status' | 'in_distance_m'>, place?: Pick<WorkPlace, 'lat'> | null):
   { text: string; tone: 'green' | 'amber' | 'gray' | 'blue' } | null {
