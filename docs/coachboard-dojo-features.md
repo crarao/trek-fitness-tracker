@@ -1,6 +1,6 @@
 # CoachBoard for Dojos and Individual Karate Masters — Full Feature Guide
 
-*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026 and updated 21 December, on the dev link first)*
+*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026, updated and live 21 December)*
 
 ---
 
