@@ -1,6 +1,6 @@
 # CoachBoard for Dojos and Individual Karate Masters — Full Feature Guide
 
-*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026, on the dev link first)*
+*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026 and updated 21 December, on the dev link first)*
 
 ---
 
@@ -184,13 +184,34 @@ Tabs: **Profile · Attendance · Progress**.
 - Share a student's month to the parent on WhatsApp.
 
 ### 6.8 Staff attendance and school visits (20 Dec 2026; built, switched on per school by CoachBoard)
-- CoachBoard switches it on at onboarding and sets "Late after N minutes" (default 10).
-- **Places:** every branch is a place automatically (it keeps the branch's name and disappears while the branch is archived); the owner adds **schools** (and other places). "Use my current location" while standing there (or paste a Google Maps link) and a radius (default 150 m). A branch's location can also be set right where the branch is edited (Set location next to Edit).
-- **Shifts** per sensei / manager: days, start, end, default place (two a day is fine). Ending a shift keeps its history.
-- **I'm here** on the sensei's (and manager's) home: pick the place, Check in. The phone's location is read once: within the radius = ✅ Verified, further = "⚠️ 420 m away", location refused = "No location". Check-in is always saved; the chip tells the owner. Optional Check out.
+
+**Turning it on.** Off by default. CoachBoard turns on **Staff attendance** for the school at onboarding (Super Admin → Companies → Edit → Staff tools) and sets **Late after N minutes** (default 10).
+
+**Branches and their check-in location**
+- Branches are added by CoachBoard up to the branch limit, or by the owner when "Owner can add branches" is on (see 9.3).
+- A branch has no location of its own. Each branch automatically gets a **check-in place** with the branch's name, and the location is set on that place: either in **⋯ → Staff attendance → Places → Set location**, or right where the branch is edited (**Set location** next to Edit).
+- Set it with **Use my current location** while standing in the branch, or paste a Google Maps link or the numbers (e.g. 17.4874, 78.3528). A link to a named place (a building name) has no exact spot: drop a pin (long-press) and share or copy that. Radius default 150 m.
+- Renaming a branch renames its place; archiving a branch stops check-ins there until it's restored.
+
+**Schools (and other places)**
+- A school is **not** a branch: no students, batches or fees. It is only a place where staff check in.
+- The owner (or a manager with "Manage coaches") adds it in **Places → + Add school** (or **+ Other place**) and sets its location the same way. Places are turned off, never deleted.
+
+**Shifts (optional, but they make it useful)**
+- Where: **⋯ → Staff attendance → Today** (or **Month**) → tap the sensei's name → their page → **Shifts → + Add shift**: a label ("Morning", "School"), the days, start and end, and a default place. Two a day is fine.
+- **End** stops a shift from today on; its history stays.
+- Without a shift, a check-in just counts as present. **Late, Absent and the school "expected vs missed"** need a shift (e.g. a Tue / Thu shift at the school makes a missed Thursday show).
+
+**Checking in (sensei / manager)**
+- **I'm here** card on their home: pick the place (starts on the shift's place), tap **Check in**. Optional Check out.
+- The phone's location is read **once, at check-in**. It is not tracked after that.
+- A check-in is **always saved, never blocked**. The owner sees a chip: ✅ **Verified** (within the radius), ⚠️ **N m away**, or **No location** (location refused, or none set for that place).
 - **Late** = more than the grace minutes after the shift start (counted, not deducted). **Absent** is never stored: a shift that ended with no check-in shows Absent.
-- **Owner:** "Staff today" line on the home; ⋯ → Staff attendance: Today board (any past day; Mark present, Leave paid / unpaid, Correct with a required note, original kept), Month counts + CSV, **Schools** (visits per school, expected vs missed + CSV), Places. Managers need "Manage coaches".
-- **Away from place:** a check-in outside the place's radius is counted: "⚠️ N away from place" on the home line and Today board, an Away column on Month (and in the CSV), and a ⚠️ on that day of the sensei's calendar.
+
+**What the owner sees**
+- "Staff today" line on the home (checked in · late · absent so far · on leave · away from place).
+- **⋯ → Staff attendance:** **Today** board (any past day; Mark present, Leave paid / unpaid, Correct: a reason is required and the original is kept), **Month** counts + CSV, **Schools** (visits per school, expected vs missed + CSV), **Places**. Managers need "Manage coaches".
+- **Away from place:** a check-in outside the radius is counted: "⚠️ N away from place" on the home line and Today board, an Away column on Month (and in the CSV), and a ⚠️ on that day of the sensei's calendar.
 - Senseis see only their own month counts. No salary yet.
 
 ---
