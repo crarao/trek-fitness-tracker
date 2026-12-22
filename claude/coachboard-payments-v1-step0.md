@@ -2,7 +2,7 @@
 
 Read-only checks for `claude/coachboard-payments-v1-dec22.md`, on `dev` at `7cc0202`. No app code, SQL or data was changed. Database facts come from the SQL files in the repo; no query was run on dev or Mumbai (Anand runs the ones at the end).
 
-**Status: waiting for Anand's OK on the decisions below. Nothing is built.**
+**Status: D1 to D6 approved by Anand on 22 Dec 2026 (see the end). PR 1a (safe delete) is next.**
 
 ## Baseline (build order 0)
 
@@ -113,7 +113,7 @@ Suggested merge: move the dojo sheet into one shared component `app/paid-sheet.t
 1. **Receipt settings.** `protect_company_columns` lets the owner change only the logo and banner. It needs `receipt_prefix` and `receipt_address` added, with the prefix lock checked there. A manager can't edit company settings at all.
 2. **"Correct" between the two backfill runs.** If an old-app user corrects an amount after run 1, the legacy receipt keeps the old amount. Run 2 must also list legacy receipts whose amount no longer matches, and bring them in line.
 3. **Old app still open after the deploy.** A phone that hasn't reloaded saves a fee the old way, with no receipt, so it shows as due. Entering the payment on that balance fixes it.
-4. **Double saves.** Disabling the button doesn't cover a dropped connection and a retry. Add one column, `fee_receipts.request_id uuid unique`, set when the sheet opens; the same id returns the first receipt.
+4. **Double saves.** Disabling the button doesn't cover a dropped connection and a retry. Add one column, `fee_receipts.request_id uuid`, unique per company, set when the sheet opens; the same id returns the first receipt, only from the caller's own company.
 5. **One currency per receipt.** Siblings in different currencies can't share one; the server refuses it.
 6. **The 1 April 2027 test** clashes with "no future dates". The number period goes in its own small database function, tested directly with that date.
 7. **Smoke tests** allow every `rpc` call as read-only. `record_payment` and `void_receipt` must be blocked there, as smoke tests run on production.
@@ -148,4 +148,17 @@ select c.name, m.currency, count(*) as fees,
 
 ## Anand's decisions
 
-_(not given yet: D1 to D6)_
+**22 Dec 2026: D1 to D6 approved as suggested, including the deletions in D2.** The 8 "Other changes" and the changed production order are accepted.
+
+D2 in detail (PR 1a):
+- Delete person: clients only, never a staff login. Refused if they have any numbered receipt, a void one included. All checks run before anything is deleted, and it stops at the first error.
+- Delete person also removes their `member_holds` rows (approved). Any other blocking table is reported to Anand first, not added.
+- Delete company also removes payment lines, receipts and counters, in that order, before memberships.
+- Remove partner is refused if that login entered, collected or voided a receipt.
+- Until the receipt tables exist, only a "table not found" error counts as "no receipts".
+
+Added for the later PRs:
+- Legacy rows show "Before receipts" and the period, never "Paid on".
+- `request_id` is unique per company. A retry returns a receipt only from the caller's own company.
+- The new functions are revoked from `public` and `anon`.
+- For dojos, the Money page says "Grading exam fees are not included".
