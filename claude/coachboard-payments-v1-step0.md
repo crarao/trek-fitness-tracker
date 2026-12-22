@@ -162,3 +162,10 @@ Added for the later PRs:
 - `request_id` is unique per company. A retry returns a receipt only from the caller's own company.
 - The new functions are revoked from `public` and `anon`.
 - For dojos, the Money page says "Grading exam fees are not included".
+
+## Foreign keys (Anand's catalogue query, dev and Mumbai, 22 Dec)
+
+Both databases have the same links, and no trigger runs on delete.
+- **Deleting a person:** only `member_holds.profile_id` blocks a client who has just their own records. `logged_sessions.logged_by` and `weekly_plans.created_by` also block, but on a client's own rows, which go first. Everything else cascades or is set to null.
+- **Deleting a company:** `staff_attendance`, `staff_shifts` and `work_places` block it today, on the company and on the staff profiles. It stops at "members", after sessions, plans and memberships are gone. Not changed in PR 1a: waiting for Anand's yes to delete them.
+- **Removing a partner:** blocked by the database if they made or ended a hold, generated a monthly report, logged a session, created a plan, template or place, or have staff attendance or shifts. Fails safely with the database's message.

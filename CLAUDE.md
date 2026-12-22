@@ -328,7 +328,7 @@ exercises (exercise library, #74; never deleted: archived)
 | Login stock banner + tagline per business type (login page and the admin preview) | `lib/login-branding.ts` |
 | Owner / partner header: full name big ("Grand Master"), "DSSKA · Owner" below (`staffHeader`, 7 Dec; old `signedInLabel` kept) and the old "<Company> Admin" placeholder name (`isPlaceholderOwnerName`; owner's name on Create company, Rename in Companies → Edit → Admin Login; check: `scripts/check-owner-name.ts`) | `lib/owner-name.ts` |
 | API: create user | `app/api/create-user/route.ts` |
-| API: delete user | `app/api/delete-user/route.ts` |
+| API: delete user (rules shared with delete company / remove partner: `lib/delete-records.ts`; check: `scripts/check-delete-records.ts`) | `app/api/delete-user/route.ts` |
 | API: delete company | `app/api/delete-company/route.ts` |
 | API: update client | `app/api/update-client/route.ts` |
 | API: turn a coach login off / on | `app/api/set-coach-active/route.ts` |
@@ -391,7 +391,7 @@ In the repo (the `Reference Files` folder itself is git-ignored): **Dojo + indiv
 - Edit member panel: name/phone + membership section (Renew = new row, Correct = update existing)
 - Archive client: sets `archived_at`; archived clients hidden from dashboard and slot count
 - Restore client: from archived tab list or from client detail page; renewing auto-restores
-- Delete client: full cascade (session_feedback → logged_sessions → weekly_plans → memberships → profiles → auth)
+- Delete client: full cascade (see Conventions → Delete cascade order); refused with a numbered receipt
 - Delete company: full cascade including all members and auth users
 - Partner logins: super_admin adds/removes per company; partner routes to `/company`
 - PT member type: `client_type = 'pt'` flag; PT badge in list; separate slot counter
@@ -550,7 +550,7 @@ Playwright smoke tests (`e2e/smoke.spec.ts`, shared fixture `e2e/fixtures.ts`, c
 
 Playwright regression suite (`e2e-regression/`, config `playwright.regression.config.ts`, `npm run test:regression`, report `npm run test:regression:report` → `playwright-report-regression/`). Unlike the smoke tests it **writes**, so it runs **only against dev**: the dev link, a Vercel Preview build of a branch off `dev`, or localhost, with the dev Supabase project `nnxrmaiinbmxfwzefbwx`.
 
-- **Guards (`e2e-regression/target.ts`, `fixtures.ts`):** the config refuses to start unless `E2E_BASE_URL` is one of those and `E2E_SUPABASE_URL` contains the dev ref; global setup logs in and stops if the app talked to any other Supabase project; in every test a request to another Supabase project, any `DELETE`, and `/api/delete-user` / `/api/delete-company` are aborted and fail the test (Rule #1). `/api/generate-plan` is mocked (fixed 7-day plan); `generate-diet` / `ai-insights` are blocked: no real Anthropic calls.
+- **Guards (`e2e-regression/target.ts`, `fixtures.ts`):** the config refuses to start unless `E2E_BASE_URL` is one of those and `E2E_SUPABASE_URL` contains the dev ref; global setup logs in and stops if the app talked to any other Supabase project; in every test a request to another Supabase project, any `DELETE`, and `/api/delete-user` / `/api/delete-company` are aborted and fail the test (Rule #1). One exception (22 Dec): `delete-person.spec.ts` may delete people it created in the same run (`allowDeletePerson` + `mayDelete`). `/api/generate-plan` is mocked (fixed 7-day plan); `generate-diet` / `ai-insights` are blocked: no real Anthropic calls.
 - **Data:** QA companies only (QA Gym, QA Solo, QA Dojo). Seeded records (QA Active, QA Expired, QA PT, QA Lead, QA Solo Client, QA Student, QA Daily) are only read, never edited or archived; isolation checks write a record's own current value back, so nothing changes even if a rule were broken. Tests create their own `E2E <timestamp> …` members / leads / batches and archive them (leads: lost) at the end; global teardown archives any `E2E …` leftovers. Nothing is deleted.
 - **Logins:** global setup logs each QA role in once (`/login?company=<slug>`, no gym subdomains on vercel.app) and saves the session in `e2e-regression/.auth/` (ignored by git). Same `QA_LOGINS` JSON as the smoke tests, with the dev passwords.
 - **Run in GitHub:** `.github/workflows/regression.yml` runs after every successful Vercel **Preview** deploy (dev and branches off it) and by hand; secret `QA_LOGINS_DEV` (required; the dev passwords differ from prod, so no fallback to `QA_LOGINS`) and, only if preview protection is on, `VERCEL_AUTOMATION_BYPASS_SECRET`. One run at a time. **Locally:** `.env.regression` with `E2E_BASE_URL=http://localhost:3000` (with `.env.local` on dev), `E2E_SUPABASE_URL=https://nnxrmaiinbmxfwzefbwx.supabase.co`, `QA_LOGINS=…`.
@@ -664,7 +664,7 @@ The old Tokyo project `rzndxzhmgxkxihnwqnoy` was deleted on 10 Nov; never refer 
 
 **Archived clients:** Always filter `archived_at IS NULL` when fetching active clients. Both `fetchClients` in `company/page.tsx` and the `client_limit` count check do this. Do not forget this filter if adding new queries over `profiles`.
 
-**Delete cascade order:** session_feedback → logged_sessions → weekly_plans → memberships → profiles → auth user. Always in this order to avoid FK violations.
+**Delete cascade order:** session_feedback → logged_sessions → weekly_plans → legacy payment lines → their receipts → memberships → member_holds → profiles → auth user. Always in this order to avoid FK violations. **Safe delete (Payments v1 PR 1a, 22 Dec, `lib/delete-records.ts`):** `/api/delete-user` deletes **clients only** (never a staff login, super admin included), runs every check before deleting anything, reads every step's error, stops at the first one (500 with the step, never success) and refuses anyone with a numbered receipt, void ones too (409 `has_receipts`; the person's page offers Archive). Delete company also clears payment lines, receipts and counters before memberships. Remove partner is refused when that login entered, collected or voided a receipt. Only a "table not found" error (42P01 / PGRST205) counts as "no receipts". A new table with a link to `profiles` that isn't cascade / set null must be added there (ask Anand first). Check: `scripts/check-delete-records.ts`; regression R53–R57.
 
 **Hosting region & offline cache:** `vercel.json` pins server functions (API routes, `proxy.ts`) to Mumbai `bom1`, next to the Supabase project (moved from Tokyo `hnd1`, ROADMAP #48). `public/sw.js` caches only content-hashed static files and icons; pages and data always come from the network. Bump the `CACHE` name in `sw.js` when its caching rules change.
 

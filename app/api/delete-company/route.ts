@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller } from '@/lib/auth-server'
+import { deleteCompanyReceipts } from '@/lib/delete-records'
 
 export async function POST(request: Request) {
   const supabaseAdmin = createClient(
@@ -51,6 +52,11 @@ export async function POST(request: Request) {
     const { error: plansError } = await supabaseAdmin.from('weekly_plans').delete().in('client_id', profileIds)
     if (plansError) return fail('plans', plansError)
   }
+
+  // Payment lines, receipts and receipt counters (approved by Anand, 22 Dec): they point at memberships and members.
+  // Skipped while the tables don't exist yet; any other error stops here.
+  const receiptsFailed = await deleteCompanyReceipts(supabaseAdmin, company_id)
+  if (receiptsFailed) return fail(receiptsFailed.step, receiptsFailed.error)
 
   const { error: membershipsError } = await supabaseAdmin.from('memberships').delete().eq('company_id', company_id)
   if (membershipsError) return fail('memberships', membershipsError)
