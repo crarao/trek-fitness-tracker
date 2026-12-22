@@ -151,6 +151,24 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-coach')).toContainText('QA Daily')
   })
 
+  // Staff attendance (#137): needs QA Dojo's Staff attendance switch ON (Super Admin → Companies → Edit → Staff tools),
+  // on prod and dev. Read-only: no check-in is tapped. Opening the board writes only if a QA Dojo branch has no place yet
+  // (every branch got one from the 20 Dec SQL), and the fixture would fail that write.
+  test('S17 staff attendance: Staff today card + board @smoke', async ({ page }) => {
+    await loginAs(page, 'dojoOwner')
+    const card = page.getByTestId('staff-today-card')
+    await expect(card).toBeVisible()
+    await card.click()
+    await expect(page.getByTestId('page-staff')).toBeVisible()
+    await expect(page.getByTestId('staff-tab-today')).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('S18 staff attendance: I\'m here card @smoke', async ({ page }) => {
+    await loginAs(page, 'dojoSensei')
+    await expect(page.getByTestId('staff-checkin')).toBeVisible()
+    await expect(page.getByTestId('my-month')).toBeVisible()
+  })
+
   test('S15 wrong gym address @smoke', async ({ page }) => {
     // The solo owner's login is real, but not for qagym's address: refused and signed out
     const { id, password } = qaLogin('soloOwner')
