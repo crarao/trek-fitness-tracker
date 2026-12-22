@@ -42,7 +42,7 @@ User-facing description: `docs/coachboard-dojo-features.md` section 6.8. Convent
 ## Known limits / open items
 - Location is read only at check-in (someone can leave afterwards); a fake-GPS app can fool it; indoor GPS can be 50–100 m off (hence 150 m radius).
 - An owner correction to a different place keeps the original distance chip (⚠️ stays; the note explains).
-- No smoke check yet (the QA companies have it off) and no regression tests for staff attendance.
+- Smoke checks S17 (owner: Staff today card → board) and S18 (sensei: I'm here card), 22 Dec: they need QA Dojo's Staff attendance switch ON on prod and dev. No regression tests for staff attendance yet (no check-in is ever tapped by a test).
 - Not tested in a browser by Claude: everything was checked with type-check, lint and `check-staff-attendance` only. Anand tested parts on the dev link (Places, Maps links, Save correction).
 - Flaky regression R23 (belt grading results) and occasional lost QA sessions in CI predate this work.
 
