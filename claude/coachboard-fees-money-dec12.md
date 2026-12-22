@@ -2,6 +2,8 @@
 
 Task file for Claude Code. Work on `dev` first (coachboard-dev and the dev link), then `main`. Follow CLAUDE.md Rule #1 (nothing is deleted): every DB change is **additive**. Built for **all company types** (gyms use the same fee screens). Test on QA Dojo first.
 
+> **22 Dec 2026: do not build from this file yet.** Build `coachboard-payments-v1-dec22.md` first. This file is the backlog for later phases. Its Step 1 SQL must be rewritten before use, because v1 already creates `fee_receipts`, `receipt_counters` and `fee_payments` (without `charge_id`, and with `membership_id` required).
+
 **All SQL for all six phases is in one migration (Step 1).** Anand runs it once at the computer. After that, Phases 2 to 6 are code-only and can be run from the phone.
 
 > **Before building, read `claude/coachboard-fees-money-step0.md`** (Step 0 findings of 13 Dec and the decisions that change this file).
