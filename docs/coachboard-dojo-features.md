@@ -1,6 +1,6 @@
 # CoachBoard for Dojos and Individual Karate Masters — Full Feature Guide
 
-*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026 and updated 21 December, on the dev link first)*
+*As of 12 December 2026 (everything below is live on getcoachboard.com; 6.8 added 20 December 2026, updated and live 21 December)*
 
 ---
 
@@ -186,6 +186,12 @@ Tabs: **Profile · Attendance · Progress**.
 ### 6.8 Staff attendance and school visits (20 Dec 2026; built, switched on per school by CoachBoard)
 
 **Turning it on.** Off by default. CoachBoard turns on **Staff attendance** for the school at onboarding (Super Admin → Companies → Edit → Staff tools) and sets **Late after N minutes** (default 10).
+
+**Setting it up for a school (checklist)**
+1. CoachBoard: Super Admin → Companies → Edit → Staff tools → turn on **Staff attendance**, set **Late after N min**.
+2. Set each branch's location: **Set location** next to the branch (Branches & batches, or Super Admin's branch list), or ⋯ → Staff attendance → **Places**. Add **schools** in Places and set theirs.
+3. Add shifts: ⋯ → Staff attendance → tap the sensei → **Shifts → + Add shift**. Shifts give Late, Absent and missed school visits.
+4. Senseis check in from **I'm here** on their home.
 
 **Branches and their check-in location**
 - Branches are added by CoachBoard up to the branch limit, or by the owner when "Owner can add branches" is on (see 9.3).

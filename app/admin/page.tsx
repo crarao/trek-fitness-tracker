@@ -1078,6 +1078,28 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
     setResetPasswordValue('')
   }
 
+  // New password box, shown right under the login whose Reset password was tapped (owner or partner:
+  // they are on different tabs, so one shared box would open where it can't be seen)
+  const resetLoginForm = (id: string) => resetTarget?.id === id && (
+    <div className="bg-gray-800/60 border border-gray-700 rounded-xl p-3 space-y-2" data-testid="reset-login-form">
+      <p className="text-xs text-gray-400">New password for <span className="text-white">{resetTarget.name}</span> (6+ characters)</p>
+      <input type="text" autoFocus autoComplete="new-password" placeholder="New password"
+        value={resetPasswordValue}
+        onChange={e => setResetPasswordValue(e.target.value)}
+        className="w-full bg-gray-800 text-white rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
+      <div className="flex gap-2">
+        <button onClick={handleResetLoginPassword} disabled={resettingPassword || resetPasswordValue.length < 6}
+          className="flex-1 bg-orange-500 hover:bg-orange-400 text-white text-sm py-2 rounded-xl transition disabled:opacity-50">
+          {resettingPassword ? 'Resetting...' : 'Reset password'}
+        </button>
+        <button onClick={() => { setResetTarget(null); setResetPasswordValue('') }}
+          className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-sm py-2 rounded-xl transition">
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       {toast && (
@@ -2463,6 +2485,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                     </button>
                                   </div>
                                 </div>
+                                {resetLoginForm(a.id)}
                                 {renameAdmin?.id === a.id && (
                                   <div className="bg-gray-800/60 border border-gray-700 rounded-xl p-3 space-y-2">
                                     <p className="text-xs text-gray-400">Owner&apos;s name, shown big at the top of their dashboard as &quot;{renameAdmin.name.trim().replace(/\s+/g, ' ') || 'Anand Rao'}&quot;</p>
@@ -2484,25 +2507,6 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                 )}
                                 </div>
                               ))}
-                            </div>
-                          )}
-                          {resetTarget && (
-                            <div className="bg-gray-800/60 border border-gray-700 rounded-xl p-3 mb-3 space-y-2">
-                              <p className="text-xs text-gray-400">New password for <span className="text-white">{resetTarget.name}</span> (6+ characters)</p>
-                              <input type="text" autoComplete="new-password" placeholder="New password"
-                                value={resetPasswordValue}
-                                onChange={e => setResetPasswordValue(e.target.value)}
-                                className="w-full bg-gray-800 text-white rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
-                              <div className="flex gap-2">
-                                <button onClick={handleResetLoginPassword} disabled={resettingPassword || resetPasswordValue.length < 6}
-                                  className="flex-1 bg-orange-500 hover:bg-orange-400 text-white text-sm py-2 rounded-xl transition disabled:opacity-50">
-                                  {resettingPassword ? 'Resetting...' : 'Reset password'}
-                                </button>
-                                <button onClick={() => { setResetTarget(null); setResetPasswordValue('') }}
-                                  className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-sm py-2 rounded-xl transition">
-                                  Cancel
-                                </button>
-                              </div>
                             </div>
                           )}
                         </div>
@@ -2552,7 +2556,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                           ) : (
                             <div className="space-y-2 mb-3">
                               {companyPartners.map(p => (
-                                <div key={p.id} className="flex justify-between items-center bg-gray-800 rounded-xl px-3 py-2.5">
+                                <div key={p.id} className="space-y-2">
+                                <div className="flex justify-between items-center bg-gray-800 rounded-xl px-3 py-2.5">
                                   <div>
                                     <p className="text-sm text-white">{p.full_name}{p.archived_at ? <span className="text-xs text-gray-500"> · Off (turned off by the owner)</span> : null}</p>
                                     <p className="text-xs text-gray-500">
@@ -2572,6 +2577,8 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                       Remove
                                     </button>
                                   </div>
+                                </div>
+                                {resetLoginForm(p.id)}
                                 </div>
                               ))}
                             </div>
