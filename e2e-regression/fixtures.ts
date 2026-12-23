@@ -179,6 +179,8 @@ export type Rest = {
   get: <T = Record<string, unknown>>(pathAndQuery: string) => Promise<{ status: number; rows: T[]; error?: string }>
   patch: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[]; error?: string }>
   post: <T = Record<string, unknown>>(pathAndQuery: string, body: object) => Promise<{ status: number; rows: T[]; error?: string }>
+  // A database function that answers with one object (post keeps lists only)
+  rpc: <T = Record<string, unknown>>(name: string, args: object) => Promise<{ status: number; data: T | null; error?: string }>
 }
 
 export function rest(role: Role): Rest {
@@ -198,13 +200,14 @@ export function rest(role: Role): Rest {
     let rows: unknown = []
     try { rows = text ? JSON.parse(text) : [] } catch { rows = [] }
     // On an error PostgREST answers with an object (message, code, details): keep its text for test messages
-    return { status: res.status, rows: Array.isArray(rows) ? rows : [], error: res.ok ? undefined : text.slice(0, 500) }
+    return { status: res.status, rows: Array.isArray(rows) ? rows : [], data: res.ok ? rows : null, error: res.ok ? undefined : text.slice(0, 500) }
   }
   return {
     userId: t.userId,
     get: p => call('GET', p) as never,
     patch: (p, b) => call('PATCH', p, b) as never,
     post: (p, b) => call('POST', p, b) as never,
+    rpc: (name, args) => call('POST', `rpc/${name}`, args) as never,
   }
 }
 

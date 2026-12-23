@@ -167,5 +167,30 @@ Added for the later PRs:
 
 Both databases have the same links, and no trigger runs on delete.
 - **Deleting a person:** only `member_holds.profile_id` blocks a client who has just their own records. `logged_sessions.logged_by` and `weekly_plans.created_by` also block, but on a client's own rows, which go first. Everything else cascades or is set to null.
-- **Deleting a company:** `staff_attendance`, `staff_shifts` and `work_places` block it today, on the company and on the staff profiles. It stops at "members", after sessions, plans and memberships are gone. Anand, 23 Dec: delete everything related to the company, so PR 1a now removes these three and the company's uploaded pictures. `ai_usage` has no link to companies on purpose (AI cost history) and is still kept: open question.
+- **Deleting a company:** `staff_attendance`, `staff_shifts` and `work_places` block it today, on the company and on the staff profiles. It stops at "members", after sessions, plans and memberships are gone. Anand, 23 Dec: delete everything related to the company, so PR 1a now removes these three and the company's uploaded pictures. `ai_usage` has no link to companies on purpose and is kept: decided by Anand, 23 Dec (CoachBoard's own AI cost record stays when a company is deleted).
 - **Removing a partner:** blocked by the database if they made or ended a hold, generated a monthly report, logged a session, created a plan, template or place, or have staff attendance or shifts. Fails safely with the database's message.
+
+## Results of the read-only queries (Anand, dev and Mumbai, 23 Dec)
+
+Query B on both databases. **Nothing changes the plan.** The SQL Editor shows only the last result, so query A (column types) wasn't seen; it isn't needed, because the app already reads and writes those columns on both and the totals show two decimals.
+
+| | Fees | Get a receipt | Amount 0 | Negative | Total | From archived people | Start later |
+|---|---|---|---|---|---|---|---|
+| Dev (7 companies) | 517 | 507 | 10 | 0 | ₹9,53,500 | ₹6,28,500 | 87 |
+| Mumbai (7 companies) | 38 | 21 | 17 | 0 | ₹2,04,000 | ₹26,000 | 0 |
+
+- In every company, fees = receipts to add + zero amounts. Only INR.
+- **Archived people (D5):** on Mumbai DSSKA has ₹21,000 of its ₹66,000 from archived people, Reach Top Fitness ₹5,000 of ₹50,000. The home page leaves these out today, so home totals for those months go up in PR 2. The backfill itself changes no figure.
+- **Zero amounts:** 17 of 38 fees on Mumbai have no amount. They get no receipt and show nothing due.
+- **Start later:** 87 fees on dev (test data) start after today, so their legacy receipts carry a future date. Allowed for legacy rows only; `record_payment` refuses future dates.
+
+## PR 1b: what differs from the task file (23 Dec)
+
+SQL: `supabase/migrations/20261222120000_payments_v1.sql`. Small additions, each to close a gap:
+1. **`memberships.request_id`.** "Not paid yet" makes no receipt, so a retry had nothing to find and would add the period twice. It also tells the backfill to leave these periods alone, and tells `void_receipt` which periods a receipt created.
+2. **`receipt_counters.prefix`.** The year's first receipt fixes the prefix, so a renamed company or changed setting can't split a year's numbers.
+3. **Trigger `protect_membership_payment_columns`.** Without it, a manager with money could cancel a period by editing the row directly.
+4. **`cancel_reason` holds "Receipt … voided", not the owner's words.** Members can read their own periods. The typed reason stays on the receipt.
+5. **Void with "also cancel"** only cancels periods that receipt created, not an older period it paid a balance on.
+6. **The backfill's second run also fixes dates**, not only amounts, because "Correct current" can change the start date and with it the month.
+7. The number year follows the **paid date**: a payment dated 30 March, entered on 2 April, gets a number of the old year.
