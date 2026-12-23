@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller } from '@/lib/auth-server'
+import { deleteCompanyFiles, deleteCompanyReceipts, deleteCompanyTables } from '@/lib/delete-records'
 
 export async function POST(request: Request) {
   const supabaseAdmin = createClient(
@@ -22,6 +23,12 @@ export async function POST(request: Request) {
     console.error('delete-company', step, err)
     return NextResponse.json({ error: `Could not delete ${step}: ${err?.message || 'unknown error'}` }, { status: 500 })
   }
+
+  // The company must exist before anything is deleted
+  const { data: company, error: companyReadError } = await supabaseAdmin
+    .from('companies').select('id').eq('id', company_id).maybeSingle()
+  if (companyReadError) return fail('the company (read)', companyReadError)
+  if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 })
 
   // Get all profile IDs for this company
   const { data: profiles, error: profilesReadError } = await supabaseAdmin
@@ -52,15 +59,17 @@ export async function POST(request: Request) {
     if (plansError) return fail('plans', plansError)
   }
 
+  // Payment lines, receipts and receipt counters (approved by Anand, 22 Dec): they point at memberships and members.
+  // Skipped while the tables don't exist yet; any other error stops here.
+  const receiptsFailed = await deleteCompanyReceipts(supabaseAdmin, company_id)
+  if (receiptsFailed) return fail(receiptsFailed.step, receiptsFailed.error)
+
   const { error: membershipsError } = await supabaseAdmin.from('memberships').delete().eq('company_id', company_id)
   if (membershipsError) return fail('memberships', membershipsError)
 
-  // Newer tables whose company link doesn't cascade (approved by Anand, 18 Dec).
-  // Before members: holds and monthly reports also point at profiles.
-  for (const table of ['member_holds', 'monthly_reports', 'student_count_snapshots', 'dojo_subscriptions', 'company_plans']) {
-    const { error } = await supabaseAdmin.from(table).delete().eq('company_id', company_id)
-    if (error) return fail(table.replace(/_/g, ' '), error)
-  }
+  // Newer tables whose company link doesn't cascade, incl. staff attendance (COMPANY_TABLES), before members
+  const tableFailed = await deleteCompanyTables(supabaseAdmin, company_id)
+  if (tableFailed) return fail(tableFailed.step, tableFailed.error)
 
   // Coach profiles and the gym's own plan templates (approved by Anand, 18 Dec).
   // Global templates (company_id null) are never touched.
@@ -83,6 +92,10 @@ export async function POST(request: Request) {
   const authResults = await Promise.all(profileIds.map(id => supabaseAdmin.auth.admin.deleteUser(id)))
   const authError = authResults.find(r => r.error)?.error
   if (authError) return fail('logins', authError)
+
+  // Logo, banner and staff photos (approved by Anand, 23 Dec). Before the company row, so a failure can be tried again
+  const filesError = await deleteCompanyFiles(supabaseAdmin, company_id)
+  if (filesError) return fail('pictures', filesError)
 
   const { data: deleted, error: companyError } = await supabaseAdmin
     .from('companies').delete().eq('id', company_id).select('id')

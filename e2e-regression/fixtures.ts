@@ -2,7 +2,8 @@
 // Every browser context a test opens gets:
 //  1. a PROJECT GUARD: any request to a Supabase project other than dev is aborted and fails the test;
 //  2. a NO-DELETE GUARD (CLAUDE.md Rule #1): any DELETE to Supabase, and the delete-user / delete-company APIs,
-//     are aborted and fail the test. Tests archive what they create instead;
+//     are aborted and fail the test. Tests archive what they create instead. One exception (approved by Anand,
+//     22 Dec): delete-person.spec.ts sets allowDeletePerson, and even then only ids passed to mayDelete() go through;
 //  3. MOCKED AI: /api/generate-plan answers with a fixed plan (no Anthropic call); the other AI routes are blocked;
 //  4. the smoke tests' checks: console errors / uncaught exceptions, any 5xx.
 import { test as base, expect, devices, type Browser, type BrowserContext, type Page } from '@playwright/test'
@@ -41,7 +42,15 @@ const MOCK_PLAN_TEXT = WEEK.map(d => `${d} – E2E Full Body\n- Squat – 3×10\
 
 export type Report = { blocked: string[]; errors: string[]; badResponses: string[]; aiMocked: number; refused: string[] }
 
-async function guardContext(context: BrowserContext, report: Report, allow: RegExp[]) {
+// People this run created and may really delete (delete-person.spec.ts only). Never a seeded QA record.
+const deletable = new Set<string>()
+export async function mayDelete(role: Role, id: string) {
+  const { rows } = await rest(role).get<{ full_name: string }>(`profiles?select=full_name&id=eq.${id}`)
+  if (!rows[0]?.full_name.startsWith(`E2E ${STAMP} `)) throw new Error(`Refused: ${id} was not created by this run`)
+  deletable.add(id)
+}
+
+async function guardContext(context: BrowserContext, report: Report, allow: RegExp[], allowDelete = false, allowServerError?: RegExp) {
   const bypass = process.env.E2E_VERCEL_BYPASS
   const appHost = new URL(checkTarget().baseUrl).host
   // Vercel deployment protection: the bypass header goes to the app's own host only (never to Supabase)
@@ -64,6 +73,11 @@ async function guardContext(context: BrowserContext, report: Report, allow: RegE
     return route.fallback()
   })
   await context.route(/\/api\/(delete-user|delete-company)(\?|$)/, route => {
+    if (allowDelete && new URL(route.request().url()).pathname === '/api/delete-user') {
+      let id: unknown
+      try { id = route.request().postDataJSON()?.user_id } catch { /* no body: blocked below */ }
+      if (typeof id === 'string' && deletable.has(id)) return route.fallback()
+    }
     report.blocked.push(`Delete API (Rule #1): ${route.request().url()}`)
     return route.abort('blockedbyclient')
   })
@@ -91,7 +105,7 @@ async function guardContext(context: BrowserContext, report: Report, allow: RegE
       report.errors.push(`console.error: ${text}${where}`)
     })
     page.on('response', async res => {
-      if (res.status() >= 500) report.badResponses.push(`${res.status()} ${res.request().method()} ${res.url()}`)
+      if (res.status() >= 500 && !allowServerError?.test(res.url())) report.badResponses.push(`${res.status()} ${res.request().method()} ${res.url()}`)
       // A refused Supabase request: keep the database's own message and who the token was (for diagnosis)
       if (res.status() >= 400 && res.status() < 500 && res.url().includes('/rest/v1/')) {
         const auth = res.request().headers().authorization || ''
@@ -104,7 +118,7 @@ async function guardContext(context: BrowserContext, report: Report, allow: RegE
         report.refused.push(`${res.status()} ${res.request().method()} ${res.url().split('?')[0]} [${who}] ${body}`)
       }
     })
-    page.on('dialog', d => d.accept()) // Archive asks "Archive X?" with confirm(); Delete is never clicked
+    page.on('dialog', d => d.accept()) // Archive asks "Archive X?" with confirm(); Delete too, only in delete-person.spec.ts
   }
   context.pages().forEach(watch)
   context.on('page', watch)
@@ -112,6 +126,8 @@ async function guardContext(context: BrowserContext, report: Report, allow: RegE
 
 type Fixtures = {
   allowedConsoleErrors: RegExp | undefined
+  allowDeletePerson: boolean
+  allowedServerErrors: RegExp | undefined   // addresses a test makes answer 5xx on purpose
   report: Report
   // A phone-sized page logged in as a QA role (saved login from global setup, no new sign-in)
   as: (role: Role) => Promise<Page>
@@ -119,10 +135,12 @@ type Fixtures = {
 
 export const test = base.extend<Fixtures>({
   allowedConsoleErrors: [undefined, { option: true }],
+  allowDeletePerson: [false, { option: true }],
+  allowedServerErrors: [undefined, { option: true }],
 
-  report: [async ({ context, allowedConsoleErrors }, provide, testInfo) => {
+  report: [async ({ context, allowedConsoleErrors, allowDeletePerson, allowedServerErrors }, provide, testInfo) => {
     const report: Report = { blocked: [], errors: [], badResponses: [], aiMocked: 0, refused: [] }
-    await guardContext(context, report, allowedConsoleErrors ? [allowedConsoleErrors] : [])
+    await guardContext(context, report, allowedConsoleErrors ? [allowedConsoleErrors] : [], allowDeletePerson, allowedServerErrors)
     await provide(report)
     const problems: string[] = []
     if (report.blocked.length) problems.push(`Blocked requests:\n  ${report.blocked.join('\n  ')}`)
@@ -138,11 +156,11 @@ export const test = base.extend<Fixtures>({
     }
   }, { auto: true }],
 
-  as: async ({ browser, report, allowedConsoleErrors }, provide) => {
+  as: async ({ browser, report, allowedConsoleErrors, allowDeletePerson, allowedServerErrors }, provide) => {
     const opened: BrowserContext[] = []
     await provide(async (role: Role) => {
       const context = await newRoleContext(browser as Browser, role, { ...devices['Pixel 7'], baseURL: checkTarget().baseUrl, timezoneId: 'Asia/Kolkata' })
-      await guardContext(context, report, allowedConsoleErrors ? [allowedConsoleErrors] : [])
+      await guardContext(context, report, allowedConsoleErrors ? [allowedConsoleErrors] : [], allowDeletePerson, allowedServerErrors)
       opened.push(context)
       return context.newPage()
     })
