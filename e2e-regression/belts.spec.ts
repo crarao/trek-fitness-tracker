@@ -178,7 +178,15 @@ test.describe.serial('Grading exam: notices, results, undo', () => {
     await passRow.getByTestId('result-pass').click()
     await expect(passRow.getByTestId('result-pass')).toHaveAttribute('aria-pressed', 'true')
     await expect(save).toBeDisabled()
-    await page.locator(`[data-testid="day-row"][data-name="${failer}"]`).getByTestId('result-fail').click()
+    // The last mark is slow to save: it shows at once, but Save stays off until the database has it
+    await page.route('**/rest/v1/grading_exam_candidates*', async r => {
+      if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 2000))
+      await r.fallback()
+    })
+    const failButton = page.locator(`[data-testid="day-row"][data-name="${failer}"]`).getByTestId('result-fail')
+    await failButton.click()
+    await expect(failButton).toHaveAttribute('aria-pressed', 'true')
+    expect(await save.isDisabled(), 'Save results while a mark is still being saved').toBe(true)
     await expect(save).toBeEnabled()
     // The confirm() is accepted by the shared fixture (fixtures.ts: page.on('dialog', accept)); a second accept here throws
     await save.click()

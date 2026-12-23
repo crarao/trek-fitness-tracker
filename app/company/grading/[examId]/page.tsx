@@ -79,6 +79,7 @@ export default function GradingExamPage() {
   const [batchFilter, setBatchFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<Set<string>>(new Set())
+  const [marksSaving, setMarksSaving] = useState(0)   // Pass / Fail / Fee paid taps still on their way to the database
 
   const [draft, setDraft] = useState<ExamDraft | null>(null)
   const [saving, setSaving] = useState(false)
@@ -317,7 +318,10 @@ export default function GradingExamPage() {
   const updateCandidate = async (c: ExamCandidate, fields: Record<string, unknown>) => {
     // Show the tap straight away (a tick / Pass / Fail doesn't wait for the network), put it back if the save fails
     setCandidates(l => l.map(x => (x.id === c.id ? { ...x, ...fields } as ExamCandidate : x)))
+    // Save results waits for these: the database refuses while a mark it hasn't received yet is missing
+    setMarksSaving(n => n + 1)
     const { data, error } = await supabase.from('grading_exam_candidates').update(fields).eq('id', c.id).select(CAND)
+    setMarksSaving(n => n - 1)
     if (error || !data?.length) {
       setCandidates(l => l.map(x => (x.id === c.id ? c : x)))
       showToast(error ? "Couldn't save: " + error.message : "Couldn't save: not allowed for this login", 'error')
@@ -338,7 +342,7 @@ export default function GradingExamPage() {
   const setFeePaid = (c: ExamCandidate) => { if (canEdit) void updateCandidate(c, { fee_paid: !c.fee_paid }) }
 
   const saveResults = async () => {
-    if (!exam || !editable || working) return
+    if (!exam || !editable || working || marksSaving > 0) return
     if (!confirm(`Save the results? Passing ${mw.many.toLowerCase()} move up one belt now.`)) return
     setWorking(true)
     const { data, error } = await supabase.rpc('save_grading_results', { p_exam_id: exam.id })
@@ -674,11 +678,12 @@ export default function GradingExamPage() {
                   const live = candidates.filter(c => !c.removed_at)
                   return (
                     <div className="pt-2 space-y-1">
-                      <button type="button" onClick={saveResults} disabled={!ready || working} data-testid="results-save"
+                      <button type="button" onClick={saveResults} disabled={!ready || working || marksSaving > 0} data-testid="results-save"
                         className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-gray-800 disabled:text-gray-500 text-white text-sm font-semibold rounded-xl py-3">
                         {working ? 'Saving…' : 'Save results'}
                       </button>
                       {!ready && <p className="text-[11px] text-gray-500 text-center">{live.filter(c => !c.result).length} still to mark Pass or Fail</p>}
+                      {ready && marksSaving > 0 && <p className="text-[11px] text-gray-500 text-center">Saving the marks…</p>}
                     </div>
                   )
                 })()}
