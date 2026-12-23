@@ -167,5 +167,5 @@ Added for the later PRs:
 
 Both databases have the same links, and no trigger runs on delete.
 - **Deleting a person:** only `member_holds.profile_id` blocks a client who has just their own records. `logged_sessions.logged_by` and `weekly_plans.created_by` also block, but on a client's own rows, which go first. Everything else cascades or is set to null.
-- **Deleting a company:** `staff_attendance`, `staff_shifts` and `work_places` block it today, on the company and on the staff profiles. It stops at "members", after sessions, plans and memberships are gone. Not changed in PR 1a: waiting for Anand's yes to delete them.
+- **Deleting a company:** `staff_attendance`, `staff_shifts` and `work_places` block it today, on the company and on the staff profiles. It stops at "members", after sessions, plans and memberships are gone. Anand, 23 Dec: delete everything related to the company, so PR 1a now removes these three and the company's uploaded pictures. `ai_usage` has no link to companies on purpose (AI cost history) and is still kept: open question.
 - **Removing a partner:** blocked by the database if they made or ended a hold, generated a monthly report, logged a session, created a plan, template or place, or have staff attendance or shifts. Fails safely with the database's message.

@@ -142,6 +142,41 @@ export async function deleteCompanyReceipts(db: SupabaseClient, companyId: strin
   return null
 }
 
+// Tables that hold a company's rows and don't go with the company by themselves, in the order they must go:
+// before the members, because they also point at staff profiles; attendance and shifts before the places they name.
+export const COMPANY_TABLES = [
+  'member_holds', 'monthly_reports', 'student_count_snapshots', 'dojo_subscriptions', 'company_plans', // approved by Anand, 18 Dec
+  'staff_attendance', 'staff_shifts', 'work_places', // approved by Anand, 23 Dec
+]
+
+/** Delete those rows for one company. The failed step, or null. */
+export async function deleteCompanyTables(db: SupabaseClient, companyId: string): Promise<{ step: string; error: DbError } | null> {
+  for (const table of COMPANY_TABLES) {
+    const { error } = await db.from(table).delete().eq('company_id', companyId)
+    if (error) return { step: table.replace(/_/g, ' '), error }
+  }
+  return null
+}
+
+/** The company's uploaded pictures (logo, banner, staff photos): bucket "branding", folder <company id>. */
+export async function deleteCompanyFiles(db: SupabaseClient, companyId: string): Promise<{ message: string } | null> {
+  // An empty id would list every company's folder
+  if (!companyId) return { message: 'no company' }
+  const bucket = db.storage.from('branding')
+  const paths: string[] = []
+  for (let offset = 0; ; offset += CHUNK) {
+    const { data, error } = await bucket.list(companyId, { limit: CHUNK, offset, sortBy: { column: 'name', order: 'asc' } })
+    if (error) return error
+    paths.push(...(data || []).map(f => `${companyId}/${f.name}`))
+    if ((data || []).length < CHUNK) break
+  }
+  for (const part of chunks(paths)) {
+    const { error } = await bucket.remove(part)
+    if (error) return error
+  }
+  return null
+}
+
 /** Did this login enter, collect or void any receipt? (Remove partner: then it is turned off, not removed.) */
 export async function hasTakenPayments(db: SupabaseClient, userId: string): Promise<{ taken: boolean; error: DbError }> {
   const { data, error } = await db.from('fee_receipts').select('id')

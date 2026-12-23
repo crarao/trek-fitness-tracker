@@ -1,7 +1,7 @@
 // Checks the delete rules (lib/delete-records.ts) against a fake database. Exits with 1 on a failed check.
 //   npx tsc scripts/check-delete-records.ts --outDir /tmp/chk --module commonjs --target es2020 --skipLibCheck && node /tmp/chk/scripts/check-delete-records.js
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { deletePerson, deleteCompanyReceipts, hasTakenPayments, isMissingTable, HAS_RECEIPTS_MESSAGE, TOOK_PAYMENTS_MESSAGE } from '../lib/delete-records'
+import { deletePerson, deleteCompanyReceipts, deleteCompanyTables, deleteCompanyFiles, COMPANY_TABLES, hasTakenPayments, isMissingTable, HAS_RECEIPTS_MESSAGE, TOOK_PAYMENTS_MESSAGE } from '../lib/delete-records'
 
 let failed = 0
 const eq = (label: string, got: unknown, want: unknown) => {
@@ -19,6 +19,7 @@ const MISSING = { code: 'PGRST205', message: "Could not find the table 'public.x
 // and the foreign keys these rules depend on (a row still pointing at a deleted one = 23503)
 const LINKS: [string, string, string][] = [ // child table, column, parent table
   ['fee_payments', 'receipt_id', 'fee_receipts'], ['fee_payments', 'membership_id', 'memberships'],
+  ['staff_attendance', 'shift_id', 'staff_shifts'], ['staff_attendance', 'place_id', 'work_places'], ['staff_shifts', 'place_id', 'work_places'],
   ['fee_payments', 'profile_id', 'profiles'], ['member_holds', 'profile_id', 'profiles'], ['memberships', 'profile_id', 'profiles'],
 ]
 function fake(tables: Tables, errors: Record<string, { code?: string; message: string }> = {}, onDelete?: (table: string) => void) {
@@ -166,6 +167,37 @@ async function main() {
   eq('company: tables not there yet', await deleteCompanyReceipts(fake(people()).db, 'c'), null)
   f = fake(company(), { 'delete fee_receipts': denied })
   eq('company: other error stops', [(await deleteCompanyReceipts(f.db, 'c'))?.step, f.log], ['receipts', ['fee_payments']])
+
+  // Delete company: staff attendance and the other tables that would block it
+  const staff = (): Tables => ({
+    ...Object.fromEntries(COMPANY_TABLES.map(t => [t, [{ id: `${t}-1`, company_id: 'c' }, { id: `${t}-2`, company_id: 'other' }]])),
+    work_places: [{ id: 'pl', company_id: 'c' }, { id: 'pl2', company_id: 'other' }],
+    staff_shifts: [{ id: 'sh', company_id: 'c', place_id: 'pl' }, { id: 'sh2', company_id: 'other', place_id: 'pl2' }],
+    staff_attendance: [{ id: 'at', company_id: 'c', shift_id: 'sh', place_id: 'pl' }, { id: 'at2', company_id: 'other', shift_id: 'sh2', place_id: 'pl2' }],
+  })
+  f = fake(staff())
+  eq('company tables: gone, attendance then shifts then places', [await deleteCompanyTables(f.db, 'c'), f.log.slice(-3)], [null, ['staff_attendance', 'staff_shifts', 'work_places']])
+  eq("company tables: another company's kept", COMPANY_TABLES.map(t => f.tables[t].map(r => r.company_id)), COMPANY_TABLES.map(() => ['other']))
+  f = fake(staff(), { 'delete staff_shifts': denied })
+  eq('company tables: an error stops', [(await deleteCompanyTables(f.db, 'c'))?.step, f.tables.work_places.length], ['staff shifts', 2])
+
+  // Delete company: its pictures only
+  const bucket = (files: string[], errors: { list?: object; remove?: object } = {}) => {
+    const state = { files }
+    const db = { storage: { from: () => ({
+      list: async (folder: string, o: { limit: number; offset: number }) => errors.list ? { data: null, error: errors.list }
+        : { data: state.files.filter(p => p.startsWith(`${folder}/`)).map(p => ({ name: p.slice(folder.length + 1) })).slice(o.offset, o.offset + o.limit), error: null },
+      remove: async (paths: string[]) => { if (errors.remove) return { error: errors.remove }; state.files = state.files.filter(p => !paths.includes(p)); return { error: null } },
+    }) } } as unknown as SupabaseClient
+    return { db, state }
+  }
+  const pictures = [...Array.from({ length: 230 }, (_, i) => `c/staff-${i}.jpg`), 'other/logo.png']
+  let b = bucket(pictures)
+  eq("pictures: all 230 gone, another company's kept", [await deleteCompanyFiles(b.db, 'c'), b.state.files], [null, ['other/logo.png']])
+  eq('pictures: none is fine', await deleteCompanyFiles(bucket([]).db, 'c'), null)
+  b = bucket(pictures)
+  eq('pictures: no company id, nothing touched', [!!(await deleteCompanyFiles(b.db, '')), b.state.files.length], [true, 231])
+  eq('pictures: errors are reported', [await deleteCompanyFiles(bucket(pictures, { list: denied }).db, 'c'), await deleteCompanyFiles(bucket(pictures, { remove: denied }).db, 'c')], [denied, denied])
 
   // Remove partner
   for (const column of ['created_by', 'collected_by', 'voided_by'])
