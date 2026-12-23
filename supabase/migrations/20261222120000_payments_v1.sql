@@ -776,4 +776,4 @@ commit;
 --   as t(section text, company text, currency text, month text, fees int, before_total numeric, after_total numeric, difference numeric, note text)
 --  order by section, company, currency, month;
 
--- Run in: dev (nnxrmaiinbmxfwzefbwx) 23 Dec 2026, Step 1 and the dry run (512 fees, 9,59,500, difference 0). Step 3 not yet. Mumbai: not yet.
+-- Run in: dev (nnxrmaiinbmxfwzefbwx) 23 Dec 2026, Steps 1 to 3 (522 receipts, 9,71,500, difference 0; dry run again: 0 added, 0 corrected). Mumbai: not yet.
