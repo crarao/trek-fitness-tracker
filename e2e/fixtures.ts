@@ -12,11 +12,16 @@ export const CONSOLE_ALLOW_LIST: RegExp[] = []
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// RPCs that save or void a payment (Payments v1): never from a smoke test, whatever the method
+const WRITE_RPCS = new Set(['record_payment', 'void_receipt'])
+
 // May this request go through? Reads always; POST only to read-only RPCs and to Supabase Auth (login / logout)
 export function isAllowedRequest(method: string, url: string): boolean {
   const m = method.toUpperCase()
-  if (READ_METHODS.has(m)) return true
   const { pathname } = new URL(url)
+  const rpc = pathname.match(/\/rest\/v1\/rpc\/([^/]+)/)?.[1]
+  if (m !== 'OPTIONS' && rpc && WRITE_RPCS.has(decodeURIComponent(rpc))) return false
+  if (READ_METHODS.has(m)) return true
   if (m === 'POST' && pathname.includes('/rest/v1/rpc/')) return true
   if (m === 'POST' && pathname.includes('/auth/v1/')) return true
   return false
