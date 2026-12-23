@@ -4,6 +4,7 @@ import PageNav from '@/app/page-nav'
 import SetRows from '@/app/set-rows'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { HAS_RECEIPTS_CODE } from '@/lib/delete-records'
 import { useRouter, useParams, useSearchParams } from 'next/navigation'
 import { formatMoney, currencySymbol, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, localDateIso, parseDate } from '@/lib/locale'
@@ -272,6 +273,8 @@ export default function ClientDetailPage() {
   // Renew = new entry starting after the current one; Correct = edit the current entry
   const [membershipMode, setMembershipMode] = useState<'renew' | 'correct'>('renew')
   const [deletingClient, setDeletingClient] = useState(false)
+  // Delete refused or stopped: the reason, and Archive when it is their payment receipts
+  const [deleteProblem, setDeleteProblem] = useState<{ message: string; offerArchive: boolean } | null>(null)
   const [editingClientProfile, setEditingClientProfile] = useState(false)
   const [clientProfileForm, setClientProfileForm] = useState({
     trainer_name: '', diet_plan: '',
@@ -2031,11 +2034,25 @@ const handleResetPassword = async () => {
   const handleDeleteClient = async () => {
     if (!confirm(`Delete ${client?.full_name}? This will remove all their data and cannot be undone.`)) return
     setDeletingClient(true)
-    await fetch('/api/delete-user', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: clientId })
-    })
+    // Leave the page only on a clear success; anything else stays here with the reason
+    let result: { success?: boolean; error?: string; code?: string } = {}
+    let ok = false
+    try {
+      const response = await fetch('/api/delete-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: clientId })
+      })
+      result = await response.json().catch(() => ({}))
+      ok = response.ok && result.success === true
+    } catch {
+      result = { error: 'No answer from the server, so the delete may not have finished. Check your connection, then reload this page.' }
+    }
+    setDeletingClient(false)
+    if (!ok) {
+      setDeleteProblem({ message: result.error || 'The server had a problem, so the delete may not have finished. Reload this page.', offerArchive: result.code === HAS_RECEIPTS_CODE && !client?.archived_at })
+      return
+    }
     router.push('/company')
   }
 
@@ -2843,6 +2860,27 @@ const handleResetPassword = async () => {
           <div role="status"
             className={`min-w-[280px] max-w-sm text-center px-10 py-6 rounded-2xl text-lg font-semibold shadow-2xl ring-1 ring-black/20 ${toast.kind === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
             {toast.text}
+          </div>
+        </div>
+      )}
+      {/* Delete refused or stopped: why, and Archive instead when they have payment receipts */}
+      {deleteProblem && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="Not deleted">
+          <div data-testid="delete-problem" className="w-full max-w-sm bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-semibold text-white">{client?.full_name} wasn&apos;t deleted</h3>
+            <p className="text-sm text-gray-300">{deleteProblem.message}</p>
+            <div className="flex gap-2 pt-1">
+              {deleteProblem.offerArchive && (
+                <button type="button" data-testid="delete-archive-instead" onClick={() => { setDeleteProblem(null); handleArchiveClient() }}
+                  className="flex-1 min-h-[44px] bg-orange-500 hover:bg-orange-400 text-white font-semibold rounded-lg text-sm transition">
+                  Archive instead
+                </button>
+              )}
+              <button type="button" data-testid="delete-problem-close" onClick={() => setDeleteProblem(null)}
+                className="flex-1 min-h-[44px] px-4 border border-gray-700 rounded-lg text-gray-300 hover:bg-gray-800 text-sm transition">
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

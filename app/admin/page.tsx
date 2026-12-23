@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { hasTakenPayments, TOOK_PAYMENTS_MESSAGE } from '@/lib/delete-records'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { type Country, COUNTRIES, normalizeCountry, currencyForCountry, formatDate, localDateIso, daysUntil } from '@/lib/locale'
@@ -1049,6 +1050,10 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
       body: 'They will no longer be able to log in to this company.',
       action: 'Remove partner',
       onConfirm: async () => {
+        // A login that entered, collected or voided a receipt stays (its name is on the receipts): turn it off instead
+        const payments = await hasTakenPayments(supabase, partnerId)
+        if (payments.error) { showToast('Could not remove: ' + (payments.error.message || 'their payments could not be checked'), 'error'); return }
+        if (payments.taken) { showToast(TOOK_PAYMENTS_MESSAGE, 'error'); return }
         // .select() so a delete blocked by database rules (0 rows) isn't reported as done
         const { data, error } = await supabase.from('profiles').delete().eq('id', partnerId).select('id')
         if (error || !data?.length) { showToast(error ? 'Could not remove: ' + error.message : 'Could not remove: not allowed by database rules', 'error'); return }
