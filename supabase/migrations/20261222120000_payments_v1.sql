@@ -28,7 +28,7 @@
 -- the live function is not the one in the repo, and Step 1 would overwrite it. (After Step 1 they are all false.)
 -- ---------------------------------------------------------------------------------------------
 -- select p.proname, md5(regexp_replace(p.prosrc, '\s+', '', 'g')) = v.want as as_expected
---   from (values ('protect_company_columns', '34bff5c9fedb026bef918c0097328d60'),
+--   from (values ('protect_company_columns', 'bf7c2a92ecfebc2c1281e9d6347056db'),
 --                ('gym_membership_status',   '6e8a0594882d11578dcf2e510fa7c484'),
 --                ('pt_membership_status',    '4b2da184a2f62aefe8adb66d14c6862f'),
 --                ('extend_membership_end',   '5f6eb42d8e8e33b05760a8ac681f9f54')) as v(name, want)
