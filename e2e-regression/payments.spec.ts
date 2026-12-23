@@ -103,6 +103,16 @@ for (const [role, other, label] of [['gymOwner', 'dojoOwner', 'QA Gym'], ['dojoO
       expect((await rest(other).post('rpc/check_payment_ref', { p_ref: ref })).rows).toEqual([])
       expect(ok(await save(role, { request_id: newId(), mode: 'upi', mode_ref: typed, lines: [period(a, 10, 10)] })).receipt_no).not.toBe(withRef.receipt_no)
 
+      // Currencies: exactly the ones this company is set up for (QA Gym may take more than INR), saved as sent
+      const co = (await rest(role).get<{ currency: string; allowed_currencies: string[] }>(`companies?select=currency,allowed_currencies&id=eq.${await myCompanyId(role)}`)).rows[0]
+      for (const currency of ['INR', 'AED', 'USD', 'CAD', 'EUR']) {
+        const r = await save(role, { request_id: newId(), mode: 'cash', lines: [period(a, 10, 10, { currency })] })
+        if (currency !== co.currency && !co.allowed_currencies.includes(currency)) { refused(r, 'currency'); continue }
+        const { receipt_id } = ok(r)
+        expect((await rest(role).get<{ currency: string }>(`fee_receipts?select=currency&id=eq.${receipt_id}`)).rows[0].currency).toBe(currency)
+      }
+      refused(await save(role, { request_id: newId(), mode: 'cash', lines: [period(a, 10, 10), period(b, 10, 10, { currency: 'EUR' })] }), 'currency')
+
       // Refused, and nothing saved
       const count = async () => (await rest(role).get(`memberships?select=id&profile_id=in.(${a},${b})`)).rows.length
       const before = await count()
@@ -111,7 +121,6 @@ for (const [role, other, label] of [['gymOwner', 'dojoOwner', 'QA Gym'], ['dojoO
       refused(await bad({ paid_on: tomorrow }, period(a, 10, 10)), 'future')
       refused(await bad({}, period(a, 10, 11)), 'more than what is due')
       refused(await bad({}, period(a, 10, -1)), 'valid amount')
-      refused(await bad({}, period(a, 10, 10, { currency: 'USD' })), 'currency')
       refused(await bad({ mode: 'not_recorded' }, period(a, 10, 10)), 'how it was paid')
       expect(await count()).toBe(before)
     } finally {

@@ -776,4 +776,4 @@ commit;
 --   as t(section text, company text, currency text, month text, fees int, before_total numeric, after_total numeric, difference numeric, note text)
 --  order by section, company, currency, month;
 
--- Run in: nowhere yet (written 23 Dec 2026).
+-- Run in: dev (nnxrmaiinbmxfwzefbwx) 23 Dec 2026, Step 1 and the dry run (512 fees, 9,59,500, difference 0). Step 3 not yet. Mumbai: not yet.
