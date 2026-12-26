@@ -15,6 +15,7 @@ export async function addMemberViaUI(page: Page, name: string, amount = '1000') 
   await pickTrainingIfAsked(form)
   await form.getByTestId('add-member-save').click()
   await expectFormSaved(form)
+  if (Number(amount) > 0) await closeReceipt(page)
   await expect(memberRow(page, name)).toBeVisible()
 }
 
@@ -24,6 +25,14 @@ export async function pickTrainingIfAsked(form: Locator) {
   // The choice appears once the gym's settings have loaded (the lead → member form opens straight away)
   const member = form.getByTestId('training-member')
   if (await member.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) await member.click()
+}
+
+// A saved payment opens the receipt sheet (Send on WhatsApp / View / Done). `text` = its title, e.g. "₹1,500 saved"
+export async function closeReceipt(page: Page, text = 'saved') {
+  const sheet = page.getByTestId('receipt-sheet')
+  await expect(sheet.getByRole('status')).toContainText(text, { timeout: 30_000 })
+  await sheet.getByTestId('receipt-done').click()
+  await expect(sheet).toHaveCount(0)
 }
 
 // The Add member form closes on a save; if it doesn't, fail with the form's own message

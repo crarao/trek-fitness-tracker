@@ -16,9 +16,12 @@ import { PLAN_TYPES, latestMembership, planEndDate, renewalDraft } from '@/lib/d
 import { type Balance, type FeePeriod, type PayDraft, type PayDraftLine, defaultMode, parseAmount, payingTotal, paymentPayload,
   paymentProblem, periodLabel, toMinor } from '@/lib/payments'
 import { newRequestId, recordPayment, usedReference, type SavedPayment } from '@/lib/payments-load'
+import { type GuardianFields } from '@/lib/guardian'
+import { type ReceiptShare } from '@/lib/receipts'
 import PaymentFields, { type PaymentFieldsValue, UsedRefWarning, lastMode, rememberMode } from '@/app/payment-fields'
 
-export type PaidPerson = { id: string; full_name: string; currency?: string | null; memberships: FeePeriod[] }
+// Phone and parent (GuardianFields): who the receipt goes to
+export type PaidPerson = GuardianFields & { id: string; full_name: string; currency?: string | null; memberships: FeePeriod[] }
 export type PaidSheetFor = { people: PaidPerson[] } | { person: PaidPerson; balance: Balance }
 
 type Line = { id: string; on: boolean; plan_type: string; price: string; paying: string; payingTouched: boolean; start_date: string; end_date: string }
@@ -31,7 +34,7 @@ export default function PaidSheet({ target, country, currency, allowedCurrencies
   currency: string | null              // the company's base currency
   allowedCurrencies: string[]          // more than one = a currency picker
   onClose: (maybeSaved: boolean) => void   // true: no answer came back, so reload what is on screen
-  onSaved: (saved: SavedPayment, info: { newPeriods: boolean; text: string }) => void
+  onSaved: (saved: SavedPayment, info: { newPeriods: boolean; text: string; share: ReceiptShare | null }) => void   // share: null = not paid yet, no receipt
 }) {
   const balance = 'balance' in target ? target.balance : null
   const people = 'people' in target ? target.people : [target.person]
@@ -100,9 +103,18 @@ export default function PaidSheet({ target, country, currency, allowedCurrencies
     if (total > 0) rememberMode(pay.mode)
     const names = balance ? people[0].full_name.split(' ')[0]
       : picked.length > 1 ? `${picked.length} people` : people.find(x => x.id === picked[0].id)!.full_name.split(' ')[0]
+    // Who and which period, for the WhatsApp message: only the lines something was paid on
+    const paidFor = balance
+      ? [{ person: people[0], start: balance.period.start_date, end: balance.period.end_date }]
+      : picked.filter(l => parseAmount(l.paying)).map(l => ({ person: people.find(x => x.id === l.id)!, start: l.start_date, end: l.end_date }))
+    const { receipt_no, share_token } = result.saved
     onSaved(result.saved, {
       newPeriods: !balance,
-      text: total > 0 ? `${money(total)} saved ✓ ${names} · ${result.saved.receipt_no ?? ''}` : `Saved ✓ ${names} · not paid yet`,
+      share: receipt_no && share_token && paidFor.length ? {
+        receipt_no, share_token, total, currency: cur, person: paidFor[0].person,
+        lines: paidFor.map(l => ({ name: l.person.full_name, period: periodLabel(l.start, l.end, country) })),
+      } : null,
+      text: total > 0 ? `${money(total)} saved ✓ ${names}` : `Saved ✓ ${names} · not paid yet`,
     })
   }
 

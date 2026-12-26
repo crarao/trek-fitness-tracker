@@ -35,7 +35,7 @@ const LINE = '#e5e7eb'
 const TILE_BG = '#f9fafb'
 const font = (size: number, weight = 400) => `${weight} ${size}px ${FONT}`
 
-function loadImage(url: string): Promise<HTMLImageElement | null> {
+export function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
@@ -46,7 +46,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   })
 }
 
-function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
+export function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
   if (ctx.measureText(text).width <= max) return text
   let t = text
   while (t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1)
@@ -197,13 +197,14 @@ async function toPdf(pages: HTMLCanvasElement[]): Promise<Blob> {
   return imagesToPdf(out)
 }
 
-export async function downloadGymReportPdf(input: GymReportPdfInput, fileName: string) {
+// Also used by receipts (lib/receipt-pdf.ts)
+export async function downloadPages(draw: (withLogo: boolean) => Promise<HTMLCanvasElement[]>, fileName: string) {
   let blob: Blob
   try {
-    blob = await toPdf(await draw(input, true))
+    blob = await toPdf(await draw(true))
   } catch {
     // A logo the browser won't let us export (no CORS): draw it again without the logo
-    blob = await toPdf(await draw(input, false))
+    blob = await toPdf(await draw(false))
   }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -214,3 +215,5 @@ export async function downloadGymReportPdf(input: GymReportPdfInput, fileName: s
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
+
+export const downloadGymReportPdf = (input: GymReportPdfInput, fileName: string) => downloadPages(withLogo => draw(input, withLogo), fileName)
