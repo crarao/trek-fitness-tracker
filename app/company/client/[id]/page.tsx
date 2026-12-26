@@ -48,6 +48,8 @@ import { feesOn, type FeatureCompany } from '@/lib/features'
 import { dueSiblings } from '@/lib/dojo-home'
 import { type PayLine, paidByPeriod, balancesOf, periodLabel } from '@/lib/payments'
 import { loadPayLines } from '@/lib/payments-load'
+import ReceiptSheet from '@/app/receipt-sheet'
+import { type ReceiptShare } from '@/lib/receipts'
 import PaidSheet, { type PaidPerson, type PaidSheetFor } from '@/app/paid-sheet'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
@@ -257,6 +259,7 @@ export default function ClientDetailPage() {
   // Payments of this person on valid receipts (Payments v1, #139); null = not loaded, or no money switch
   const [payments, setPayments] = useState<PayLine[] | null>(null)
   const [paidTarget, setPaidTarget] = useState<PaidSheetFor | null>(null)
+  const [receipt, setReceipt] = useState<{ share: ReceiptShare; title: string } | null>(null) // just saved: send it
   const openingPaid = useRef(false)
   // Fees off (companies.fees_enabled, lib/features.ts; 13 Dec): no memberships shown or used anywhere on this page
   // (the database gives none either; a coach / manager status RPC can still return old rows, so they are dropped here)
@@ -1972,7 +1975,7 @@ const handleResetPassword = async () => {
     if (!client || openingPaid.current) return
     openingPaid.current = true
     setShowEditClient(false)
-    const me: PaidPerson = { id: clientId, full_name: client.full_name, currency: client.currency, memberships }
+    const me: PaidPerson = { ...client, id: clientId, memberships }
     let siblings: PaidPerson[] = []
     try { siblings = await loadDueSiblings() } catch (e) { console.error('Siblings read error:', e) }
     setPaidTarget({ people: [me, ...siblings] })
@@ -1996,8 +1999,9 @@ const handleResetPassword = async () => {
     const people = found.map(f => ({ ...f, memberships: rows.filter(m => m.profile_id === f.id) }))
     return dueSiblings({ ...client!, id: clientId, memberships }, people, country, new Set((hs.data || []).map(h => h.profile_id as string)))
   }
-  const handlePaid = async (newPeriods: boolean, text: string) => {
+  const handlePaid = async (newPeriods: boolean, text: string, share: ReceiptShare | null) => {
     setPaidTarget(null)
+    if (share) setReceipt({ share, title: text })
     if (newPeriods && client?.archived_at) {
       // A PT client can't be restored past the PT limit (trigger enforce_pt_limit): the payment is saved, they stay archived
       const { error: restoreError } = await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
@@ -2007,10 +2011,12 @@ const handleResetPassword = async () => {
         return
       }
     }
-    showToast(text)
+    if (!share) showToast(text)
     window.scrollTo({ top: 0, behavior: 'smooth' })
     loadData(['memberships', 'client'])
   }
+
+  const closeReceipt = useCallback(() => setReceipt(null), [])
 
   const handleCorrectMembership = async () => {
     const latest = memberships[0]
@@ -2873,8 +2879,9 @@ const handleResetPassword = async () => {
       {paidTarget && (
         <PaidSheet target={paidTarget} country={country} currency={currency} allowedCurrencies={multiCountry ? allowedCurrencies : []}
           onClose={maybeSaved => { setPaidTarget(null); if (maybeSaved) loadData(['memberships']) }}
-          onSaved={(_, info) => handlePaid(info.newPeriods, info.text)} />
+          onSaved={(_, info) => handlePaid(info.newPeriods, info.text, info.share)} />
       )}
+      {receipt && <ReceiptSheet share={receipt.share} title={receipt.title} country={country} onClose={closeReceipt} />}
       {/* Delete refused or stopped: why, and Archive instead when they have payment receipts */}
       {deleteProblem && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="Not deleted">

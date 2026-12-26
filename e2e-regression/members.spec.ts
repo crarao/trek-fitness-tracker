@@ -1,6 +1,6 @@
 // Members (QA Gym owner): add, edit, renew, archive, restore; the client limit blocks the next add.
 import { test, expect, rest, e2eName, myCompanyId, createMember, archiveMember } from './fixtures'
-import { addMemberViaUI, openMember, memberAction, memberRow } from './helpers'
+import { addMemberViaUI, closeReceipt, openMember, memberAction, memberRow } from './helpers'
 import type { Role } from './session'
 
 type Row = { id: string; full_name: string; archived_at: string | null }
@@ -49,7 +49,7 @@ test.describe.serial('Members', () => {
     const sheet = page.getByTestId('mark-paid-sheet')
     await sheet.getByTestId('pay-amount').fill('1500')
     await sheet.getByTestId('mark-paid-save').click()
-    await expect(page.getByRole('status').filter({ hasText: '₹1,500 saved' })).toBeVisible()
+    await closeReceipt(page, '₹1,500 saved')
     const { rows } = await rest('gymOwner').get<{ amount_paid: number; start_date: string }>(
       `memberships?select=amount_paid,start_date&profile_id=eq.${id}&order=start_date.asc`)
     expect(rows.map(r => r.amount_paid)).toEqual([1000, 1500])

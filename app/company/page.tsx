@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { rememberBranch, rememberedBranch } from '@/lib/branch-memory'
 import { type AdherencePlan, type AdherenceSession, type Adherence, planAdherence, currentPlan, recentAdherence, pct, pctColor, withoutEarlyLinks } from '@/lib/adherence'
 import { type TodaySession, missedAndDue, loggerOf, sessionsByLogger } from '@/lib/todays-sessions'
@@ -30,8 +30,11 @@ import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from
 import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
 import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings } from '@/lib/dojo-home'
-import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount } from '@/lib/payments'
+import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount, periodLabel } from '@/lib/payments'
 import { loadPayLines, recordPayment, usedReference, newRequestId } from '@/lib/payments-load'
+import ReceiptSheet from '@/app/receipt-sheet'
+import ReceiptSettings from '@/app/receipt-settings'
+import { type ReceiptShare } from '@/lib/receipts'
 import PaidSheet, { type PaidSheetFor } from '@/app/paid-sheet'
 import PaymentFields, { type PaymentFieldsValue, UsedRefWarning, lastMode, rememberMode } from '@/app/payment-fields'
 import BalanceList from '@/app/balance-list'
@@ -246,6 +249,8 @@ export default function CompanyAdminPage() {
   // Money received (receipts that aren't void, people archived later included); null = not loaded, or no money switch
   const [payments, setPayments] = useState<PayLine[] | null>(null)
   const [paidTarget, setPaidTarget] = useState<PaidSheetFor | null>(null)
+  const [receipt, setReceipt] = useState<{ share: ReceiptShare; title: string } | null>(null) // just saved: send it
+  const closeReceipt = useCallback(() => setReceipt(null), [])
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [showSettings, setShowSettings] = useState(false)
@@ -1004,9 +1009,21 @@ export default function CompanyAdminPage() {
 
     // '' = saved (or nothing to save: past member, fees off)
     let paymentNote = ''
+    let newReceipt: { share: ReceiptShare; title: string } | null = null
     if (payment) {
       const result2 = await recordPayment(supabase, paymentPayload(newRequestId(), { ...payment, lines: addPayment(result.userId).lines }))
-      if (result2.status === 'saved') { if (payingTotal(payment.lines) > 0) rememberMode(payment.mode) }
+      if (result2.status === 'saved') {
+        const paid = payingTotal(payment.lines)
+        if (paid > 0) rememberMode(payment.mode)
+        const { receipt_no, share_token } = result2.saved
+        if (paid > 0 && receipt_no && share_token) newReceipt = {
+          title: `${mw.one} added ✓ ${formatMoneyExact(paid, payment.currency || currency)} saved`,
+          share: { receipt_no, share_token, total: paid, currency: payment.currency || currency || 'INR',
+            lines: [{ name: newClient.full_name, period: periodLabel(newClient.start_date, newClient.end_date, country) }],
+            person: { full_name: newClient.full_name, phone: clientPhoneValue(place.phoneCountry, newClient.phone),
+              ...(child ? { guardian_name: newClient.guardian_name.trim(), guardian_phone: clientPhoneValue(newClientParentCountry(), newClient.guardian_phone) } : {}) } },
+        }
+      }
       else if (result2.status === 'refused') paymentNote = `the fee wasn't saved: ${result2.message}. Open them → ⋯ → Take payment`
       else paymentNote = 'no answer came back for the fee. Open them and check before taking the payment again'
     }
@@ -1026,9 +1043,10 @@ export default function CompanyAdminPage() {
       setFromLead(null)
     } else if (past) {
       showToast(`Past ${mw.one.toLowerCase()} added ✓ · in Archived`)
-    } else if (!paymentNote) {
+    } else if (!paymentNote && !newReceipt) {
       showToast(`${mw.one} added ✓`)
     }
+    if (newReceipt) setReceipt(newReceipt)
     // Added, but no fee: the list shows "No plan" until one is saved
     if (paymentNote) showToast(`${mw.one} added, but ${paymentNote}`, 'error')
     if (result.warning) showToast(`${mw.one} added. ${result.warning}`, 'error')
@@ -1301,6 +1319,7 @@ export default function CompanyAdminPage() {
   }
 
   // Sections shared by the gym dashboard and the dojo home (app/company/dojo-home.tsx): the same JSX, shown unchanged
+  const settingsHint = `${photosOn ? 'Your photo, ' : ''}${fees && myRole === 'company_admin' ? 'receipts, ' : ''}change password`.replace(/^./, c => c.toUpperCase())
   const settingsPanel = (
         <div className="mx-4 sm:mx-8 mt-4 mb-0 bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-5">
           {photosOn && myId && (
@@ -1326,6 +1345,7 @@ export default function CompanyAdminPage() {
             </div>
           </div>
           )}
+          {myRole === 'company_admin' && fees && companyId && <ReceiptSettings companyId={companyId} country={country} />}
           <div>
             <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Change Password</p>
             <div className="relative">
@@ -2164,7 +2184,7 @@ export default function CompanyAdminPage() {
             </>}
             <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
             <ul>
-              {gymMenuItem('Settings', () => { setShowSettings(true); openGymManage('manage-settings') }, { hint: photosOn ? 'Your photo, change password' : 'Change password', testId: 'menu-settings' })}
+              {gymMenuItem('Settings', () => { setShowSettings(true); openGymManage('manage-settings') }, { hint: settingsHint, testId: 'menu-settings' })}
               <li>
                 <button type="button" data-nav onClick={() => { setGymMenuOpen(false); handleLogout() }}
                   className="w-full min-h-[44px] px-4 py-3 text-left text-sm text-red-400 hover:bg-gray-800 rounded-xl">
@@ -2223,8 +2243,9 @@ export default function CompanyAdminPage() {
       {paidTarget && (
         <PaidSheet target={paidTarget} country={country} currency={currency} allowedCurrencies={multiCountry ? allowedCurrencies : []}
           onClose={maybeSaved => { setPaidTarget(null); if (maybeSaved && companyId) fetchClients(companyId) }}
-          onSaved={(_, info) => { setPaidTarget(null); showToast(info.text); if (companyId) fetchClients(companyId) }} />
+          onSaved={(_, info) => { setPaidTarget(null); if (info.share) setReceipt({ share: info.share, title: info.text }); else showToast(info.text); if (companyId) fetchClients(companyId) }} />
       )}
+      {receipt && <ReceiptSheet share={receipt.share} title={receipt.title} country={country} onClose={closeReceipt} />}
 
       {confirmBox && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/70 px-5" role="dialog" aria-modal="true">
@@ -2250,7 +2271,7 @@ export default function CompanyAdminPage() {
       {attendanceMode ? (
         <DojoHome
           companyId={companyId} companyName={companyName} logoUrl={logoUrl}
-          roleLabel={staffHead.role} subLine={staffSub} soloCompany={coachCompany} ownerName={staffHead.name} photoUrl={myPhoto} photosOn={photosOn}
+          roleLabel={staffHead.role} subLine={staffSub} soloCompany={coachCompany} ownerName={staffHead.name} photoUrl={myPhoto} settingsHint={settingsHint}
           businessType={businessType} country={country} currency={currency}
           loading={loading} students={clients} inBranch={inBranch}
           branches={branchList} batches={batchList} branchFilter={branchFilter}

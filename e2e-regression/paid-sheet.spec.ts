@@ -2,7 +2,7 @@
 // (rules: scripts/check-payments.ts; the database functions: payments.spec.ts). QA Gym and QA Dojo.
 // People are made here and archived at the end; their receipts stay (nothing is deleted).
 import { test, expect, rest, e2eName, myCompanyId, createMember, archiveMember } from './fixtures'
-import { addMemberViaUI, expectFormSaved, fakeIndianMobile, memberAction, memberRow, pickTrainingIfAsked, todayIST } from './helpers'
+import { addMemberViaUI, closeReceipt, expectFormSaved, fakeIndianMobile, memberAction, memberRow, pickTrainingIfAsked, todayIST } from './helpers'
 import type { Role } from './session'
 import type { Page } from '@playwright/test'
 
@@ -12,7 +12,7 @@ const linesOf = async (role: Role, id: string) =>
 const periodsOf = async (role: Role, id: string) =>
   (await rest(role).get<{ id: string; amount_paid: number }>(`memberships?select=id,amount_paid&profile_id=eq.${id}`)).rows
 const sheetOf = (page: Page) => page.getByTestId('mark-paid-sheet')
-const saved = (page: Page, text: string) => expect(page.getByRole('status').filter({ hasText: text })).toBeVisible()
+const saved = closeReceipt
 const openClient = async (page: Page, id: string, name: string) => {
   await page.goto(`/company/client/${id}`)
   await expect(page.getByTestId('page-client')).toContainText(name)

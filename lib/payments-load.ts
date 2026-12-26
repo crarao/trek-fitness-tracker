@@ -20,7 +20,7 @@ export async function loadPayLines(db: SupabaseClient, by: { companyId: string }
   }
 }
 
-export type SavedPayment = { ok: boolean; repeated: boolean; receipt_id: string | null; receipt_no: string | null; membership_ids: string[] }
+export type SavedPayment = { ok: boolean; repeated: boolean; receipt_id: string | null; receipt_no: string | null; share_token: string | null; membership_ids: string[] }
 export type SaveResult =
   | { status: 'saved'; saved: SavedPayment }
   | { status: 'refused'; message: string }     // nothing saved

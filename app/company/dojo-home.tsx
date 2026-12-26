@@ -52,7 +52,7 @@ type Props<S extends DojoStudent> = {
   soloCompany?: boolean              // individual coach / master: the owner's own name is left off "by …" lines
   ownerName?: string                 // full name ("Grand Master"): shown big, "DSSKA · Owner" below; '' = the dojo name big
   photoUrl?: string | null           // own photo (Settings → Your photo): shown instead of the dojo logo in the header
-  photosOn?: boolean                 // the photo_url column exists: Settings says "Your photo, password"
+  settingsHint: string               // what Settings holds: "Your photo, receipts, change password"
   businessType: string | null
   country: Country | null
   currency: string | null
@@ -672,7 +672,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Account</p>
             <ul>
               {p.manage.plan && sheetItem('CoachBoard plan', () => openManage('plan'))}
-              {sheetItem('Settings', () => openManage('settings'), p.photosOn ? 'Your photo, change password' : 'Change password')}
+              {sheetItem('Settings', () => openManage('settings'), p.settingsHint)}
               <li>
                 <button type="button" data-nav onClick={() => { setSheetOpen(false); p.onLogout() }}
                   className="w-full min-h-[44px] px-4 py-3 text-left text-sm text-red-400 hover:bg-gray-800 rounded-xl">
