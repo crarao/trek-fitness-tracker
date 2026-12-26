@@ -750,7 +750,7 @@ export default function CompanyAdminPage() {
   const staffSub = staffSubline(staffHead, companyName, { soloCompany: soloOwnerCompany, isOwner: myRole === 'company_admin', fallback: 'Company Admin' })
 
   const handleLogout = async () => {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/login')
   }
 
