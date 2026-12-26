@@ -4,6 +4,7 @@ import {
   type PayDraft, type PayLine, type FeePeriod, balancesOf, defaultMode, isRefusal, monthSpan, paidByPeriod, parseAmount, payLines,
   paymentPayload, paymentProblem, periodLabel, receivedIn,
 } from '../lib/payments'
+import { type HistoryLine, type HistoryReceipt, amountFor, cancellableLines, sortHistory } from '../lib/payment-history'
 import { formatMoneyExact } from '../lib/currency'
 
 let failed = 0
@@ -59,6 +60,18 @@ eq('balance + cash: the reference is not sent', paymentPayload('id', draft({ mod
   { request_id: 'id', paid_on: today, mode: 'cash', lines: [{ membership_id: 'm1', paying: '1500.50' }] })
 eq('mode: India UPI; elsewhere the last one, else none', [defaultMode('IN', 'cash'), defaultMode('AE', 'card'), defaultMode('US', null)], ['upi', 'card', ''])
 eq('refused vs no answer', [{ code: 'P0001' }, { code: 'PGRST301' }, { code: '' }, {}, null].map(isRefusal), [true, true, false, false, false])
+
+// Void: the same rule as void_receipt() in the database
+const hl = (id: string, over: Partial<HistoryLine> = {}, m: object = {}): HistoryLine => ({ membership_id: id, profile_id: 'p1', amount: 1000, profiles: null,
+  memberships: { plan_type: '1 Month', start_date: '2027-01-01', end_date: '2027-02-01', request_id: 'req', cancelled_at: null, ...m }, ...over })
+const hr = (over: Partial<HistoryReceipt> = {}): HistoryReceipt => ({ id: 'r', receipt_no: 'X/26-27/0001', issued_on: '2027-01-04', mode: 'upi', mode_ref: null, total: 2000,
+  currency: 'INR', legacy: false, share_token: 't', request_id: 'req', voided_at: null, void_reason: null, created_at: '2027-01-04T10:00:00Z', lines: [hl('m1'), hl('m2', { profile_id: 'p2' })], ...over })
+const ids = (r: HistoryReceipt, paid: string[] = []) => cancellableLines(r, new Set(paid)).map(l => l.membership_id)
+eq('also cancel: periods this receipt created; not with another payment on them', [ids(hr()), ids(hr(), ['m2'])], [['m1', 'm2'], ['m1']])
+eq('also cancel: not a period it only paid a balance on, nor one already cancelled', ids(hr({ lines: [hl('m1', {}, { request_id: 'older' }), hl('m2', {}, { cancelled_at: 'x' })] })), [])
+eq('also cancel: a fee from before receipts', ids(hr({ legacy: true, request_id: null, lines: [hl('m1', {}, { request_id: null })] })), ['m1'])
+eq('also cancel: no request id on either is not a match', ids(hr({ request_id: null, lines: [hl('m1', {}, { request_id: null })] })), [])
+eq('history: this person’s part, newest first', [amountFor(hr(), 'p2'), sortHistory([hr({ id: 'a' }), hr({ id: 'b', created_at: '2027-01-04T11:00:00Z' }), hr({ id: 'c', issued_on: '2027-01-05' })]).map(x => x.id)], [1000, ['c', 'b', 'a']])
 
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1) }
 console.log('\nAll payment checks passed')
