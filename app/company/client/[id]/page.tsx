@@ -48,6 +48,7 @@ import { feesOn, type FeatureCompany } from '@/lib/features'
 import { dueSiblings } from '@/lib/dojo-home'
 import { type PayLine, paidByPeriod, balancesOf, periodLabel } from '@/lib/payments'
 import { loadPayLines } from '@/lib/payments-load'
+import PaymentHistory from '@/app/payment-history'
 import ReceiptSheet from '@/app/receipt-sheet'
 import { type ReceiptShare } from '@/lib/receipts'
 import PaidSheet, { type PaidPerson, type PaidSheetFor } from '@/app/paid-sheet'
@@ -738,6 +739,7 @@ export default function ClientDetailPage() {
         }
       })(),
       want('memberships') && (async () => {
+        setFeesVersion(v => v + 1)
         // Coaches: plan and dates only, from pt_membership_status() (no amounts, no history)
         if ((await getViewer())?.role === 'coach') {
           const { data: status, error: statusError } = await supabase.rpc('pt_membership_status')
@@ -2016,6 +2018,7 @@ const handleResetPassword = async () => {
     loadData(['memberships', 'client'])
   }
 
+  const [feesVersion, setFeesVersion] = useState(0) // Payment history reads again after every fee change
   const closeReceipt = useCallback(() => setReceipt(null), [])
 
   const handleCorrectMembership = async () => {
@@ -3303,7 +3306,7 @@ const handleResetPassword = async () => {
               <p className="text-xs text-gray-500">
                 {membershipMode === 'renew'
                   ? 'Adds a new membership and its payment. It starts when the current one ends (or today if it has already ended). History is kept.'
-                  : amountLocked ? 'Fixes the plan or dates of the current membership. The amount can’t be changed: a payment is recorded for it.'
+                  : amountLocked ? 'Fixes the plan or dates of the current membership. The amount can’t be changed: to fix it, void the receipt in Payment history and enter it again.'
                   : 'Fixes a mistake in the current membership. No new entry is added.'}
               </p>
               {membershipMode === 'correct' && memberships[0] && <div className="grid grid-cols-2 gap-3">
@@ -4456,6 +4459,13 @@ const handleResetPassword = async () => {
           </>
         )}
       </div>
+    )}
+
+    {/* Payments v1 (#139): not for coaches; a manager without money sees only what they took today (database rule) */}
+    {fees && !isCoach && viewerAccess && client && (
+      <PaymentHistory person={{ ...client, id: clientId }} country={country} currency={currency} version={feesVersion}
+        canVoid={viewerAccess.role === 'company_admin'} onlyToday={!canMoney}
+        onVoided={text => { showToast(text); loadData(['memberships']) }} />
     )}
 
     <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4">
