@@ -13,6 +13,7 @@
 
 import { addDaysIso, dayDiff, onHoldOn, type HoldDates } from './holds'
 import { heaviestSet, setsOf } from './exercise-logs'
+import { type PayLine, receivedIn } from './payments'
 
 export const REPORT_VERSION = 1      // bump when GymReportData's shape changes (older saved rows are recalculated)
 export const REGULAR_SESSIONS = 4    // "regular" = at least this many sessions in the month
@@ -280,9 +281,9 @@ export function usableSnapshot(data: unknown): data is GymReportData {
 
 // ── Membership section (live, never saved; only for people who can see money) ──────────────────────────────
 
-export type ReportMembership = { profile_id: string; plan_type?: string | null; amount_paid?: number | string | null; currency?: string | null; start_date: string; end_date: string; created_at?: string | null }
+export type ReportMembership = { profile_id: string; plan_type?: string | null; amount_paid?: number | string | null; currency?: string | null; start_date: string; end_date: string; created_at?: string | null; cancelled_at?: string | null }
 export type MembershipSection = {
-  collected: { currency: string; amount: number }[]   // memberships started in the month (= dashboard "This month")
+  collected: { currency: string; amount: number }[]   // money received in the month (lib/payments.ts receivedIn, = dashboard "This month")
   collectedCount: number
   overdue: { id: string; name: string; endDate: string; amount: number; currency: string }[]
   overdueTotal: { currency: string; amount: number }[]
@@ -300,6 +301,7 @@ export function membershipSection(input: {
   today: string
   clients: ReportClient[]          // every client of the gym (members and PT), archived too
   memberships: ReportMembership[]
+  received: PayLine[]              // the gym's payments (lib/payments-load.ts loadPayLines)
   baseCurrency: string
   holds?: Record<string, HoldDates[]> | null
 }): MembershipSection {
@@ -307,9 +309,9 @@ export function membershipSection(input: {
   const asOf = asOfDay(input.month, input.today)
   const cur = (m: ReportMembership) => m.currency || input.baseCurrency
   const amt = (m: ReportMembership) => Number(m.amount_paid) || 0
-  const started = input.memberships.filter(m => m.start_date >= from && m.start_date <= asOf)
+  const received = receivedIn(input.received, from, asOf, input.baseCurrency)
   const byClient: Record<string, ReportMembership[]> = {}
-  for (const m of input.memberships) if (m.start_date <= asOf) (byClient[m.profile_id] ||= []).push(m)
+  for (const m of input.memberships) if (m.start_date <= asOf && !m.cancelled_at) (byClient[m.profile_id] ||= []).push(m)
   const latest = (id: string) => (byClient[id] || []).sort((a, b) =>
     b.start_date.localeCompare(a.start_date) || (b.created_at || '').localeCompare(a.created_at || ''))[0] || null
   const onBooks = input.clients.filter(c => activeOn(c, asOf) && !(input.holds && onHoldOn(input.holds[c.id] || [], asOf)))
@@ -326,8 +328,8 @@ export function membershipSection(input: {
   overdue.sort((a, b) => a.endDate.localeCompare(b.endDate))
   renewals.sort((a, b) => a.endDate.localeCompare(b.endDate))
   return {
-    collected: sumByCurrency(started.map(m => ({ amount: amt(m), currency: cur(m) }))),
-    collectedCount: started.length,
+    collected: received.byCurrency,
+    collectedCount: received.payments,
     overdue,
     overdueTotal: sumByCurrency(overdue),
     renewals,

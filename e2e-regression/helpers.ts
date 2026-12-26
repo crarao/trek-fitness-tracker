@@ -44,7 +44,7 @@ export async function openMember(page: Page, name: string) {
 }
 
 // Client page header ⋯ → a menu item (never "Delete")
-export async function memberAction(page: Page, item: 'Edit' | 'Archive' | 'Restore') {
+export async function memberAction(page: Page, item: 'Edit' | 'Archive' | 'Restore' | 'Take payment') {
   await page.getByRole('button', { name: 'Member actions' }).click()
   await page.getByRole('menuitem', { name: item, exact: true }).click()
   // Archive: once profiles.left_on exists a sheet asks "Left on" (default today) → confirm it; before that, a

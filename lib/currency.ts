@@ -35,6 +35,16 @@ export function formatMoney(amount: number, currency: string | null) {
   return `${sign}${SYMBOL[code]}${group(Math.abs(amount), code)}`
 }
 
+// Like formatMoney, but paise / cents are shown when there are any (₹1,500 · ₹1,500.50): balances and payments
+export function formatMoneyExact(amount: number, currency: string | null) {
+  if (currency === null) return '—'
+  const minor = Math.round(Math.abs(amount) * 100)
+  if (minor % 100 === 0) return formatMoney(amount, currency)
+  const code = normalizeCurrency(currency)
+  const text = new Intl.NumberFormat(LOCALE[code], { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100)
+  return `${amount < 0 ? '-' : ''}${SYMBOL[code]}${text}`
+}
+
 // Short form for stat cards: INR uses L (lakh) / K, the others M / K
 export function formatMoneyCompact(amount: number, currency: string | null) {
   if (currency === null) return '—'

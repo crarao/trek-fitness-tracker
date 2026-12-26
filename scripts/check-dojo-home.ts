@@ -8,7 +8,7 @@ process.env.TZ = 'Asia/Kolkata'
 import {
   batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, notSeen, parentLine,
   lastPresentDates, firstNamesLine, telHref, daysLeft, membershipStatus, type FeeStudent,
-  planEndDate, renewalDraft,
+  planEndDate, renewalDraft, dueSiblings, latestMembership,
 } from '../lib/dojo-home'
 import { type AttendanceRow } from '../lib/attendance'
 
@@ -105,6 +105,17 @@ check('two currencies → two totals', two.totals.byCurrency, [{ currency: 'INR'
 check('call: parent phone in E.164', telHref(fees.dueThisWeek[1]?.phone, 'IN'), 'tel:+919812345678')
 check('call: student phone when no parent', telHref(fees.lapsed[0]?.phone, 'IN'), 'tel:+919900011122')
 check('call: unreadable phone → none', telHref('12', 'IN'), null)
+
+console.log('5b. Balances and brothers / sisters (Payments v1)')
+const part = st('b', 'Bela', '2027-01-14', 4500, { memberships: [{ ...mem('2027-01-14', 4500), id: 'mb' }] })
+const held = st('h', 'Held', '2027-01-14', 4500, { memberships: [{ ...mem('2027-01-14', 4500), id: 'mh' }] })
+const withBalance = feesToCollect({ students: [part, held, students[0]], today: now, baseCurrency: 'INR', country: 'IN', onHold: new Set(['h']), paid: new Map([['mb', 300000]]) })
+check('balance: 4,500 − 3,000; on hold left out', withBalance.balances.filter(b => b.student.id !== 'a').map(b => [b.student.full_name, b.balance.due]), [['Bela', 1500]])
+check('no payments loaded → no balances', feesToCollect({ students: [part], today: now, baseCurrency: 'INR', country: 'IN' }).balances, [])
+check('sibling due too → same sheet', dueSiblings(students[1], students, 'IN', undefined, now).map(s => s.id), ['j'])
+check('sibling on hold → left out', dueSiblings(students[1], students, 'IN', new Set(['j']), now), [])
+check('no parent phone → no siblings', dueSiblings(students[4], students, 'IN', undefined, now), [])
+check('a cancelled period is never the current one', latestMembership([mem('2026-11-16', 1), { ...mem('2026-12-16', 2), start_date: '2026-11-16', cancelled_at: '2026-11-17' }])?.amount_paid, 1)
 
 console.log('6. parentLine')
 check('guardian set', parentLine(st('a', 'Aarav Sharma', null, 0, mother)), 'Mother of Aarav')
