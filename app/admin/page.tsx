@@ -472,7 +472,7 @@ export default function AdminPage() {
   const activeClientCount = clients.filter(c => !c.archived_at && !testCompanyIds.has(c.company_id)).length
 
   const handleLogout = async () => {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/login')
   }
 

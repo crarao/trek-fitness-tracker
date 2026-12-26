@@ -12,8 +12,9 @@ import { supabase } from '@/lib/supabase'
 export default function PageNav({ onNavigate }: { onNavigate?: (go: () => void) => void } = {}) {
   const router = useRouter()
   const go = (move: () => void) => (onNavigate ? onNavigate(move) : move())
+  // scope 'local' = this device only: the default logs the person out on every phone they use
   const logout = async () => {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/login')
   }
   return (

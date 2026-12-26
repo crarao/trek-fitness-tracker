@@ -565,7 +565,7 @@ const handleChangePassword = async () => {
     <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center px-6 text-center" data-testid="page-client-off">
       <p className="text-base font-semibold">{profile?.companies?.name || 'CoachBoard'}</p>
       <p className="text-sm text-gray-400 mt-2">{CLIENT_APP_OFF_MESSAGE}</p>
-      <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+      <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
         className="mt-6 text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-4 py-2 rounded-lg transition">
         Log out
       </button>
@@ -591,7 +591,7 @@ const handleChangePassword = async () => {
               <p className="text-xs text-gray-500">{profile.full_name}</p>
             </div>
           </div>
-          <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+          <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
             className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
             Logout
           </button>
@@ -667,7 +667,7 @@ const handleChangePassword = async () => {
     className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
     Settings
   </button>
-  <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+  <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
     className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
     Logout
   </button>
