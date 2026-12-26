@@ -59,6 +59,8 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('managers-section')).toBeVisible()
     // Header names who is logged in: "<first name> · Owner"
     await expect(page.getByTestId('signed-in-as')).toContainText(/\bOwner$/)
+    // Received this month: payments could be read (Payments v1; the exact total is the card's title)
+    await expect(page.getByTestId('month-card')).toHaveAttribute('title', /₹/)
   })
 
   test('S8 owner pages @smoke', async ({ page }) => {

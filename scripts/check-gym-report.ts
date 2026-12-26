@@ -97,6 +97,13 @@ eq('snapshot usable', [usableSnapshot(r), usableSnapshot({ version: 0, tiles: {}
 // Membership section (live)
 const ms = membershipSection({
   month: '2026-11', today: '2026-12-08', baseCurrency: 'INR', holds: null,
+  // Money received comes from payments (Payments v1), not from the memberships below
+  received: [
+    { id: '1', receipt_id: 'r1', membership_id: 'm1', profile_id: 'a', amount: 2000, currency: 'INR', issued_on: '2026-11-05', plan_type: '1 Month' },
+    { id: '2', receipt_id: 'r1', membership_id: 'm2', profile_id: 'e', amount: 1000, currency: 'INR', issued_on: '2026-11-05', plan_type: '1 Month' }, // archived later: counted
+    { id: '3', receipt_id: 'r2', membership_id: 'm3', profile_id: 'c', amount: 30000, currency: 'AED', issued_on: '2026-11-30', plan_type: '1 Year' },
+    { id: '4', receipt_id: 'r3', membership_id: 'm1', profile_id: 'a', amount: 1000, currency: 'INR', issued_on: '2026-12-01', plan_type: '1 Month' }, // next month
+  ],
   clients: [cl('a'), cl('b'), cl('c'), cl('e', { archived_at: '2026-11-20T05:00:00Z' })],
   memberships: [
     { profile_id: 'a', plan_type: '1 Month', amount_paid: 3000, start_date: '2026-11-05', end_date: '2026-12-04' }, // renewal due
@@ -106,6 +113,7 @@ const ms = membershipSection({
   ],
 })
 eq('collected per currency', ms.collected, [{ currency: 'INR', amount: 3000 }, { currency: 'AED', amount: 30000 }])
+eq('payments counted per receipt', ms.collectedCount, 2)
 eq('overdue', ms.overdue.map(o => [o.id, o.amount]), [['b', 8000]])
 eq('renewals due', ms.renewals.map(o => [o.id, o.endDate]), [['a', '2026-12-04']])
 

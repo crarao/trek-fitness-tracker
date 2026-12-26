@@ -26,9 +26,10 @@ import {
   type FeeStudent, type FeeRow, type BatchState, type StaffName,
   batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, notSeen, lastPresentDates,
   firstNamesLine, telHref, ATTENDANCE_LOOKBACK_DAYS, NOT_SEEN_DAYS,
-  type PaidDraft, PLAN_TYPES, planEndDate, renewalDraft, latestMembership,
+  type BalanceRow,
 } from '@/lib/dojo-home'
 import { type MemberHold, expectedBackText } from '@/lib/holds'
+import BalanceList from '@/app/balance-list'
 
 export type DojoStudent = FeeStudent & {
   created_at: string
@@ -68,13 +69,15 @@ type Props<S extends DojoStudent> = {
   beltRanks?: BeltRank[]             // the gym's belts (certificates nudge: belt passed)
   can?: DojoCan                      // missing = everything (the owner)
   leadSummary: LeadSummary | null
-  monthByCurrency: { currency: string; amount: number }[]
+  monthByCurrency: { currency: string; amount: number }[] | null   // money received this month; null = couldn't be read
   reminderUrl: (s: S) => string | null   // exactly the link the row's Remind / Send reminder opens (null = opens the student)
   holdMap?: Record<string, MemberHold> | null       // open holds by student (lib/holds.ts); null = table not there yet
   allHolds?: Record<string, MemberHold[]> | null    // every hold by student (Not seen skips days on hold)
   onAddStudent: () => void
-  // Mark paid (Fees card): saves one new membership per student, like Renew on the student page; true = saved
-  onMarkPaid: (items: { student: S; draft: PaidDraft }[]) => Promise<boolean>
+  // Fees card → Paid: page.tsx opens the shared Paid sheet (app/paid-sheet.tsx) for the row's students, or for one balance
+  paidByPeriod?: Map<string, number> | null   // received per fee period; null = not loaded / no money: no balances shown
+  onMarkPaid: (students: S[]) => void
+  onCollectBalance: (row: BalanceRow<S>) => void
   onOpenClient: (id: string) => void
   onShowTab: (tab: 'expiring' | 'expired' | 'on_hold') => void
   onLogout: () => void
@@ -233,7 +236,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
 
   // ---- 2. Fees ----
   const onHoldIds = new Set(Object.keys(p.holdMap || {}))
-  const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country, onHold: onHoldIds })
+  const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country, onHold: onHoldIds, paid: can.money ? p.paidByPeriod : null })
 
   // ---- 3. Needs attention ----
   const notSeenRows = presence ? notSeen({ students, lastPresentByStudent: presence.last, attendanceSince: presence.since, today: todayIso, holds: p.allHolds || {} }) : []
@@ -282,29 +285,6 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
 
   const money = (amount: number, cur: string | null) => formatMoney(amount, p.currency === null ? null : (cur || p.currency))
 
-  // ---- Mark paid sheet: one row per student in the family row (siblings ticked together) ----
-  const [paying, setPaying] = useState<FeeRow<S> | null>(null)
-  const [paidDrafts, setPaidDrafts] = useState<Record<string, PaidDraft & { on: boolean }>>({})
-  const [savingPaid, setSavingPaid] = useState(false)
-  const openPaid = (r: FeeRow<S>) => {
-    const today = new Date()
-    setPaidDrafts(Object.fromEntries(r.students.map(s => [s.id, { ...renewalDraft(latestMembership(s.memberships || []), today), on: true }])))
-    setPaying(r)
-  }
-  const setDraft = (id: string, patch: Partial<PaidDraft & { on: boolean }>) => setPaidDrafts(d => {
-    const next = { ...d[id], ...patch }
-    if (patch.plan_type || patch.start_date) next.end_date = planEndDate(next.start_date, next.plan_type)
-    return { ...d, [id]: next }
-  })
-  const paidPicked = paying ? paying.students.filter(s => paidDrafts[s.id]?.on) : []
-  const savePaid = async () => {
-    if (!paying || !paidPicked.length || savingPaid) return
-    setSavingPaid(true)
-    const ok = await p.onMarkPaid(paidPicked.map(s => ({ student: s, draft: paidDrafts[s.id] })))
-    setSavingPaid(false)
-    if (ok) setPaying(null)
-  }
-
   const feeRow = (r: FeeRow<S>, kind: 'due' | 'lapsed') => {
     const first = r.students[0]
     const sub = [r.line, can.money ? money(r.amount, r.currency) : '',
@@ -322,7 +302,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
           </span>
         </button>
         {can.members && (
-        <button type="button" data-testid="fee-mark-paid" onClick={() => openPaid(r)} aria-label={`Mark ${r.name}'s fee paid`}
+        <button type="button" data-testid="fee-mark-paid" onClick={() => p.onMarkPaid(r.students)} aria-label={`Mark ${r.name}'s fee paid`}
           className="h-11 px-3 flex-shrink-0 rounded-xl border border-gray-700 text-xs font-semibold text-gray-200 hover:bg-gray-800">
           Paid
         </button>
@@ -474,7 +454,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
           {can.fees !== false && <div className="px-4 sm:px-8 pt-3">
             <div className={card}>
               <h2 className="text-sm font-semibold text-white">Fees to collect</h2>
-              {fees.dueThisWeek.length === 0 && fees.lapsed.length === 0 ? (
+              {fees.dueThisWeek.length === 0 && fees.lapsed.length === 0 && fees.balances.length === 0 ? (
                 <p className="text-sm text-gray-400 mt-1">All fees are up to date.</p>
               ) : (
                 <>
@@ -500,6 +480,13 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                       {fees.lapsed.length > 3 && (
                         <button type="button" onClick={() => showTab('expired')} className={linkBtn}>+ {fees.lapsed.length - 3} more lapsed · see Expired</button>
                       )}
+                    </div>
+                  )}
+                  {fees.balances.length > 0 && (
+                    <div className="mt-3" data-testid="fees-balances">
+                      <p className="text-xs text-gray-500 uppercase tracking-wider">Balances · {fees.balances.length}</p>
+                      <BalanceList rows={fees.balances} country={p.country} currency={p.currency} onOpen={p.onOpenClient}
+                        onCollect={can.members ? p.onCollectBalance : undefined} />
                     </div>
                   )}
                 </>
@@ -628,7 +615,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       {/* 5. Month line */}
       <div className="px-4 sm:px-8 pb-2 text-center text-xs text-gray-500 space-y-1">
         <p>
-          {formatDate(now, p.country, 'monthLong')} so far{can.money ? <>: {formatMoneyByCurrency(p.monthByCurrency, p.currency)} collected</> : ''}
+          {formatDate(now, p.country, 'monthLong')} so far{can.money ? <>: {p.monthByCurrency ? `${formatMoneyByCurrency(p.monthByCurrency, p.currency)} collected` : p.loading ? '…' : 'payments couldn’t be loaded'}</> : ''}
           {p.leadSummary && <> · {p.leadSummary.joinedThisMonth} {p.leadSummary.joinedThisMonth === 1 ? 'enquiry' : 'enquiries'} joined · {p.leadSummary.lostThisMonth} lost</>}
           {heldThisMonth > 0 && <span data-testid="month-on-hold"> · On hold this month: {heldThisMonth} {heldThisMonth === 1 ? one : many}</span>}
         </p>
@@ -659,71 +646,6 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
             </button>
           </div>
           {p.manage.settingsOpen && p.manage.settings}
-        </div>
-      )}
-
-      {/* Mark paid sheet (Fees card → Paid): closes on Cancel or a tap outside */}
-      {paying && (
-        <div className="fixed inset-0 z-40 bg-black/60 flex items-end justify-center" onClick={() => !savingPaid && setPaying(null)}>
-          <div role="dialog" aria-modal="true" aria-label="Fee received" data-testid="mark-paid-sheet"
-            onClick={e => e.stopPropagation()}
-            className="w-full max-w-lg bg-gray-900 border-t border-gray-700 rounded-t-2xl px-4 pt-4 pb-6 max-h-[85vh] overflow-y-auto">
-            <h2 className="text-base font-semibold text-white">Fee received</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{paying.line || paying.name} · saved as a new payment, history kept</p>
-            <ul className="mt-3 space-y-3">
-              {paying.students.map(s => {
-                const d = paidDrafts[s.id]
-                if (!d) return null
-                return (
-                  <li key={s.id} className={`rounded-xl border p-3 ${d.on ? 'border-gray-700' : 'border-gray-800 opacity-60'}`}>
-                    {paying.students.length > 1 ? (
-                      <label className="flex items-center gap-2 text-sm text-white">
-                        <input type="checkbox" checked={d.on} onChange={e => setDraft(s.id, { on: e.target.checked })} className="w-5 h-5 accent-orange-500" />
-                        {s.full_name}
-                      </label>
-                    ) : <p className="text-sm text-white">{s.full_name}</p>}
-                    <div className="grid grid-cols-2 gap-2 mt-2">
-                      <label className="text-xs text-gray-400">Plan
-                        <select value={d.plan_type} disabled={!d.on} onChange={e => setDraft(s.id, { plan_type: e.target.value })}
-                          className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white">
-                          {PLAN_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                      </label>
-                      <label className="text-xs text-gray-400">Amount
-                        <input type="number" inputMode="decimal" min="0" value={d.amount} disabled={!d.on}
-                          onChange={e => setDraft(s.id, { amount: e.target.value })}
-                          className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
-                      </label>
-                    </div>
-                    {/* Paid from (13 Dec): picked, e.g. back to the day the old fee ended; the end follows the plan */}
-                    <label className="block text-xs text-gray-400 mt-2">Paid from
-                      <input type="date" value={d.start_date} disabled={!d.on} data-testid="paid-from" aria-label="Paid from"
-                        onChange={e => { if (e.target.value) setDraft(s.id, { start_date: e.target.value }) }}
-                        className="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-2 text-sm text-white" />
-                    </label>
-                    <p className="text-xs text-gray-400 mt-2">Paid for {formatDate(d.start_date, p.country, 'dayMonth')} → {formatDate(d.end_date, p.country, 'medium')}</p>
-                    {(() => {
-                      // The last fee's end, so a late payer can be paid from the day it ended
-                      const last = latestMembership(s.memberships || [])?.end_date?.slice(0, 10)
-                      return last && last !== d.start_date
-                        ? <p className="text-xs text-gray-500 mt-1">Last fee ended {formatDate(last, p.country, 'medium')}
-                            {d.on && <button type="button" onClick={() => setDraft(s.id, { start_date: last })}
-                              className="ml-2 text-orange-400 underline underline-offset-2">Pay from then</button>}</p>
-                        : null
-                    })()}
-                  </li>
-                )
-              })}
-            </ul>
-            <div className="flex gap-2 mt-4">
-              <button type="button" onClick={() => setPaying(null)} disabled={savingPaid}
-                className="flex-1 min-h-[44px] rounded-xl border border-gray-700 text-sm text-gray-300">Cancel</button>
-              <button type="button" data-testid="mark-paid-save" onClick={savePaid} disabled={savingPaid || !paidPicked.length}
-                className="flex-1 min-h-[44px] rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-sm font-semibold text-white">
-                {savingPaid ? 'Saving…' : paidPicked.length > 1 ? `Save ${paidPicked.length} payments` : 'Save payment'}
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

@@ -177,6 +177,7 @@ const [profileMessage, setProfileMessage] = useState('')
         .from('memberships')
         .select('*') // * so the payment's currency is read once db/2026-11-01-multi-country.md has run
         .eq('profile_id', user.id)
+        .is('cancelled_at', null)
         .order('start_date', { ascending: false })
         .limit(1)
       setMembership(ms?.[0] ?? null)
@@ -603,8 +604,8 @@ const handleChangePassword = async () => {
               <>
                 <p className="text-lg font-semibold">{membership.plan_type}</p>
                 {Number(membership.amount_paid) > 0 && (
-                  // In the currency it was paid in (gym's currency for older entries)
-                  <p className="text-sm text-gray-400">{formatMoney(Number(membership.amount_paid), membership.currency || profile.companies?.currency || 'INR')}</p>
+                  // The fee, not what was paid (a part of it may still be due; clients can't read receipts)
+                  <p className="text-sm text-gray-400">Fee: {formatMoney(Number(membership.amount_paid), membership.currency || profile.companies?.currency || 'INR')}</p>
                 )}
                 <p className="text-sm text-gray-400 mt-1">
                   {formatDate(membership.start_date, country, 'medium')} → {formatDate(membership.end_date, country, 'medium')}

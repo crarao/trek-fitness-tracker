@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadGymStaff } from './gym-staff'
 import { loadHolds } from './holds'
+import { loadPayLines } from './payments-load'
 import { EXERCISE_LOG_COLUMNS } from './exercise-logs'
 import {
   buildGymReport, membershipSection, monthRange, prevMonth, asOfDay, activeOn,
@@ -92,10 +93,12 @@ export async function computeMembershipSection(db: SupabaseClient, opts: {
   companyId: string; month: string; today: string; baseCurrency: string
 }): Promise<MembershipSection> {
   const asOf = asOfDay(opts.month, opts.today)
-  const [clients, memberships, holds] = await Promise.all([
+  const [clients, memberships, holds, received] = await Promise.all([
     readAll<ReportClient>(() => db.from('profiles').select('*').eq('company_id', opts.companyId).eq('role', 'client').order('id')),
     readAll<ReportMembership>(() => db.from('memberships').select('*').eq('company_id', opts.companyId).order('id')),
     loadHolds(db, opts.companyId, { from: asOf, to: asOf }),
+    loadPayLines(db, { companyId: opts.companyId }),
   ])
-  return membershipSection({ month: opts.month, today: opts.today, clients, memberships, baseCurrency: opts.baseCurrency, holds })
+  if (!received) throw new Error('Payments couldn’t be loaded')
+  return membershipSection({ month: opts.month, today: opts.today, clients, memberships, received, baseCurrency: opts.baseCurrency, holds })
 }

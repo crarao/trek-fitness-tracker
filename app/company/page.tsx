@@ -9,7 +9,7 @@ import { thisWeekMonday } from '@/lib/calories'
 import { activityText } from '@/lib/activities'
 import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
-import { formatMoney, formatMoneyCompact, currencySymbol, groupByCurrency, formatMoneyByCurrency, normalizeCurrency, CURRENCIES } from '@/lib/currency'
+import { formatMoney, formatMoneyExact, formatMoneyCompact, currencySymbol, groupByCurrency, formatMoneyByCurrency, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, loginMethod, phonePlaceholder, daysUntil, localDateIso, parseDate } from '@/lib/locale'
 import { paymentBanner } from '@/lib/subscription-payments'
 import { type PhoneCountry, validLocalDigits, clientPhoneValue, displayPhone, splitE164, staffLogin, isPhoneLogin, phoneHint, shownEmail, normalizeUsername, usernameProblem, usernameEmail, usernameOf } from '@/lib/phone'
@@ -29,7 +29,13 @@ import BeltChip from '@/app/belt-chip'
 import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from '@/lib/guardian'
 import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
-import { latestMembership, daysLeft, membershipStatus, type PaidDraft } from '@/lib/dojo-home'
+import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings } from '@/lib/dojo-home'
+import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount } from '@/lib/payments'
+import { loadPayLines, recordPayment, usedReference, newRequestId } from '@/lib/payments-load'
+import PaidSheet, { type PaidSheetFor } from '@/app/paid-sheet'
+import PaymentFields, { type PaymentFieldsValue, UsedRefWarning, lastMode, rememberMode } from '@/app/payment-fields'
+import BalanceList from '@/app/balance-list'
+import { localNow } from '@/lib/staff-attendance'
 import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
 import ManagersSection from './managers-section'
@@ -234,6 +240,12 @@ export default function CompanyAdminPage() {
   })
   // "Convert to member" from the Leads page (/company?fromLead=<id>): the enquiry the Add Member form was prefilled from
   const [fromLead, setFromLead] = useState<{ id: string; name: string; source: string | null } | null>(null)
+  // Payment on the Add form (Payments v1, #139). paying null = the full amount
+  const [addPay, setAddPay] = useState<PaymentFieldsValue & { notPaid: boolean; paying: string | null }>({ notPaid: false, paying: null, paidOn: '', mode: '', ref: '' })
+  const [addRefUsed, setAddRefUsed] = useState<{ receipt_no: string; issued_on: string } | null>(null)
+  // Money received (receipts that aren't void, people archived later included); null = not loaded, or no money switch
+  const [payments, setPayments] = useState<PayLine[] | null>(null)
+  const [paidTarget, setPaidTarget] = useState<PaidSheetFor | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [showSettings, setShowSettings] = useState(false)
@@ -492,7 +504,7 @@ export default function CompanyAdminPage() {
   // rpc('gym_membership_status'), supabase/migrations/20261208120000_manager_permissions.sql). amount_paid is then null.
   const loadMembershipRows = async (cId: string): Promise<{ data: any[] | null; error: unknown }> => {
     if (!feesRef.current) return { data: [], error: null } // fees off: no memberships anywhere (the database gives none either)
-    if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId) // * so memberships.currency is read once it exists
+    if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId).is('cancelled_at', null) // * so memberships.currency is read once it exists
     const { data, error } = await supabase.rpc('gym_membership_status')
     return { data: ((data || []) as object[]).map(m => ({ ...m, amount_paid: null })), error }
   }
@@ -503,6 +515,7 @@ export default function CompanyAdminPage() {
       { count: archivedTotal },
       { data: memberships, error: membershipsError },
       holdsNow,
+      paymentsNow,
     ] = await Promise.all([
       supabase
         .from('profiles')
@@ -519,6 +532,7 @@ export default function CompanyAdminPage() {
         .not('archived_at', 'is', null),
       loadMembershipRows(cId),
       loadHolds(supabase, cId),
+      feesRef.current && moneyRef.current ? loadPayLines(supabase, { companyId: cId }) : null,
     ])
 
     if (membershipsError) console.error('Memberships fetch error:', membershipsError)
@@ -528,6 +542,7 @@ export default function CompanyAdminPage() {
       memberships: (memberships || []).filter((m: any) => m.profile_id === p.id)
     }))
 
+    setPayments(paymentsNow)
     setAllHolds(holdsNow)
     setHoldMap(holdsNow ? Object.fromEntries(Object.entries(holdsNow).flatMap(([id, hs]) => { const o = openHoldOf(hs); return o ? [[id, o]] : [] })) : null)
     setClients(withMemberships(profiles || []))
@@ -818,6 +833,18 @@ export default function CompanyAdminPage() {
   // Belt since: the membership start date until changed (a past member: the joined date)
   const newClientBeltSince = () => newClient.belt_since ?? (newClientPast() ? newClientJoined() : newClient.start_date)
 
+  const companyToday = localNow(normalizeCountry(country)).date   // the company's date: payments, revenue
+  // The Add form's fee and payment (Payments v1, #139). No amount = a ₹0 fee, nothing due (as before)
+  const addPayment = (profileId = ''): PayDraft => {
+    const price = newClient.amount_paid.trim() || '0'
+    return {
+      lines: [{ profile_id: profileId, plan_type: newClient.plan_type, start_date: newClient.start_date, end_date: newClient.end_date,
+        price, paying: addPay.notPaid ? '0' : addPay.paying ?? price }],
+      currency: currencyColumns ? newClientPlace().currency : null,
+      paidOn: addPay.paidOn || companyToday, mode: addPay.mode || defaultMode(country, lastMode()), ref: addPay.ref,
+    }
+  }
+
   const handleCreateClient = async () => {
     setSaving(true)
     setMessage('')
@@ -844,6 +871,26 @@ export default function CompanyAdminPage() {
       setMessage(`Error: Enter the parent's phone (${phoneHint(newClientParentCountry())})`)
       setSaving(false)
       return
+    }
+
+    // The payment is checked before the person is created
+    const payment = !past && feesRef.current ? addPayment() : null
+    if (payment) {
+      const problem = addPay.notPaid && !newClient.amount_paid.trim() ? 'Enter the amount that is due' : paymentProblem(payment, companyToday)
+      if (problem) {
+        setMessage('Error: ' + problem)
+        setSaving(false)
+        return
+      }
+      if (!addRefUsed && payingTotal(payment.lines) > 0 && payment.mode !== 'cash') {
+        const used = await usedReference(supabase, payment.ref)
+        if (used) {
+          setAddRefUsed(used)
+          setMessage('')
+          setSaving(false)
+          return
+        }
+      }
     }
 
     // Limits count active members only: a past member (created archived) doesn't need a free place
@@ -955,24 +1002,13 @@ export default function CompanyAdminPage() {
       return
     }
 
-    let membershipSaved = true
-    if (past) {
-      // Past member: no fee plan
-    } else if (!feesRef.current) {
-      // Fees off: no fee plan, and nothing missing
-    } else if (newClient.plan_type && newClient.start_date && newClient.end_date) {
-      const { error: mError } = await supabase.from('memberships').insert({
-        profile_id: result.userId,
-        company_id: companyId,
-        plan_type: newClient.plan_type,
-        amount_paid: parseFloat(newClient.amount_paid) || 0,
-        start_date: newClient.start_date,
-        end_date: newClient.end_date,
-        ...(currencyColumns ? { currency: place.currency } : {})
-      })
-      if (mError) { console.error('Membership insert error:', mError); membershipSaved = false }
-    } else {
-      membershipSaved = false
+    // '' = saved (or nothing to save: past member, fees off)
+    let paymentNote = ''
+    if (payment) {
+      const result2 = await recordPayment(supabase, paymentPayload(newRequestId(), { ...payment, lines: addPayment(result.userId).lines }))
+      if (result2.status === 'saved') { if (payingTotal(payment.lines) > 0) rememberMode(payment.mode) }
+      else if (result2.status === 'refused') paymentNote = `the fee wasn't saved: ${result2.message}. Open them → ⋯ → Take payment`
+      else paymentNote = 'no answer came back for the fee. Open them and check before taking the payment again'
     }
 
     // Success shows as the green pop-up below; the form's message line is cleared so it isn't still there next time
@@ -990,12 +1026,11 @@ export default function CompanyAdminPage() {
       setFromLead(null)
     } else if (past) {
       showToast(`Past ${mw.one.toLowerCase()} added ✓ · in Archived`)
-    } else if (!membershipSaved) {
-      // Added, but no membership: the list shows "No plan" until one is added (open them → Add membership)
-      showToast(`${mw.one} added, but the membership wasn't saved. Open them → ⋯ → Edit → Add membership`, 'error')
-    } else {
+    } else if (!paymentNote) {
       showToast(`${mw.one} added ✓`)
     }
+    // Added, but no fee: the list shows "No plan" until one is saved
+    if (paymentNote) showToast(`${mw.one} added, but ${paymentNote}`, 'error')
     if (result.warning) showToast(`${mw.one} added. ${result.warning}`, 'error')
     setNewClient({
       full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
@@ -1009,6 +1044,8 @@ export default function CompanyAdminPage() {
       rank_id: '', belt_since: null,
       joined_on: null, date_of_birth: '', past: false, left_on: '',
     })
+    setAddPay({ notPaid: false, paying: null, paidOn: '', mode: '', ref: '' })
+    setAddRefUsed(null)
     setShowForm(false)
     setSaving(false)
     fetchClients(companyId!)
@@ -1044,28 +1081,16 @@ export default function CompanyAdminPage() {
     : []
   const dojoPending = dojo && !batchesChecked
 
+  // ---- Payments (#139): the shared Paid sheet for one person, plus brothers / sisters whose fee is due too ----
+  const holdIds = new Set(onHoldClients.map(c => c.id))
+  const openPaid = (people: Client[]) => {
+    const extra = dueSiblings(people[0], clients, country, holdIds).filter(s => !people.some(p => p.id === s.id))
+    setPaidTarget({ people: [...people, ...extra] })
+  }
+  const paidMap = payments ? paidByPeriod(payments) : null
+
   // The WhatsApp link a row's Remind / Send reminder opens (null = the button opens the member instead).
   // One rule for the table and the dojo home's Fees card, so both open the same message and number.
-  // Dojo home → Fees card → Paid (15 Nov): one new memberships row per student, the same insert as Renew on the
-  // student page (history kept; currency carried from the latest payment once the currency column exists)
-  const markFeesPaid = async (items: { student: Client; draft: PaidDraft }[]): Promise<boolean> => {
-    if (!companyId || !items.length) return false
-    const rows = items.map(({ student, draft }) => ({
-      profile_id: student.id,
-      company_id: companyId,
-      plan_type: draft.plan_type,
-      amount_paid: parseFloat(draft.amount) || 0,
-      start_date: draft.start_date,
-      end_date: draft.end_date,
-      ...(currencyColumns ? { currency: draft.currency || currency || undefined } : {})
-    }))
-    const { error } = await supabase.from('memberships').insert(rows)
-    if (error) { showToast('Could not save the payment: ' + error.message, 'error'); return false }
-    showToast(items.length > 1 ? `${items.length} payments saved ✓` : `Payment saved ✓ ${items[0].student.full_name.split(' ')[0]} paid till ${formatDate(items[0].draft.end_date, country, 'medium')}`)
-    await fetchClients(companyId)
-    return true
-  }
-
   const reminderUrl = (client: Client): string | null => {
     const m = latestMembership(client.memberships)
     const status = statusOf(client)
@@ -1115,49 +1140,42 @@ export default function CompanyAdminPage() {
   const expiringSoonByCurrency = byCurrency(expiringSoonMemberships)
   const expiringSoonRevenue = expiringSoonMemberships.reduce((sum, m) => sum + amountOf(m), 0)
 
-  const allMemberships = clients.flatMap(c => c.memberships)
+  // Money received (Payments v1, #139): non-void receipts by the day they were paid, archived people included. The monthly
+  // report adds up with the same helper (lib/payments.ts receivedIn). Fees before receipts count on their start date.
   const now = new Date()
-  const thisMonth = now.getMonth()
-  const thisYear = now.getFullYear()
-  const lastMonth = thisMonth === 0 ? 11 : thisMonth - 1
-  const lastMonthYear = thisMonth === 0 ? thisYear - 1 : thisYear
-
-  const thisMonthMemberships = allMemberships
-    .filter(m => { const d = new Date(m.start_date); return d.getMonth() === thisMonth && d.getFullYear() === thisYear })
-  const thisMonthRevenue = thisMonthMemberships.reduce((sum, m) => sum + amountOf(m), 0)
-  const thisMonthByCurrency = byCurrency(thisMonthMemberships)
-
-  const lastMonthMemberships = allMemberships
-    .filter(m => { const d = new Date(m.start_date); return d.getMonth() === lastMonth && d.getFullYear() === lastMonthYear })
-  const lastMonthRevenue = lastMonthMemberships.reduce((sum, m) => sum + amountOf(m), 0)
+  const received = payments ?? []
+  const monthReceived = (back: number) => {
+    const { from, to } = monthSpan(companyToday, back)
+    return receivedIn(received, from, to, currency)
+  }
+  const totalOf = (groups: { amount: number }[]) => groups.reduce((sum, g) => sum + g.amount, 0)
+  const thisMonthReceived = monthReceived(0)
+  const thisMonthByCurrency = thisMonthReceived.byCurrency
+  const thisMonthRevenue = totalOf(thisMonthByCurrency)
+  const lastMonthReceived = monthReceived(1)
+  const lastMonthRevenue = totalOf(lastMonthReceived.byCurrency)
 
   // % vs last month only when both months are in the same single currency (amounts in different currencies don't add up)
-  const twoMonthCurrency = singleCurrency(byCurrency([...thisMonthMemberships, ...lastMonthMemberships]))
+  const twoMonthCurrency = singleCurrency(sumLines([...thisMonthReceived.lines, ...lastMonthReceived.lines], currency))
   const revenueChange = lastMonthRevenue === 0 || twoMonthCurrency === null ? null : Math.round(((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 100)
 
   const monthlyRevenueTrend = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1)
-    const m = d.getMonth()
-    const y = d.getFullYear()
-    const mems = allMemberships
-      .filter(mem => { const md = new Date(mem.start_date); return md.getMonth() === m && md.getFullYear() === y })
-    const revenue = mems.reduce((sum, mem) => sum + amountOf(mem), 0)
-    return { label: formatDate(d, country, 'month'), revenue, groups: byCurrency(mems), mems, isCurrentMonth: i === 5 }
+    const { byCurrency: groups, lines } = monthReceived(5 - i)
+    return { label: formatDate(monthSpan(companyToday, 5 - i).from, country, 'month'), revenue: totalOf(groups), groups, lines, isCurrentMonth: i === 5 }
   })
   // One currency across the 6 months: bars as before. Several: each month's amounts per currency, no bars.
-  const trendCurrency = singleCurrency(byCurrency(monthlyRevenueTrend.flatMap(t => t.mems)))
+  const trendCurrency = singleCurrency(sumLines(monthlyRevenueTrend.flatMap(t => t.lines), currency))
   const maxMonthlyRevenue = Math.max(...monthlyRevenueTrend.map(m => m.revenue), 1)
 
   const planColors: Record<string, string> = {
     '1 Month': 'bg-blue-500', '3 Months': 'bg-teal-500',
     '6 Months': 'bg-green-500', '1 Year': 'bg-emerald-400'
   }
-  const thisMonthByPlan = ['1 Month', '3 Months', '6 Months', '1 Year'].map(plan => {
-    const mems = allMemberships.filter(m => {
-      const d = new Date(m.start_date)
-      return d.getMonth() === thisMonth && d.getFullYear() === thisYear && m.plan_type === plan
-    })
-    return { plan, revenue: mems.reduce((sum, m) => sum + amountOf(m), 0), groups: byCurrency(mems), count: mems.length }
+  const PLANS = ['1 Month', '3 Months', '6 Months', '1 Year']
+  const thisMonthByPlan = [...PLANS, 'Other'].map(plan => {
+    const lines = thisMonthReceived.lines.filter(l => (PLANS.includes(l.plan_type || '') ? l.plan_type : 'Other') === plan)
+    const groups = sumLines(lines, currency)
+    return { plan, revenue: totalOf(groups), groups, count: lines.length }
   }).filter(p => p.revenue > 0)
   const thisMonthCurrency = singleCurrency(thisMonthByCurrency)
   const thisMonthCount = thisMonthByPlan.reduce((sum, p) => sum + p.count, 0)
@@ -1400,14 +1418,16 @@ export default function CompanyAdminPage() {
     </>
   )
   const thisMonthCard = (
-        <div
+        <div data-testid="month-card" title={payments ? formatMoneyByCurrency(thisMonthByCurrency, currency) : undefined}
           className={`bg-gray-900 border rounded-2xl p-4 cursor-pointer select-none transition ${showRevenueDrillIn ? 'border-green-700' : 'border-green-900/50'}`}
           onClick={() => setShowRevenueDrillIn(!showRevenueDrillIn)}>
           <div className="flex justify-between items-start">
-            <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">This Month</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Received this month</p>
             <span className={`text-gray-500 text-sm transition-transform inline-block ${showRevenueDrillIn ? 'rotate-180' : ''}`}>▾</span>
           </div>
-          {thisMonthCurrency !== null ? (
+          {!payments ? (
+            <p className="text-xs text-gray-500">{loading ? 'Loading…' : 'Payments couldn’t be loaded. Refresh to try again.'}</p>
+          ) : thisMonthCurrency !== null ? (
             <p className="text-3xl font-bold text-green-400">
               {formatMoneyCompact(thisMonthRevenue, currency === null ? null : thisMonthCurrency)}
             </p>
@@ -1433,6 +1453,7 @@ export default function CompanyAdminPage() {
   const revenueDrillIn = (
         <div className="px-4 sm:px-8 pt-3">
           <div className="bg-gray-900 border border-green-900/30 rounded-2xl p-5 space-y-5">
+            {!payments && !loading && <p className="text-xs text-red-300">Payments couldn’t be loaded. Refresh to try again.</p>}
 
             {/* By plan type */}
             {thisMonthByPlan.length > 0 ? (
@@ -1450,7 +1471,7 @@ export default function CompanyAdminPage() {
                       <div key={plan} className="flex items-center gap-3">
                         <p className="text-xs text-gray-400 w-20 flex-shrink-0">{plan}</p>
                         <div className="flex-1 bg-gray-800 rounded-full h-2">
-                          <div className={`h-2 rounded-full ${planColors[plan]}`} style={{ width: `${pct}%` }} />
+                          <div className={`h-2 rounded-full ${planColors[plan] || 'bg-gray-500'}`} style={{ width: `${pct}%` }} />
                         </div>
                         <p className={`text-xs text-gray-400 text-right flex-shrink-0 ${groups.length > 1 ? 'w-40' : 'w-28'}`}>
                           {groups.length > 1 ? formatMoneyByCurrency(groups, currency) : formatMoney(revenue, currency === null ? null : singleCurrency(groups))} <span className="text-gray-600">({count})</span>
@@ -1461,7 +1482,7 @@ export default function CompanyAdminPage() {
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-gray-600">No revenue recorded this month yet.</p>
+              <p className="text-xs text-gray-600">No payments received this month yet.</p>
             )}
 
             {/* Monthly trend */}
@@ -1874,7 +1895,7 @@ export default function CompanyAdminPage() {
                 <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-800">
                   <th className="px-4 sm:px-6 py-3 text-left font-medium">{mw.one}</th>
                   {fees && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Plan</th>}
-                  {canFees && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Paid</th>}
+                  {canFees && <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Fee</th>}
                   {fees && <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Start → End</th>}
                   <th className="hidden sm:table-cell px-4 py-3 text-left font-medium">Status</th>
                   {fees && <th className="hidden lg:table-cell px-4 py-3 text-left font-medium">Days Left</th>}
@@ -1942,6 +1963,9 @@ export default function CompanyAdminPage() {
                               {beltsOn && attendanceMode && <BeltChip rank={beltById[client.current_rank_id || '']} dotOnly />}
                               <p className="font-medium text-white text-sm">{client.full_name}</p>
                               {beltsOn && !attendanceMode && <BeltChip rank={beltById[client.current_rank_id || '']} showNone={activeFilter !== 'archived'} />}
+                              {canFees && activeFilter !== 'archived' && balancesOf(client.memberships, paidMap).length > 0 && (
+                                <span data-testid="row-balance" className="text-[10px] font-medium bg-amber-950 text-amber-300 border border-amber-800 px-1.5 py-0.5 rounded-full leading-none">Balance</span>
+                              )}
                               {client.client_type === 'pt' && !dojo && (
                                 <span className="text-xs bg-purple-900/50 text-purple-400 border border-purple-800 px-1.5 py-0.5 rounded-full leading-none">PT</span>
                               )}
@@ -2059,11 +2083,20 @@ export default function CompanyAdminPage() {
                             Restore
                           </button>
                         ) : (
+                          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
+                          {/* Paid: a due, expired or first fee (Payments v1, #139) */}
+                          {fees && can('members') && ['expiring', 'expired', 'none'].includes(status) && (
+                            <button type="button" data-testid="row-paid" onClick={() => openPaid([client])} aria-label={`Fee received from ${client.full_name}`}
+                              className="text-xs px-3 py-1.5 rounded-lg border border-gray-600 text-gray-200 hover:bg-gray-800 transition font-medium">
+                              Paid
+                            </button>
+                          )}
                           <button
                             onClick={handleAction}
                             className={`text-xs px-3 py-1.5 rounded-lg border transition font-medium ${fee ? 'border-green-700 text-green-400 hover:bg-green-900/30' : actionStyle.cls}`}>
                             {fee ? 'Send reminder' : actionStyle.label}
                           </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -2187,6 +2220,12 @@ export default function CompanyAdminPage() {
         </div>
       )}
 
+      {paidTarget && (
+        <PaidSheet target={paidTarget} country={country} currency={currency} allowedCurrencies={multiCountry ? allowedCurrencies : []}
+          onClose={maybeSaved => { setPaidTarget(null); if (maybeSaved && companyId) fetchClients(companyId) }}
+          onSaved={(_, info) => { setPaidTarget(null); showToast(info.text); if (companyId) fetchClients(companyId) }} />
+      )}
+
       {confirmBox && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/70 px-5" role="dialog" aria-modal="true">
           <div className="w-full max-w-sm bg-gray-900 border border-gray-700 rounded-2xl p-6">
@@ -2218,11 +2257,13 @@ export default function CompanyAdminPage() {
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn} beltRanks={beltRanks}
           can={{ money: canFees, fees, members: can('members'), leads: can('leads'), training: can('training') }}
-          leadSummary={leadStats?.summary ?? null} monthByCurrency={thisMonthByCurrency}
+          leadSummary={leadStats?.summary ?? null} monthByCurrency={payments ? thisMonthByCurrency : null}
           reminderUrl={reminderUrl}
           holdMap={holdMap}
           allHolds={allHolds}
-          onMarkPaid={markFeesPaid}
+          paidByPeriod={paidMap}
+          onMarkPaid={openPaid}
+          onCollectBalance={row => setPaidTarget({ person: row.student, balance: row.balance })}
           onAddStudent={() => { setShowForm(!showForm); setFromLead(null); setMessage('') }}
           onOpenClient={id => openClient(id)}
           onShowTab={tab => setActiveFilter(tab)}
@@ -2342,6 +2383,20 @@ export default function CompanyAdminPage() {
         </>}
         {canFees && thisMonthCard}
       </div>
+
+      {/* Balances still to pay (Payments v1, #139); the dojo home lists them in Fees to collect */}
+      {canFees && (() => {
+        const rows = balanceRows(clients, paidMap, holdIds)
+        return rows.length === 0 ? null : (
+          <div className="px-4 sm:px-8 pt-3">
+            <div data-testid="balances-card" className="bg-gray-900 border border-amber-900/50 rounded-2xl p-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">Balances due · {rows.length}</p>
+              <BalanceList rows={rows} country={country} currency={currency} onOpen={id => openClient(id)}
+                onCollect={can('members') ? row => setPaidTarget({ person: row.student, balance: row.balance }) : undefined} />
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Revenue drill-in, with the plan breakdown under it (was its own card further down) */}
       {showRevenueDrillIn && canFees && <>{revenueDrillIn}{planBreakdown}</>}
@@ -3068,7 +3123,7 @@ export default function CompanyAdminPage() {
                       className="w-full min-w-0 bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600" />
                   </div>
                 ) : (
-                  <input type="number" placeholder={currency ? `Amount paid (${currencySymbol(currency)})` : 'Amount paid'}
+                  <input type="number" placeholder={currency ? `Amount (${currencySymbol(currency)})` : 'Amount'}
                     value={newClient.amount_paid}
                     onChange={e => setNewClient({ ...newClient, amount_paid: e.target.value })}
                     className="bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-white border border-gray-700 text-sm placeholder-gray-600" />
@@ -3094,6 +3149,38 @@ export default function CompanyAdminPage() {
                   </p>
                 )}
                 </>)}
+                {!newClientPast() && fees && (() => {
+                  const payment = addPayment()
+                  const price = parseAmount(newClient.amount_paid), now = parseAmount(payment.lines[0].paying)
+                  const cur = multiCountry ? newClientPlace().currency : currency
+                  return (
+                    <div className="col-span-2 border border-gray-800 rounded-lg p-3 space-y-3" data-testid="add-payment">
+                      <div className="flex gap-1.5" role="group" aria-label="Payment">
+                        {[false, true].map(notPaid => (
+                          <button key={String(notPaid)} type="button" aria-pressed={addPay.notPaid === notPaid} data-testid={notPaid ? 'add-not-paid' : 'add-paid'}
+                            onClick={() => { setAddRefUsed(null); setAddPay({ ...addPay, notPaid }) }}
+                            className={`min-h-[40px] px-3.5 rounded-full border text-sm transition ${addPay.notPaid === notPaid ? 'bg-white border-white text-gray-900' : 'border-gray-700 text-gray-300'}`}>
+                            {notPaid ? 'Not paid yet' : 'Paid'}
+                          </button>
+                        ))}
+                      </div>
+                      {addPay.notPaid ? (
+                        <p className="text-xs text-gray-400">{price ? `${formatMoneyExact(price / 100, cur)} stays due. No receipt.` : 'Enter the amount above: it stays due.'}</p>
+                      ) : !price ? (
+                        <p className="text-xs text-gray-500">Enter the amount above. Without one, no payment is saved.</p>
+                      ) : (<>
+                        <label className="block text-xs text-gray-400">Paying now ({currencySymbol(cur)})
+                          <input type="number" inputMode="decimal" min="0" step="any" data-testid="paying-now" value={payment.lines[0].paying}
+                            onChange={e => setAddPay({ ...addPay, paying: e.target.value })}
+                            className="mt-1 w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
+                        </label>
+                        {now !== null && now < price && <p className="text-xs text-amber-300" data-testid="pay-stays-due">{formatMoneyExact((price - now) / 100, cur)} stays due</p>}
+                        <PaymentFields today={companyToday} value={{ paidOn: payment.paidOn, mode: payment.mode, ref: payment.ref }}
+                          onChange={patch => { setAddRefUsed(null); setAddPay({ ...addPay, ...patch }) }} />
+                      </>)}
+                    </div>
+                  )
+                })()}
                 {/* Dojo: no diet plan, and every student is a PT client (saved as 'pt' below and in create-user) */}
                 {!dojo && <textarea placeholder="Diet plan (optional)"
                   value={newClient.diet_plan}
@@ -3145,10 +3232,11 @@ export default function CompanyAdminPage() {
               {message && (
                 <p data-testid="add-member-message" className={`text-sm mt-3 ${message.includes('Error') ? 'text-red-400' : 'text-green-400'}`}>{message}</p>
               )}
+              {addRefUsed && <div className="mt-3"><UsedRefWarning used={addRefUsed} country={country} /></div>}
               <div className="flex gap-2 mt-4">
                 <button data-testid="add-member-save" onClick={handleCreateClient} disabled={saving}
                   className="flex-1 bg-white hover:bg-gray-100 text-gray-900 font-semibold py-2.5 rounded-lg transition disabled:opacity-50 text-sm">
-                  {saving ? 'Creating...' : `Create ${mw.one}`}
+                  {saving ? 'Creating...' : addRefUsed ? 'Create anyway' : `Create ${mw.one}`}
                 </button>
                 <button onClick={() => { setShowForm(false); setMessage(''); setFromLead(null) }}
                   className="px-4 py-2.5 border border-gray-700 rounded-lg text-gray-400 hover:bg-gray-800 text-sm transition">

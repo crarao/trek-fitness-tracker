@@ -430,6 +430,7 @@ export default function AdminPage() {
     const { data: membershipsData } = await supabase
       .from('memberships')
       .select('profile_id, company_id, created_at, start_date, end_date, plan_type')
+      .is('cancelled_at', null)
     setMemberships((membershipsData as AdminMembership[]) || [])
     fetch('/api/admin/plan-activity')
       .then(async r => {

@@ -287,7 +287,7 @@ export default function GymReport({ company, month, country, meId, role, canMone
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div className={`${card} p-3`}><p className="text-[11px] text-gray-500 uppercase tracking-wider">Fees collected</p>
-                  <p className="text-xl font-bold mt-1">{money(members.collected)}</p>
+                  <p data-testid="gym-report-collected" className="text-xl font-bold mt-1">{money(members.collected)}</p>
                   <p className="text-[11px] text-gray-400">{members.collectedCount} payment{members.collectedCount === 1 ? '' : 's'}</p></div>
                 <div className={`${card} p-3`}><p className="text-[11px] text-gray-500 uppercase tracking-wider">Overdue</p>
                   <p className="text-xl font-bold mt-1">{members.overdue.length}</p>
