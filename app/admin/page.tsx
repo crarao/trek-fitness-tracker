@@ -1442,7 +1442,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                       const h = HEALTH_STYLE[u.health]
                       // A company with no staff, classes or sessions has no row: all zero
                       const counts: CompanyCounts | undefined = activity ? (activity.counts[u.company.id] ?? {
-                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, certificates30: null, staff: 0, lastStaffLogin: null,
+                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, certificates30: null, payments30: null, paymentsWithRef30: 0, staff: 0, lastStaffLogin: null,
                       }) : undefined
                       const loadingActivity = !activity && !activityError
                       const plan = !u.company.is_active ? 'Inactive'
@@ -1497,6 +1497,11 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                     Sessions this week <span className="text-white font-semibold">{trend(counts.sessions7, counts.sessionsPrev7)}</span> · Plans {planRows ? u.plans30 : '…'} (30 days)
                                   </>}
                             </span>
+                            {counts?.payments30 != null && (
+                              <span data-testid="admin-payments" className="block text-xs text-gray-400 mt-0.5">
+                                Payments (30 days): <span className="text-white font-semibold">{counts.payments30}</span> · with reference: {counts.paymentsWithRef30}
+                              </span>
+                            )}
                             {counts && (
                               <span data-testid="admin-staff" className="block text-xs text-gray-500 mt-0.5">
                                 {counts.staff} staff · last staff login {daysAgo(counts.lastStaffLogin)}

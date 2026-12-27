@@ -1444,11 +1444,13 @@ export default function CompanyAdminPage() {
   )
   const thisMonthCard = (
         <div data-testid="month-card" title={payments ? formatMoneyByCurrency(thisMonthByCurrency, currency) : undefined}
-          className={`bg-gray-900 border rounded-2xl p-4 cursor-pointer select-none transition ${showRevenueDrillIn ? 'border-green-700' : 'border-green-900/50'}`}
-          onClick={() => setShowRevenueDrillIn(!showRevenueDrillIn)}>
+          className={`relative bg-gray-900 border rounded-2xl p-4 select-none transition ${showRevenueDrillIn ? 'border-green-700' : 'border-green-900/50'}`}>
+          {/* The card opens the Money page; ▾ opens the split by plan and the last 6 months here */}
+          <button type="button" data-nav data-testid="month-card-open" aria-label="Received this month: see every payment" onClick={() => router.push('/company/money')} className="absolute inset-0 w-full rounded-2xl" />
           <div className="flex justify-between items-start">
             <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Received this month</p>
-            <span className={`text-gray-500 text-sm transition-transform inline-block ${showRevenueDrillIn ? 'rotate-180' : ''}`}>▾</span>
+            <button type="button" data-testid="month-card-plans" aria-label="Split by plan and last 6 months" aria-expanded={showRevenueDrillIn} onClick={() => setShowRevenueDrillIn(!showRevenueDrillIn)}
+              className="relative -m-3 p-3 min-w-[44px] min-h-[44px] text-gray-500 text-sm"><span className={`transition-transform inline-block ${showRevenueDrillIn ? 'rotate-180' : ''}`}>▾</span></button>
           </div>
           {!payments ? (
             <p className="text-xs text-gray-500">{loading ? 'Loading…' : 'Payments couldn’t be loaded. Refresh to try again.'}</p>
@@ -2183,6 +2185,7 @@ export default function CompanyAdminPage() {
             {(canFees || subscriptionStatus) && <>
               <p className="px-4 pt-3 pb-1 text-xs text-gray-500 uppercase tracking-wider">Money</p>
               <ul>
+                {canFees && gymMenuItem('Money', () => gymGo('/company/money'), { hint: 'Every payment, still due, CSV', testId: 'menu-money', nav: true })}
                 {canFees && gymMenuItem('Revenue & plan breakdown', () => { setGymMenuOpen(false); setShowRevenueDrillIn(true); scrollToGymId('gym-stats') })}
                 {subscriptionStatus && gymMenuItem('CoachBoard plan', () => openGymManage('manage-plan'), { hint: 'Days left, payments' })}
               </ul>

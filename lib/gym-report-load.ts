@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadGymStaff } from './gym-staff'
 import { loadHolds } from './holds'
+import type { PayLine } from './payments'
 import { loadPayLines } from './payments-load'
 import { EXERCISE_LOG_COLUMNS } from './exercise-logs'
 import {
@@ -88,17 +89,23 @@ export async function computeGymReport(db: SupabaseClient, opts: {
   return buildGymReport({ month, today, clients, sessions, earlierLast, logs, staff, holds, soloCoach: opts.soloCoach })
 }
 
+// Everyone (archived too), every fee period and every payment: what the Money page and the membership section count from.
+// Throws when a read fails: no totals rather than wrong ones.
+export async function loadFeeBook(db: SupabaseClient, companyId: string): Promise<{ clients: ReportClient[]; memberships: ReportMembership[]; received: PayLine[] }> {
+  const [clients, memberships, received] = await Promise.all([
+    readAll<ReportClient>(() => db.from('profiles').select('*').eq('company_id', companyId).eq('role', 'client').order('id')),
+    readAll<ReportMembership>(() => db.from('memberships').select('*').eq('company_id', companyId).order('id')),
+    loadPayLines(db, { companyId }),
+  ])
+  if (!received) throw new Error('Payments couldn’t be loaded')
+  return { clients, memberships, received }
+}
+
 // Live membership section (never saved). Only call it for people who can see money.
 export async function computeMembershipSection(db: SupabaseClient, opts: {
   companyId: string; month: string; today: string; baseCurrency: string
 }): Promise<MembershipSection> {
   const asOf = asOfDay(opts.month, opts.today)
-  const [clients, memberships, holds, received] = await Promise.all([
-    readAll<ReportClient>(() => db.from('profiles').select('*').eq('company_id', opts.companyId).eq('role', 'client').order('id')),
-    readAll<ReportMembership>(() => db.from('memberships').select('*').eq('company_id', opts.companyId).order('id')),
-    loadHolds(db, opts.companyId, { from: asOf, to: asOf }),
-    loadPayLines(db, { companyId: opts.companyId }),
-  ])
-  if (!received) throw new Error('Payments couldn’t be loaded')
-  return membershipSection({ month: opts.month, today: opts.today, clients, memberships, received, baseCurrency: opts.baseCurrency, holds })
+  const [book, holds] = await Promise.all([loadFeeBook(db, opts.companyId), loadHolds(db, opts.companyId, { from: asOf, to: asOf })])
+  return membershipSection({ month: opts.month, today: opts.today, ...book, baseCurrency: opts.baseCurrency, holds })
 }

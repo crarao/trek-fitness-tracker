@@ -27,6 +27,7 @@ import { companyOff } from '@/lib/company-type'
 //   /company/absentees company_admin, partner          (today's absentees, WhatsApp to parents)
 //   /company/templates company_admin, partner, coach   (plan templates; managers need the training switch)
 //   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing,
+//                                                      /company/money = payments, managers need the money switch,
 //                                                      /company/staff = staff attendance, managers need the coaches switch)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
@@ -76,6 +77,7 @@ const SECTIONS: { prefix: string; roles: Role[] }[] = [
 const PAGE_PERMISSIONS: { prefix: string; key: PermissionKey }[] = [
   { prefix: '/company/leads', key: 'leads' },
   { prefix: '/company/billing', key: 'money' },
+  { prefix: '/company/money', key: 'money' },
   { prefix: '/company/exercises', key: 'training' },
   { prefix: '/company/templates', key: 'training' },
   { prefix: '/company/activities', key: 'training' },

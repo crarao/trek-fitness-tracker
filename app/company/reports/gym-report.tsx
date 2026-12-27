@@ -208,6 +208,7 @@ export default function GymReport({ company, month, country, meId, role, canMone
           title: 'Membership',
           lines: [
             `Fees collected: ${money(members.collected)} (${members.collectedCount} payment${members.collectedCount === 1 ? '' : 's'})`,
+            `Balances due: ${members.balances.length}${members.balances.length ? ` · ${money(members.balanceTotal)}` : ''}`,
             `Overdue: ${members.overdue.length}${members.overdue.length ? ` · ${money(members.overdueTotal)}` : ''}`,
             `Renewals due in the next 30 days: ${members.renewals.length}`,
           ],
@@ -289,6 +290,9 @@ export default function GymReport({ company, month, country, meId, role, canMone
                 <div className={`${card} p-3`}><p className="text-[11px] text-gray-500 uppercase tracking-wider">Fees collected</p>
                   <p data-testid="gym-report-collected" className="text-xl font-bold mt-1">{money(members.collected)}</p>
                   <p className="text-[11px] text-gray-400">{members.collectedCount} payment{members.collectedCount === 1 ? '' : 's'}</p></div>
+                <div className={`${card} p-3`}><p className="text-[11px] text-gray-500 uppercase tracking-wider">Balances due</p>
+                  <p data-testid="gym-report-balances" className="text-xl font-bold mt-1">{members.balances.length}</p>
+                  {members.balances.length > 0 && <p className="text-[11px] text-gray-400">{money(members.balanceTotal)}</p>}</div>
                 <div className={`${card} p-3`}><p className="text-[11px] text-gray-500 uppercase tracking-wider">Overdue</p>
                   <p className="text-xl font-bold mt-1">{members.overdue.length}</p>
                   {members.overdue.length > 0 && <p className="text-[11px] text-gray-400">{money(members.overdueTotal)}</p>}</div>
