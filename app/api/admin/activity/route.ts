@@ -6,7 +6,7 @@ import { countUsage, type CountInput } from '@/lib/admin-activity'
 // Super admin dashboard: is each gym really using the app?
 // Returns, per company, (1) everyday work from the last 60 days that the super admin's browser
 // can't read (sessions logged, attendance marked, classes logged, grading results, certificates entered,
-// leads added / updated),
+// fee payments, leads added / updated),
 // (2) the most recent sign-in of any of its logins and (3) activity counts (ROADMAP #129,
 // lib/admin-activity.ts countUsage: classes / present marks / sessions this week vs last, gradings in
 // 30 days, staff and their last sign-in). Work done by a super admin login (demos, setup) is left out.
@@ -54,7 +54,7 @@ export async function GET() {
   const work: { company_id: string; created_at: string }[] = []
 
   // Each read is optional: a table that isn't there yet (or fails) just adds nothing.
-  const [sessions, attendance, batchClasses, leads, exams, certificates] = await Promise.all([
+  const [sessions, attendance, batchClasses, leads, exams, certificates, payments] = await Promise.all([
     readAll<CountInput['sessions'][number]>((a, b) => db.from('logged_sessions')
       .select('id, client_id, logged_by, created_at').gte('created_at', since).order('id').range(a, b)),
     readAll<CountInput['attendance'][number] & { marked_at: string }>((a, b) => db.from('attendance')
@@ -70,6 +70,10 @@ export async function GET() {
     // Certificates entered (student_certificates, ROADMAP #127)
     readAll<NonNullable<CountInput['certificates']>[number]>((a, b) => db.from('student_certificates')
       .select('id, company_id, entered_at, entered_by').gte('entered_at', since).order('id').range(a, b)),
+    // Fee payments (Payments v1, #139): counts only, amounts are never read. Not the ones from before receipts, not void
+    readAll<NonNullable<CountInput['payments']>[number]>((a, b) => db.from('fee_receipts')
+      .select('id, company_id, created_at, created_by, mode_ref').eq('legacy', false).is('voided_at', null)
+      .gte('created_at', since).order('id').range(a, b)),
   ])
 
   for (const s of sessions || []) {
@@ -84,6 +88,9 @@ export async function GET() {
   }
   for (const c of certificates || []) {
     if (!byMe(c.entered_by)) work.push({ company_id: c.company_id, created_at: c.entered_at })
+  }
+  for (const p of payments || []) {
+    if (!byMe(p.created_by)) work.push({ company_id: p.company_id, created_at: p.created_at })
   }
   for (const l of leads || []) {
     if (l.company_id && l.updated_at && !byMe(l.created_by)) work.push({ company_id: l.company_id, created_at: l.updated_at })
@@ -130,6 +137,7 @@ export async function GET() {
     sessions: sessions || [],
     gradings,
     certificates,
+    payments,
   })
 
   return NextResponse.json({ work, lastLogin, counts })
