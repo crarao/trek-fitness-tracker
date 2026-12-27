@@ -70,7 +70,7 @@ type Props<S extends DojoStudent> = {
   can?: DojoCan                      // missing = everything (the owner)
   leadSummary: LeadSummary | null
   monthByCurrency: { currency: string; amount: number }[] | null   // money received this month; null = couldn't be read
-  reminderUrl: (s: S) => string | null   // exactly the link the row's Remind / Send reminder opens (null = opens the student)
+  reminderUrl: (s: S, family?: S[]) => string | null   // family = all children in the row; exactly the link the row's Remind / Send reminder opens (null = opens the student)
   holdMap?: Record<string, MemberHold> | null       // open holds by student (lib/holds.ts); null = table not there yet
   allHolds?: Record<string, MemberHold[]> | null    // every hold by student (Not seen skips days on hold)
   onAddStudent: () => void
@@ -290,7 +290,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     const sub = [r.line, can.money ? money(r.amount, r.currency) : '',
       kind === 'due' ? `due ${formatDate(r.dueDate, p.country, 'dayMonth')}` : `lapsed ${formatDate(r.dueDate, p.country, 'dayMonth')}`]
       .filter(Boolean).join(' · ')
-    const wa = kind === 'due' ? p.reminderUrl(first) : null
+    const wa = kind === 'due' ? p.reminderUrl(first, r.students) : null
     const tel = kind === 'lapsed' ? telHref(r.phone, p.country) : null
     return (
       <li key={r.key} className="flex items-center gap-3 py-2">
