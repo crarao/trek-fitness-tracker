@@ -82,8 +82,11 @@ export default function GradingExamsPage() {
       if (ranks.error || !ranks.data?.length || ex.error) { setOff(true); setLoading(false); return }
       setRanks((ranks.data || []) as BeltRank[])
       // Fees per belt: the column is there once its SQL ran (a probe; exams are read with *)
-      const probe = await supabase.from('grading_exams').select('belt_fees').limit(1)
-      setFeeOn(!probe.error)
+      // Never for a sensei: they don't read fees at all
+      if (!coach) {
+        const probe = await supabase.from('grading_exams').select('belt_fees').limit(1)
+        setFeeOn(!probe.error)
+      }
       setExams((ex.data || []) as GradingExam[])
       const c: Record<string, number> = {}
       for (const r of (cand.data || []) as { exam_id: string; removed_at?: string | null }[]) if (!r.removed_at) c[r.exam_id] = (c[r.exam_id] || 0) + 1
