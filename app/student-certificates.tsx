@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { senseiCandidates } from '@/lib/grading-load'
 import { type Country, formatDate, localDateIso } from '@/lib/locale'
 import { type BeltRank, beltLabel, beltOptions } from '@/lib/belts'
 import {
@@ -56,8 +57,13 @@ export default function StudentCertificates(p: {
     ;(async () => {
     const [mine, passed] = await Promise.all([
       supabase.from('student_certificates').select(CERTIFICATE_COLUMNS).eq('student_id', student.id),
-      supabase.from('grading_exam_candidates').select(PASSED_RESULT_SELECT)
-        .eq('student_id', student.id).eq('result', 'pass').is('removed_at', null),
+      // Senseis read exams without the fees, through the database function (lib/grading-load.ts)
+      canEdit
+        ? supabase.from('grading_exam_candidates').select(PASSED_RESULT_SELECT)
+          .eq('student_id', student.id).eq('result', 'pass').is('removed_at', null)
+        : senseiCandidates(supabase, companyId, { studentId: student.id }).then(r => ({
+          error: r.error, data: (r.data || []).map(c => ({ ...c, grading_exams: { exam_date: c.exam_date || '', status: c.exam_status || '' } })),
+        })),
     ])
     if (off) return
     if (mine.error) { setCerts(null); return }

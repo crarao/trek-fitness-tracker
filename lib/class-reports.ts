@@ -12,7 +12,7 @@ import { type StudentLeave, leaveOn, expectedDays } from './leave'
 import { type Holiday, holidayFor } from './holidays'
 import { type DojoActivity, sortActivities } from './dojo-activities'
 import { type HoldDates } from './holds'
-import { type BeltRank, type Eligibility, eligibility } from './belts'
+import { type BeltRank, type Eligibility, eligibility, classesShort } from './belts'
 
 export type ReportClass = { id: string; batch_id: string; class_date: string; logged_at: string | null }
 export type ReportClassActivity = { class_id: string; activity_id: string; activity_name: string; removed_at: string | null }
@@ -157,12 +157,13 @@ export type ReadinessRow<S extends ReportStudent = ReportStudent> = {
   student: S
   eligibility: Eligibility
   since: string | null                  // counted from: the belt date, else the join date
+  short: ReturnType<typeof classesShort>   // the next belt's minimum classes not reached yet (null = reached / none set)
   classes: number                       // classes attended since then (one per day)
   activities: Record<string, number>    // activity id → times done since then
 }
 
 // The existing belt rule (months on the current belt, lib/belts.ts eligibility, to `asOf`) next to classes attended
-// and activity counts since the belt date (or the join date when it's missing). No new rule: information only.
+// and activity counts since the belt date (or the join date when it's missing), and the next belt's minimum classes (27 Dec, set per dojo).
 export function readiness<S extends ReportStudent & { current_rank_id?: string | null; rank_achieved_on?: string | null }>(opts: {
   students: S[]
   ranks: BeltRank[]
@@ -185,12 +186,13 @@ export function readiness<S extends ReportStudent & { current_rank_id?: string |
         activities[a.id] = (activities[a.id] || 0) + 1
       }
     }
-    return { student: s, eligibility: e, since, classes: new Set(rows.map(r => r.class_date)).size, activities }
-  }).sort((a, b) => readyOrder(a.eligibility) - readyOrder(b.eligibility) || a.student.full_name.localeCompare(b.student.full_name))
+    const classes = new Set(rows.map(r => r.class_date)).size
+    return { student: s, eligibility: e, since, classes, short: 'to' in e ? classesShort(e.to, classes) : null, activities }
+  }).sort((a, b) => readyOrder(a) - readyOrder(b) || a.student.full_name.localeCompare(b.student.full_name))
 }
 
-// Eligible first, then not yet, then highest belt / no belt
-const readyOrder = (e: Eligibility) => (e.kind === 'eligible' ? 0 : e.kind === 'not-yet' ? 1 : 2)
+// Ready first, then short on classes, then not yet, then highest belt / no belt
+const readyOrder = ({ eligibility: e, short }: Pick<ReadinessRow, 'eligibility' | 'short'>) => (e.kind === 'eligible' ? (short ? 1 : 0) : e.kind === 'not-yet' ? 2 : 3)
 
 // ── 5. One student, month by month ─────────────────────────────────────────────────────────────────────────
 
