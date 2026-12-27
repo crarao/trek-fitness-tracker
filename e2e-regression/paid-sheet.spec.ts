@@ -87,10 +87,20 @@ test('R64 brother and sister on one receipt, the balance in Fees to collect', as
   try {
     for (const name of names) ids.push(await createMember(page, companyId, name, guardian))
     const day = (n: number) => new Date(Date.parse(todayIST()) + n * 86400_000).toISOString().slice(0, 10)
-    // Both fees end in 3 days
+    // Both fees end today: first in Fees to collect, which shows three rows
     const r = await rest(role).rpc('record_payment', { payload: { request_id: crypto.randomUUID(), mode: 'cash', lines: ids.map(profile_id =>
-      ({ profile_id, plan_type: '1 Month', start_date: day(-27), end_date: day(3), price: 1000, paying: 1000 })) } })
+      ({ profile_id, plan_type: '1 Month', start_date: day(-30), end_date: day(0), price: 1000, paying: 1000 })) } })
     expect(r.status, r.error).toBe(200)
+
+    // One reminder to the parent names both children and the total (WhatsApp is never really opened)
+    const wa: string[] = []
+    await page.context().route('https://wa.me/**', r => { wa.push(r.request().url()); return r.abort() })
+    await page.goto('/company')
+    const due = page.getByRole('button', { name: `WhatsApp ${guardian.guardian_name}` })
+    await due.click()
+    await expect.poll(() => wa.length).toBe(1)
+    const text = new URL(wa[0]).searchParams.get('text') || ''
+    for (const part of [...names, '₹2,000']) expect(text).toContain(part)
 
     await openClient(page, ids[0], names[0])
     await memberAction(page, 'Take payment')

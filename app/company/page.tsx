@@ -1109,7 +1109,12 @@ export default function CompanyAdminPage() {
 
   // The WhatsApp link a row's Remind / Send reminder opens (null = the button opens the member instead).
   // One rule for the table and the dojo home's Fees card, so both open the same message and number.
-  const reminderUrl = (client: Client): string | null => {
+  // family = every child in the Fees card's row (client included): the message names all of them, not just the first
+  const reminderUrl = (client: Client, family: Client[] = []): string | null => {
+    const siblings = family.filter(s => s.id !== client.id).flatMap(s => {
+      const sm = latestMembership(s.memberships)
+      return sm ? [{ name: s.full_name, dueDate: sm.end_date, amount: sm.amount_paid, currency: sm.currency || currency }] : []
+    })
     const m = latestMembership(client.memberships)
     const status = statusOf(client)
     if (status === 'on_hold') return null   // no reminders while on hold
@@ -1118,7 +1123,7 @@ export default function CompanyAdminPage() {
     // (lib/guardian.ts feeReminder). Otherwise the row's usual Remind / Follow Up message.
     const fee = dojo && status === 'expiring' && m
       ? feeReminder({ student: client, dueDate: m.end_date, daysLeft: days, amount: m.amount_paid,
-          currency: m.currency || currency, dojoName: companyName, country, upiId })
+          currency: m.currency || currency, dojoName: companyName, country, upiId, siblings })
       : null
     if (fee) return `https://wa.me/${fee.waDigits}?text=${encodeURIComponent(fee.text)}`
     // To the parent when a valid parent phone is set, else the member (lib/guardian.ts). Country code + number
@@ -1126,7 +1131,7 @@ export default function CompanyAdminPage() {
     const to = reminderRecipient(client, country)
     if ((status === 'expiring' || status === 'expired') && to.waDigits) {
       const msg = reminderText({
-        status, memberFirst: client.full_name.split(' ')[0], parentFirst: to.greetName,
+        status, memberFirst: [client.full_name, ...(to.toParent ? siblings.map(s => s.name) : [])].map(n => n.split(' ')[0]).join(' & '), parentFirst: to.greetName,
         companyName, endDate: m?.end_date, businessType, toParent: to.toParent, country,
       })
       return `https://wa.me/${to.waDigits}?text=${encodeURIComponent(msg)}`
