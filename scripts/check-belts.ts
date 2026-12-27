@@ -6,7 +6,7 @@ import { type BeltRank, beltLabel, beltOptions, defaultBeltId, gradeSource, grad
   nextBelt, daysBetween, eligibility, toGoText, notEligibleText, splitExams, examStatusLabel, examDetailsChanged, attendanceShare,
   beltFee, feeSummary,
   gradingNoticeText, gradingResultText, gradingCancelText, gradingRecipient, resultsReady, gradingRpcMessage, waLink,
-  STANDARD_BELTS, beltFields } from '../lib/belts'
+  STANDARD_BELTS, beltFields, classesShort, classesShortText, classesToGoText } from '../lib/belts'
 
 let failed = 0
 const check = (label: string, value: unknown, ok: boolean) => {
@@ -166,6 +166,14 @@ check('belt form: kyu 25 / no name / bad months refused', '',
   typeof beltFields({ ...bd, grade: 'kyu', number: '25' }, true) === 'string'
   && typeof beltFields({ ...bd, belt_name: '' }, true) === 'string'
   && typeof beltFields({ ...bd, months: '2.5' }, true) === 'string')
+const cf = beltFields({ ...bd, classes: '24' }, true, true)
+check('belt form: 24 classes; empty = no minimum; no key before the SQL', cf, typeof cf !== 'string' && cf.min_classes_from_previous === 24
+  && (beltFields(bd, true, true) as { min_classes_from_previous?: number | null }).min_classes_from_previous === null && !('min_classes_from_previous' in (bf as object)))
+check('belt form: bad classes refused', '', ['2.5', '-1', '1001'].every(c => typeof beltFields({ ...bd, classes: c }, true, true) === 'string'))
+const cs = classesShort({ min_classes_from_previous: 24 }, 18)
+check('minimum classes: 18 of 24 → 6 more', cs, cs?.toGo === 6 && classesShortText(cs) === '18 of 24 classes' && classesToGoText(cs.toGo) === '6 more classes')
+check('minimum classes: 24 of 24, none set, no column → fine', '', classesShort({ min_classes_from_previous: 24 }, 24) === null
+  && classesShort({ min_classes_from_previous: null }, 0) === null && classesShort({}, 0) === null && classesShort(null, 0) === null)
 const wf = beltFields({ ...bd, belt_name: 'White', grade: 'none', number: '', months: '' }, false)
 check('belt form: White (no number, no wait), no dan key before the SQL', wf, typeof wf !== 'string' && wf.kyu === null && !('dan' in wf) && wf.min_months_from_previous === null)
 

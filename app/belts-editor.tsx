@@ -50,6 +50,9 @@ export default function BeltsEditor({ companyId, gradingEnabled, onGradingChange
     return () => { live = false }
   }, [companyId])
 
+  // belt_ranks.min_classes_from_previous is there once its SQL ran (rows are read with *)
+  const withClasses = (belts || []).some(b => 'min_classes_from_previous' in b)
+
   const setGrading = async (on: boolean) => {
     const { data, error } = await supabase.from('companies').update({ grading_enabled: on }).eq('id', companyId).select('id')
     if (error || !data?.length) { onSaved?.(error ? 'Could not save: ' + error.message : "Couldn't save: not allowed for this login", 'error'); return }
@@ -71,7 +74,7 @@ export default function BeltsEditor({ companyId, gradingEnabled, onGradingChange
 
   const save = async () => {
     if (!draft || !belts) return
-    const fields = beltFields(draft, withDan)
+    const fields = beltFields(draft, withDan, withClasses)
     if (typeof fields === 'string') { setError(fields); return }
     setSaving(true)
     setError('')
@@ -116,9 +119,19 @@ export default function BeltsEditor({ companyId, gradingEnabled, onGradingChange
             onChange={e => setDraft({ ...d, number: e.target.value })} className={`${INPUT} max-w-[6rem]`} />
         )}
       </div>
-      <div>
-        <input type="number" inputMode="numeric" min={0} value={d.months} placeholder="Months after the belt before (e.g. 3)"
-          aria-label="Months after the previous belt" onChange={e => setDraft({ ...d, months: e.target.value })} className={INPUT} />
+      <div className="flex gap-2">
+        <label className="flex-1 text-[11px] text-gray-500 space-y-1">
+          <span>Months on the belt before</span>
+          <input type="number" inputMode="numeric" min={0} value={d.months} placeholder="e.g. 3"
+            aria-label="Months after the previous belt" onChange={e => setDraft({ ...d, months: e.target.value })} className={INPUT} />
+        </label>
+        {withClasses && (
+          <label className="flex-1 text-[11px] text-gray-500 space-y-1">
+            <span>Minimum classes on it</span>
+            <input type="number" inputMode="numeric" min={0} value={d.classes || ''} placeholder="Empty = none"
+              aria-label="Minimum classes on the previous belt" onChange={e => setDraft({ ...d, classes: e.target.value })} className={INPUT} />
+          </label>
+        )}
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
       <div className="flex gap-2">
@@ -138,6 +151,7 @@ export default function BeltsEditor({ companyId, gradingEnabled, onGradingChange
   const editDraft = (b: BeltRank): BeltDraft => ({
     id: b.id, belt_name: b.belt_name, grade: b.kyu ? 'kyu' : b.dan ? 'dan' : 'none', number: String(b.kyu ?? b.dan ?? ''),
     color_hex: b.color_hex, months: b.min_months_from_previous != null ? String(b.min_months_from_previous) : '',
+    classes: b.min_classes_from_previous != null ? String(b.min_classes_from_previous) : '',
   })
 
   return (
@@ -170,6 +184,7 @@ export default function BeltsEditor({ companyId, gradingEnabled, onGradingChange
                     <p className={`text-sm truncate ${b.is_active ? 'text-white' : 'text-gray-500'}`}>{beltLabel(b)}{b.is_active ? '' : ' (off)'}</p>
                     <p className="text-[11px] text-gray-500 truncate">
                       {[b.min_months_from_previous ? `${b.min_months_from_previous} months after the belt before` : 'No wait',
+                        b.min_classes_from_previous ? `${b.min_classes_from_previous} classes` : '',
                         inUse[b.id] ? `${inUse[b.id]} on it` : ''].filter(Boolean).join(' · ')}
                     </p>
                   </div>

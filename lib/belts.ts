@@ -19,6 +19,8 @@ export type BeltRank = {
   is_active: boolean
   // Months needed on the previous belt before grading for this one (null / 0 = no wait)
   min_months_from_previous?: number | null
+  // Classes needed on the previous belt (null / 0 = no minimum; undefined before 20261227120000 ran). Each dojo's own
+  min_classes_from_previous?: number | null
   // Black belts: 1st dan, 2nd dan… (Phase 2 SQL; never set together with kyu). Undefined before that SQL ran
   dan?: number | null
 }
@@ -224,6 +226,21 @@ export function notEligibleText(e: Eligibility): string | null {
   return null
 }
 
+// ── Minimum classes per belt (27 Dec; belt_ranks.min_classes_from_previous, each dojo's own numbers) ──
+
+// How far back attendance is read for the count (13 months): both the exam page and Class reports → Grading use it
+export const CLASS_WINDOW_DAYS = 400
+
+// Classes still missing for the next belt: null = no minimum, or enough. A flag, not a lock: the exam can be weeks
+// away and roll calls may have started after the belt date, so the owner can still tick the student.
+export function classesShort(to: Pick<BeltRank, 'min_classes_from_previous'> | null | undefined, attended: number): { have: number; need: number; toGo: number } | null {
+  const need = to?.min_classes_from_previous || 0
+  return attended >= need ? null : { have: attended, need, toGo: need - attended }
+}
+
+export const classesShortText = (s: { have: number; need: number }) => `${s.have} of ${s.need} classes`
+export const classesToGoText = (n: number) => `${n} more class${n === 1 ? '' : 'es'}`
+
 // Upcoming (scheduled, today or later) first by date; then past / completed / cancelled, newest first
 export function splitExams<T extends Pick<GradingExam, 'exam_date' | 'status'>>(exams: T[], today: string): { upcoming: T[]; past: T[] } {
   const upcoming = exams.filter(e => e.status === 'scheduled' && e.exam_date >= today).sort((a, b) => a.exam_date.localeCompare(b.exam_date))
@@ -407,10 +424,10 @@ export const STANDARD_BELTS: { belt_name: string; kyu: number | null; color_hex:
   { belt_name: 'Brown', kyu: 1, color_hex: '#78350F', min_months_from_previous: 6 },
 ]
 
-export type BeltDraft = { id: string | null; belt_name: string; grade: 'none' | 'kyu' | 'dan'; number: string; color_hex: string; months: string }
+export type BeltDraft = { id: string | null; belt_name: string; grade: 'none' | 'kyu' | 'dan'; number: string; color_hex: string; months: string; classes?: string }
 
-// A belt form → row fields, or a problem to show. withDan: only once belt_ranks.dan exists
-export function beltFields(d: BeltDraft, withDan: boolean): { belt_name: string; kyu: number | null; dan?: number | null; color_hex: string; min_months_from_previous: number | null } | string {
+// A belt form → row fields, or a problem to show. withDan / withClasses: only once those belt_ranks columns exist
+export function beltFields(d: BeltDraft, withDan: boolean, withClasses = false): { belt_name: string; kyu: number | null; dan?: number | null; color_hex: string; min_months_from_previous: number | null; min_classes_from_previous?: number | null } | string {
   const name = d.belt_name.replace(/\s+/g, ' ').trim()
   if (!name) return 'Add the belt name (e.g. Black)'
   if (name.length > 40) return 'Keep the name under 40 characters'
@@ -422,8 +439,11 @@ export function beltFields(d: BeltDraft, withDan: boolean): { belt_name: string;
   if (d.grade === 'dan' && !withDan) return 'Dan belts need the Phase 2 SQL first'
   const m = d.months.trim() === '' ? null : Number(d.months)
   if (m !== null && (!Number.isInteger(m) || m < 0 || m > 120)) return 'Months: a whole number (or empty)'
+  const c = (d.classes || '').trim() === '' ? null : Number(d.classes)
+  if (withClasses && c !== null && (!Number.isInteger(c) || c < 0 || c > 1000)) return 'Classes: a whole number (or empty)'
   return {
     belt_name: name, kyu: d.grade === 'kyu' ? n : null, ...(withDan ? { dan: d.grade === 'dan' ? n : null } : {}),
     color_hex: d.color_hex.toUpperCase(), min_months_from_previous: m,
+    ...(withClasses ? { min_classes_from_previous: c } : {}),
   }
 }
