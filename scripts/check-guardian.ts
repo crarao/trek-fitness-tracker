@@ -86,6 +86,13 @@ check('exact message, no UPI lines', f1, f1?.waDigits === '919876543210' && f1.t
   'If already paid, please ignore. Thank you! 🥋'].join('\n'))
 const f2 = feeReminder({ ...feeBase, upiId: 'demodojo@upi' })
 check('with UPI ID → two UPI lines', f2?.text, !!f2?.text.includes('Pay via UPI: *demodojo@upi*\nPlease add "Aarav Reddy" in the payment note.\n\nIf already paid'))
+const f3 = feeReminder({ ...feeBase, upiId: 'demodojo@upi', siblings: [{ name: 'Diya Reddy', dueDate: '2026-11-17', amount: 2000, currency: 'INR' }] })
+console.log(`   message (two children):\n${f3?.text}`)
+check('two children: total, a line each, both in the UPI note', '', f3?.text === [
+  'Namaste Priya 🙏', '', 'A gentle reminder from *Demo Dojo*: fees of *₹3,500* are due.', '',
+  '• Aarav Reddy: *₹1,500*, due on *15 Nov 2026*', '• Diya Reddy: *₹2,000*, due on *17 Nov 2026*', '',
+  'Pay via UPI: *demodojo@upi*', 'Please add "Aarav Reddy, Diya Reddy" in the payment note.', '', 'If already paid, please ignore. Thank you! 🥋'].join('\n'))
+check('a child without a saved amount is still named', '', !!feeReminder({ ...feeBase, siblings: [{ name: 'Diya', dueDate: '2026-11-15', amount: null, currency: null }] })?.text.includes('• Diya: due on *15 Nov 2026*'))
 check('no parent name → "Parent"', '', !!feeReminder({ ...feeBase, student: { ...stu, guardian_name: '' } })?.text.startsWith('Namaste Parent 🙏'))
 check('Indian grouping 1,25,000', '', !!feeReminder({ ...feeBase, amount: 125000 })?.text.includes('*₹1,25,000*'))
 check('due today (0) → shown', '', feeReminder({ ...feeBase, daysLeft: 0 }) !== null)

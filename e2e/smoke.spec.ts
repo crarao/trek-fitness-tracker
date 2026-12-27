@@ -59,6 +59,8 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('managers-section')).toBeVisible()
     // Header names who is logged in: "<first name> · Owner"
     await expect(page.getByTestId('signed-in-as')).toContainText(/\bOwner$/)
+    // Received this month: payments could be read (Payments v1; the exact total is the card's title)
+    await expect(page.getByTestId('month-card')).toHaveAttribute('title', /₹/)
   })
 
   test('S8 owner pages @smoke', async ({ page }) => {
@@ -72,6 +74,9 @@ test.describe('@smoke', () => {
     // CoachBoard plan & payments (read-only; before db/2026-12-06-subscription-payments.md it says "not set up yet")
     await page.goto(gymUrl('qagym', '/company/billing'))
     await expect(page.getByTestId('page-billing')).toBeVisible()
+    // Money: every payment of the month and what is still due (Payments v1 PR 5, read-only)
+    await page.goto(gymUrl('qagym', '/company/money'))
+    await expect(page.getByTestId('page-money')).toBeVisible()
     // Plan templates (19 Dec): the list and the "How templates work" box (read-only here: nothing is saved)
     await page.goto(gymUrl('qagym', '/company/templates'))
     await expect(page.getByTestId('templates-how')).toBeVisible()

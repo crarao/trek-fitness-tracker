@@ -29,6 +29,7 @@ import { bannerFor, taglineFor, bannerShowsBranding } from '@/lib/login-branding
 import { isPlaceholderOwnerName } from '@/lib/owner-name'
 import { partnerWordProblem, DEFAULT_PARTNER_WORD } from '@/lib/staff-permissions'
 import { type UsagePlan, type UsageMembership, type Health, type CompanyUsage, companyUsage, actionsFor, sortActions, onePerGym, sortUsage } from '@/lib/platform-usage'
+import { readAllRows } from '@/lib/read-all'
 import { type CompanyCounts, flagLabel, trend, billable } from '@/lib/admin-activity'
 import { PlanOverview, PlanBilling, COMPANY_PLAN_COLUMNS } from '@/app/admin/company-plan'
 import { type CataloguePlan, type CompanyPlan, type PlanValue, customDiffs, planChip, monthlyPricePaise, founderSpotsLeft, planValues } from '@/lib/plan-catalogue'
@@ -203,10 +204,12 @@ export default function AdminPage() {
   const [memberships, setMemberships] = useState<AdminMembership[]>([])
   const [planRows, setPlanRows] = useState<UsagePlan[] | null>(null)
   // Sessions / attendance / leads per gym and each gym's last sign-in (server route)
-  const [activity, setActivity] = useState<{ work: UsagePlan[]; lastLogin: Record<string, string>; counts: Record<string, CompanyCounts> } | null>(null)
+  const [activity, setActivity] = useState<{ work: UsagePlan[]; lastLogin: Record<string, string>; counts: Record<string, CompanyCounts>; signInsComplete: boolean } | null>(null)
   const [activityError, setActivityError] = useState(false)
   const [companySort, setCompanySort] = useState<'attention' | 'name'>('attention')
   const [planLoadError, setPlanLoadError] = useState('')
+  // Clients or fee periods couldn't be read: the numbers that count them are not right
+  const [membersLoadError, setMembersLoadError] = useState(false)
   // AI cost rows (this + last month) and estimated data stored, per gym — from /api/admin/costs
   const [costs, setCosts] = useState<{
     aiReady: boolean
@@ -363,7 +366,7 @@ export default function AdminPage() {
       .then(async r => {
         const body = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`)
-        setActivity({ work: body.work || [], lastLogin: body.lastLogin || {}, counts: body.counts || {} })
+        setActivity({ work: body.work || [], lastLogin: body.lastLogin || {}, counts: body.counts || {}, signInsComplete: body.signInsComplete !== false })
       })
       .catch(() => { setActivity(null); setActivityError(true) })
   }
@@ -409,11 +412,22 @@ export default function AdminPage() {
       }
     }
 
-    const { data: clientsData } = await supabase
-      .from('profiles')
-      .select('*, companies:company_id(name)')
-      .eq('role', 'client')
-      .order('created_at', { ascending: false })
+    // All gyms' clients, open holds and fee periods, page by page: one read stops at 1,000 rows (ROADMAP #143)
+    const [clientsRes, holdsRes, membershipsRes] = await Promise.all([
+      readAllRows((a, b) => supabase
+        .from('profiles')
+        .select('*, companies:company_id(name)')
+        .eq('role', 'client')
+        .order('created_at', { ascending: false }).order('id').range(a, b)),
+      readAllRows<{ profile_id: string }>((a, b) => supabase
+        .from('member_holds').select('id, profile_id').is('ended_on', null).order('id').range(a, b)),
+      readAllRows<AdminMembership>((a, b) => supabase
+        .from('memberships')
+        .select('id, profile_id, company_id, created_at, start_date, end_date, plan_type')
+        .is('cancelled_at', null).order('id').range(a, b)),
+    ])
+    const clientsData = clientsRes.data
+    setMembersLoadError(!!(clientsRes.error || membershipsRes.error))
 
     const mapped = (clientsData || []).map((c: any) => ({
       ...c,
@@ -421,16 +435,10 @@ export default function AdminPage() {
     }))
     setClients(mapped)
     // On hold now (lib/holds.ts): counted as billable (not archived), shown as "On hold N" per company
-    {
-      const { data: hd, error: hErr } = await supabase.from('member_holds').select('profile_id').is('ended_on', null)
-      setHeldIds(hErr ? null : new Set((hd || []).map((h: { profile_id: string }) => h.profile_id)))
-    }
+    setHeldIds(holdsRes.data ? new Set(holdsRes.data.map(h => h.profile_id)) : null)
 
     // Memberships across all gyms (for usage + client status) and plans assigned (server route)
-    const { data: membershipsData } = await supabase
-      .from('memberships')
-      .select('profile_id, company_id, created_at, start_date, end_date, plan_type')
-    setMemberships((membershipsData as AdminMembership[]) || [])
+    setMemberships(membershipsRes.data || [])
     fetch('/api/admin/plan-activity')
       .then(async r => {
         const body = await r.json().catch(() => ({}))
@@ -471,7 +479,7 @@ export default function AdminPage() {
   const activeClientCount = clients.filter(c => !c.archived_at && !testCompanyIds.has(c.company_id)).length
 
   const handleLogout = async () => {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/login')
   }
 
@@ -1424,9 +1432,14 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                     ))}
                   </div>
                 </div>
+                {membersLoadError && (
+                  <div data-testid="admin-members-error" className="mb-2 rounded-xl border border-red-800 bg-red-950/20 px-3 py-2 text-xs text-red-200">
+                    Members couldn&apos;t load, so the Active, Archived and Billable numbers below are not right. Refresh the page to try again.
+                  </div>
+                )}
                 {activityError && (
                   <div data-testid="admin-activity-error" className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-                    <span>Activity couldn&apos;t load. Members and plans below are still right.</span>
+                    <span>Activity couldn&apos;t load.{membersLoadError ? '' : ' Members and plans below are still right.'}</span>
                     <button type="button" onClick={loadActivity} className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-gray-950">Retry</button>
                   </div>
                 )}
@@ -1441,7 +1454,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                       const h = HEALTH_STYLE[u.health]
                       // A company with no staff, classes or sessions has no row: all zero
                       const counts: CompanyCounts | undefined = activity ? (activity.counts[u.company.id] ?? {
-                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, certificates30: null, staff: 0, lastStaffLogin: null,
+                        classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0, gradings30: null, certificates30: null, payments30: null, paymentsWithRef30: 0, staff: 0, lastStaffLogin: null,
                       }) : undefined
                       const loadingActivity = !activity && !activityError
                       const plan = !u.company.is_active ? 'Inactive'
@@ -1496,9 +1509,14 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                                     Sessions this week <span className="text-white font-semibold">{trend(counts.sessions7, counts.sessionsPrev7)}</span> · Plans {planRows ? u.plans30 : '…'} (30 days)
                                   </>}
                             </span>
+                            {counts?.payments30 != null && (
+                              <span data-testid="admin-payments" className="block text-xs text-gray-400 mt-0.5">
+                                Payments (30 days): <span className="text-white font-semibold">{counts.payments30}</span> · with reference: {counts.paymentsWithRef30}
+                              </span>
+                            )}
                             {counts && (
                               <span data-testid="admin-staff" className="block text-xs text-gray-500 mt-0.5">
-                                {counts.staff} staff · last staff login {daysAgo(counts.lastStaffLogin)}
+                                {counts.staff} staff · last staff login {!counts.lastStaffLogin && !activity?.signInsComplete ? 'unknown' : daysAgo(counts.lastStaffLogin)}
                                 {u.lastLoginDays != null && <> · anyone {u.lastLoginDays === 0 ? 'today' : `${u.lastLoginDays}d ago`}</>}
                               </span>
                             )}
@@ -1515,7 +1533,7 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                   </div>
                 )}
                 <p className="text-[11px] text-gray-500 mt-2">
-                  Activity = members added, memberships recorded, plans assigned, sessions logged, roll calls, grading results, certificates and leads, by the gym&apos;s staff (not super admin). This week = today and the 6 days before; arrows compare with the 7 days before that.
+                  Activity = members added, memberships recorded, plans assigned, sessions logged, roll calls, grading results, certificates, fee payments and leads, by the gym&apos;s staff (not super admin). This week = today and the 6 days before; arrows compare with the 7 days before that.
                   {testCount > 0 ? (dashIncludeTest ? ` Including ${testCount} test ${testCount === 1 ? 'company' : 'companies'}.` : ` ${testCount} test ${testCount === 1 ? 'company is' : 'companies are'} left out.`) : ' Mark test companies in their edit panel to leave them out.'}
                   {planLoadError ? ` ${planLoadError}.` : ''}
                 </p>

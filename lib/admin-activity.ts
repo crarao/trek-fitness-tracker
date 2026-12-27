@@ -42,6 +42,8 @@ export type CompanyCounts = {
   sessionsPrev7: number
   gradings30: number | null // dojo: grading results recorded in 30 days (null = grading tables not there)
   certificates30: number | null // dojo: certificates entered in 30 days (null = student_certificates not there)
+  payments30: number | null // fee payments recorded in 30 days, void ones left out (null = fee_receipts not there)
+  paymentsWithRef30: number // of those, with a reference
   staff: number             // owner + partners + coaches, not turned off
   lastStaffLogin: string | null
 }
@@ -63,13 +65,14 @@ export type CountInput = {
   sessions: { client_id: string; logged_by: string | null; created_at: string }[]
   gradings: { company_id: string; done_at: string }[] | null  // one row per result recorded; null = tables missing
   certificates: { company_id: string; entered_at: string; entered_by: string | null }[] | null  // null = table missing
+  payments?: { company_id: string; created_at: string; created_by: string | null; mode_ref: string | null }[] | null  // numbered receipts, not void
 }
 
 export function countUsage(inp: CountInput): Record<string, CompanyCounts> {
   const out: Record<string, CompanyCounts> = {}
   const get = (c: string) => (out[c] ??= {
     classes7: 0, classesPrev7: 0, marks7: 0, sessions7: 0, sessionsPrev7: 0,
-    gradings30: inp.gradings ? 0 : null, certificates30: inp.certificates ? 0 : null, staff: 0, lastStaffLogin: null,
+    gradings30: inp.gradings ? 0 : null, certificates30: inp.certificates ? 0 : null, payments30: inp.payments ? 0 : null, paymentsWithRef30: 0, staff: 0, lastStaffLogin: null,
   })
   const byMe = (id: string | null) => !!id && inp.superAdmins.has(id)
   const today = istDate(inp.now)
@@ -109,6 +112,13 @@ export function countUsage(inp: CountInput): Record<string, CompanyCounts> {
 
   for (const c of inp.certificates || []) {
     if (!byMe(c.entered_by) && inp.now - new Date(c.entered_at).getTime() <= 30 * DAY) get(c.company_id).certificates30!++
+  }
+
+  for (const p of inp.payments || []) {
+    if (byMe(p.created_by) || inp.now - new Date(p.created_at).getTime() > 30 * DAY) continue
+    const c = get(p.company_id)
+    c.payments30!++
+    if (p.mode_ref) c.paymentsWithRef30++
   }
 
   for (const p of inp.staff) {

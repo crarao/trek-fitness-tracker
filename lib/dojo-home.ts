@@ -10,6 +10,7 @@ import { type AttendanceRow } from './attendance'
 import { FEE_REMINDER_DAYS } from './guardian'
 import { PHONE_COUNTRIES, splitE164 } from './phone'
 import { groupByCurrency, type Currency } from './currency'
+import { type Balance, balancesOf } from './payments'
 
 // ---- Membership rules (moved from app/company/page.tsx) ----
 
@@ -20,12 +21,14 @@ export type MembershipLike = {
   end_date: string
   created_at?: string
   currency?: string | null
+  cancelled_at?: string | null   // set when its receipt was voided with the period (Payments v1): never the current one
 }
 
 export function latestMembership<M extends MembershipLike>(memberships: M[]): M | null {
-  if (!memberships?.length) return null
+  const valid = (memberships || []).filter(m => !m.cancelled_at)
+  if (!valid.length) return null
   // Latest start date wins; if two start the same day, the most recently created one is current
-  return [...memberships].sort((a, b) =>
+  return valid.sort((a, b) =>
     (b.start_date.localeCompare(a.start_date)) || ((b.created_at || '').localeCompare(a.created_at || ''))
   )[0]
 }
@@ -158,8 +161,11 @@ export type FeeStudent = {
   guardian_name?: string | null
   guardian_phone?: string | null
   guardian_relation?: string | null
-  memberships: MembershipLike[]
+  memberships: (MembershipLike & { id?: string })[]
 }
+
+// One fee period with something left to pay (Payments v1, #139)
+export type BalanceRow<S extends FeeStudent = FeeStudent> = { student: S; balance: Balance }
 
 export type FeeRow<S extends FeeStudent = FeeStudent> = {
   key: string                    // the parent's phone digits, else the student id
@@ -217,6 +223,28 @@ function familyRows<S extends FeeStudent>(items: { s: S; m: MembershipLike; d: n
   })
 }
 
+// Balances of active people not on hold, oldest period first. paid = received per period (lib/payments.ts paidByPeriod);
+// null = payments not loaded, or a login that may not see amounts: none shown
+export function balanceRows<S extends FeeStudent>(students: S[], paid: Map<string, number> | null, onHold?: Set<string>): BalanceRow<S>[] {
+  return students.filter(s => !s.archived_at && !onHold?.has(s.id))
+    .flatMap(s => balancesOf((s.memberships || []) as Balance['period'][], paid).map(balance => ({ student: s, balance })))
+    .sort((a, b) => a.balance.period.start_date.localeCompare(b.balance.period.start_date) || a.student.full_name.localeCompare(b.student.full_name))
+}
+
+// Brothers and sisters (same parent phone) whose fee is also due this week or lapsed in the last LAPSED_DAYS: they go on
+// the same receipt, already ticked. A sibling who isn't due is left out.
+export function dueSiblings<S extends FeeStudent>(person: FeeStudent, others: S[], country: Country | null, onHold?: Set<string>, today: Date = new Date()): S[] {
+  const key = parentKey(person, country)
+  if (!key) return []
+  return others.filter(s => {
+    if (s.id === person.id || s.archived_at || onHold?.has(s.id) || parentKey(s, country) !== key) return false
+    const m = latestMembership(s.memberships || [])
+    if (!m) return false
+    const d = daysLeft(m.end_date, today)
+    return d <= FEE_REMINDER_DAYS && d >= -LAPSED_DAYS
+  })
+}
+
 export function feesToCollect<S extends FeeStudent>(opts: {
   students: S[]
   today?: Date
@@ -224,7 +252,9 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   country: Country | null
   lapsedDays?: number
   onHold?: Set<string>   // students on an open hold (lib/holds.ts): no fee reminder while paused
+  paid?: Map<string, number> | null   // received per period: also lists what is still to pay on part-paid periods
 }): {
+  balances: BalanceRow<S>[]
   dueThisWeek: FeeRow<S>[]
   lapsed: FeeRow<S>[]
   totals: { byCurrency: { currency: Currency; amount: number }[]; parents: number }
@@ -247,10 +277,15 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   // Most recently lapsed first (closest to 0)
   const lapsedRows = familyRows(lapsed, opts.country).sort((a, b) => b.daysLeft - a.daysLeft || a.name.localeCompare(b.name))
   const all = [...due, ...lapsed]
-  const byCurrency = groupByCurrency(all, x => Number(x.m.amount_paid) || 0, x => x.m.currency, opts.baseCurrency)
+  const balances = balanceRows(opts.students, opts.paid ?? null, opts.onHold)
+  const owed = [
+    ...all.map(x => ({ amount: Number(x.m.amount_paid) || 0, currency: x.m.currency })),
+    ...balances.map(b => ({ amount: b.balance.due, currency: b.balance.period.currency })),
+  ]
+  const byCurrency = groupByCurrency(owed, x => x.amount, x => x.currency, opts.baseCurrency)
   // Parents: by parent phone when set, else by student (siblings count once)
-  const parents = new Set(all.map(x => parentKey(x.s, opts.country) || `student:${x.s.id}`)).size
-  return { dueThisWeek, lapsed: lapsedRows, totals: { byCurrency, parents } }
+  const parents = new Set([...all.map(x => x.s), ...balances.map(b => b.student)].map(s => parentKey(s, opts.country) || `student:${s.id}`)).size
+  return { balances, dueThisWeek, lapsed: lapsedRows, totals: { byCurrency, parents } }
 }
 
 // ---- 2b. Mark paid (Fees card, 15 Nov) ----

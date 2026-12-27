@@ -95,5 +95,13 @@ eq('grading tables missing → null', countUsage({
   lastSignIn: new Map(), attendance: [], batchClasses: [], sessions: [], gradings: null, certificates: null,
 }).g.gradings30, null)
 
+const pay = (created_at: string, created_by: string, mode_ref: string | null) => ({ company_id: 'g', created_at, created_by, mode_ref })
+const paid = countUsage({
+  now, companyOf: new Map(), superAdmins: new Set(['admin']), staff: [{ id: 'o', company_id: 'g', archived_at: null }], lastSignIn: new Map(),
+  attendance: [], batchClasses: [], sessions: [], gradings: null, certificates: null,
+  payments: [pay('2026-12-10T05:00:00Z', 'o', 'UPI1'), pay('2026-11-20T05:00:00Z', 'o', null), pay('2026-10-01T05:00:00Z', 'o', 'OLD'), pay('2026-12-10T05:00:00Z', 'admin', 'X')],
+}).g
+eq('payments in 30 days, with a reference (older and super admin left out)', [paid.payments30, paid.paymentsWithRef30], [2, 1])
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed')
 process.exit(failed ? 1 : 0)

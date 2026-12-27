@@ -88,7 +88,7 @@ function TodaySchedule() {
         supabase.from('profiles').select('id, full_name, phone, primary_coach_id, archived_at, client_type')
           .eq('company_id', cId).eq('role', 'client').eq('client_type', 'pt').is('archived_at', null).order('full_name'),
         moneyOk.current
-          ? supabase.from('memberships').select('profile_id, start_date, end_date').eq('company_id', cId)
+          ? supabase.from('memberships').select('profile_id, start_date, end_date').eq('company_id', cId).is('cancelled_at', null)
           : supabase.rpc('gym_membership_status'),
         // A plan covers 7 days from its start, so only plans that started in the 6 days up to the date
         supabase.from('weekly_plans').select('id, client_id, week_start, plan_details, plan_json, workout_time')

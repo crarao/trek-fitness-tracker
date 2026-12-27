@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller } from '@/lib/auth-server'
+import { readAllRows } from '@/lib/read-all'
 
 // Super admin dashboard: plans assigned per company in the last 60 days.
 // Plans are hidden from the super admin's browser by the access rules (staff see only their
@@ -16,10 +17,11 @@ export async function GET() {
   )
 
   const since = new Date(Date.now() - 60 * 86400000).toISOString()
-  const { data: plans, error } = await supabaseAdmin
+  const { data: plans, error } = await readAllRows<{ client_id: string; created_at: string }>((a, b) => supabaseAdmin
     .from('weekly_plans')
-    .select('client_id, created_at')
+    .select('id, client_id, created_at')
     .gte('created_at', since)
+    .order('id').range(a, b))
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   const clientIds = [...new Set((plans || []).map(p => p.client_id))]

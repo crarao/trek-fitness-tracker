@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { HAS_RECEIPTS_CODE } from '@/lib/delete-records'
 import { useRouter, useParams, useSearchParams } from 'next/navigation'
-import { formatMoney, currencySymbol, normalizeCurrency, CURRENCIES } from '@/lib/currency'
+import { formatMoney, formatMoneyExact, currencySymbol, normalizeCurrency, CURRENCIES } from '@/lib/currency'
 import { type Country, COUNTRIES, normalizeCountry, formatDate, localDateIso, parseDate } from '@/lib/locale'
 import { joinedOn, ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltBeforeJoining, BELT_BEFORE_JOINING_NOTE } from '@/lib/member-dates'
 import { type PhoneCountry, splitE164, toE164, clientPhoneValue, displayPhone, phoneCountry, shownEmail, isNoLogin, waDigits, phoneHint, usernameOf, isPhoneLogin } from '@/lib/phone'
@@ -45,6 +45,13 @@ import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 import { feesOn, type FeatureCompany } from '@/lib/features'
+import { dueSiblings } from '@/lib/dojo-home'
+import { type PayLine, paidByPeriod, balancesOf, periodLabel } from '@/lib/payments'
+import { loadPayLines } from '@/lib/payments-load'
+import PaymentHistory from '@/app/payment-history'
+import ReceiptSheet from '@/app/receipt-sheet'
+import { type ReceiptShare } from '@/lib/receipts'
+import PaidSheet, { type PaidPerson, type PaidSheetFor } from '@/app/paid-sheet'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises } from '@/lib/exercises'
 import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, targetHint, firstTimeText, heaviestSet, setsOf, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
@@ -250,6 +257,11 @@ export default function ClientDetailPage() {
   const [createLoginStatus, setCreateLoginStatus] = useState<UsernameStatus>('empty')
   const [loading, setLoading] = useState(true)
   const [membershipsRaw, setMemberships] = useState<Membership[]>([])
+  // Payments of this person on valid receipts (Payments v1, #139); null = not loaded, or no money switch
+  const [payments, setPayments] = useState<PayLine[] | null>(null)
+  const [paidTarget, setPaidTarget] = useState<PaidSheetFor | null>(null)
+  const [receipt, setReceipt] = useState<{ share: ReceiptShare; title: string } | null>(null) // just saved: send it
+  const openingPaid = useRef(false)
   // Fees off (companies.fees_enabled, lib/features.ts; 13 Dec): no memberships shown or used anywhere on this page
   // (the database gives none either; a coach / manager status RPC can still return old rows, so they are dropped here)
   const fees = feesOn((client as { companies?: FeatureCompany } | null)?.companies)
@@ -264,7 +276,7 @@ export default function ClientDetailPage() {
     // Gyms with self-training on (24 Nov): PT / Self-training / Membership only
     training: 'member' as TrainingType,
     // Multi-country: the client's country, phone code and default currency; the renewal's currency
-    country: 'IN' as Country, phone_country: 'IN' as PhoneCountry, currency: '', membership_currency: ''
+    country: 'IN' as Country, phone_country: 'IN' as PhoneCountry, currency: ''
   })
   const [savingEdit, setSavingEdit] = useState(false)
   const [editMessage, setEditMessage] = useState('')
@@ -727,6 +739,7 @@ export default function ClientDetailPage() {
         }
       })(),
       want('memberships') && (async () => {
+        setFeesVersion(v => v + 1)
         // Coaches: plan and dates only, from pt_membership_status() (no amounts, no history)
         if ((await getViewer())?.role === 'coach') {
           const { data: status, error: statusError } = await supabase.rpc('pt_membership_status')
@@ -747,13 +760,18 @@ export default function ClientDetailPage() {
             .filter(m => m.profile_id === clientId).map(m => ({ ...m, amount_paid: null as unknown as number })))
           return
         }
-        const { data: membershipsData } = await supabase
-          .from('memberships')
-          .select('*') // * so memberships.currency is read once it exists
-          .eq('profile_id', clientId)
-          .order('start_date', { ascending: false })
-          .order('created_at', { ascending: false })
+        const [{ data: membershipsData }, lines] = await Promise.all([
+          supabase
+            .from('memberships')
+            .select('*') // * so memberships.currency is read once it exists
+            .eq('profile_id', clientId)
+            .is('cancelled_at', null)
+            .order('start_date', { ascending: false })
+            .order('created_at', { ascending: false }),
+          loadPayLines(supabase, { profileId: clientId }),
+        ])
         setMemberships(membershipsData || [])
+        setPayments(lines)
       })(),
       want('plans') && (async () => {
         const { data: plansData } = await supabase
@@ -1939,13 +1957,6 @@ const handleResetPassword = async () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
 
-  // A renewal starts when the current membership ends (if it hasn't ended yet), otherwise today
-  const renewalStartDate = () => {
-    const latest = memberships[0]
-    const today = todayLocal()
-    return latest?.end_date && latest.end_date > today ? latest.end_date : today
-  }
-
   const switchMembershipMode = (mode: 'renew' | 'correct') => {
     const latest = memberships[0]
     setMembershipMode(mode)
@@ -1958,53 +1969,57 @@ const handleResetPassword = async () => {
         start_date: latest.start_date,
         end_date: latest.end_date,
       }))
-    } else {
-      setEditClientForm(prev => ({ ...prev, start_date: renewalStartDate() }))
     }
   }
 
-  const handleRenewMembership = async () => {
-    if (!companyId) return
-    if (!editClientForm.start_date || !editClientForm.end_date) {
-      showToast('Pick a start date for the renewal', 'error')
-      return
-    }
-    setSavingMembership(true)
-    const { error: renewError } = await supabase.from('memberships').insert({
-      profile_id: clientId,
-      company_id: companyId,
-      plan_type: editClientForm.plan_type,
-      amount_paid: parseFloat(editClientForm.amount_paid) || 0,
-      start_date: editClientForm.start_date,
-      end_date: editClientForm.end_date,
-      // Carries the latest membership's currency forward unless changed (multi-country picker)
-      ...(currencyColumns ? { currency: editClientForm.membership_currency || renewalCurrency() } : {})
-    })
-    if (renewError) {
-      setSavingMembership(false)
-      showToast('Could not renew: ' + renewError.message, 'error')
-      return
-    }
-    if (client?.archived_at) {
-      // A PT client can't be restored past the PT limit (trigger enforce_pt_limit): the renewal is saved, they stay archived
+  // ---- Take payment (Payments v1, #139): the shared Paid sheet, for this person and brothers / sisters whose fee is due ----
+  const openTakePayment = async () => {
+    if (!client || openingPaid.current) return
+    openingPaid.current = true
+    setShowEditClient(false)
+    const me: PaidPerson = { ...client, id: clientId, memberships }
+    let siblings: PaidPerson[] = []
+    try { siblings = await loadDueSiblings() } catch (e) { console.error('Siblings read error:', e) }
+    setPaidTarget({ people: [me, ...siblings] })
+    openingPaid.current = false
+  }
+  const loadDueSiblings = async (): Promise<PaidPerson[]> => {
+    const parent = client?.guardian_phone?.trim()
+    if (!parent || !companyId) return []
+    const { data: found } = await supabase.from('profiles')
+      .select('id, full_name, phone, currency, archived_at, guardian_name, guardian_phone, guardian_relation')
+      .eq('company_id', companyId).eq('role', 'client').eq('guardian_phone', parent).is('archived_at', null).neq('id', clientId)
+    if (!found?.length) return []
+    const ids = found.map(f => f.id as string)
+    const [ms, hs] = await Promise.all([
+      canMoney
+        ? supabase.from('memberships').select('*').in('profile_id', ids).is('cancelled_at', null)
+        : supabase.rpc('gym_membership_status'), // a manager without money: plan and dates, no amounts
+      supabase.from('member_holds').select('profile_id').in('profile_id', ids).is('ended_on', null),
+    ])
+    const rows = (ms.data || []) as (Membership & { profile_id: string })[]
+    const people = found.map(f => ({ ...f, memberships: rows.filter(m => m.profile_id === f.id) }))
+    return dueSiblings({ ...client!, id: clientId, memberships }, people, country, new Set((hs.data || []).map(h => h.profile_id as string)))
+  }
+  const handlePaid = async (newPeriods: boolean, text: string, share: ReceiptShare | null) => {
+    setPaidTarget(null)
+    if (share) setReceipt({ share, title: text })
+    if (newPeriods && client?.archived_at) {
+      // A PT client can't be restored past the PT limit (trigger enforce_pt_limit): the payment is saved, they stay archived
       const { error: restoreError } = await supabase.from('profiles').update({ archived_at: null }).eq('id', clientId)
       if (restoreError) {
-        setSavingMembership(false)
-        setShowEditClient(false)
-        showToast(`Membership renewed, but ${client.full_name} stays archived: ${restoreError.message}`, 'error')
+        showToast(`${text}, but ${client.full_name} stays archived: ${restoreError.message}`, 'error')
         loadData(['memberships', 'client'])
         return
       }
     }
-    setMembershipMessage('')
-    showToast(`Membership renewed ✓ ${formatDate(editClientForm.start_date, country, 'dayMonth')} → ${formatDate(editClientForm.end_date, country, 'medium')}`)
-    setSavingMembership(false)
-    // Close the edit panel so the updated membership card is what the coach sees
-    setShowEditClient(false)
+    if (!share) showToast(text)
     window.scrollTo({ top: 0, behavior: 'smooth' })
-    setTimeout(() => setMembershipMessage(''), 3000)
     loadData(['memberships', 'client'])
   }
+
+  const [feesVersion, setFeesVersion] = useState(0) // Payment history reads again after every fee change
+  const closeReceipt = useCallback(() => setReceipt(null), [])
 
   const handleCorrectMembership = async () => {
     const latest = memberships[0]
@@ -2013,7 +2028,8 @@ const handleResetPassword = async () => {
     // Never sends a currency: a saved payment's currency can't change (trigger protect_membership_currency)
     const { error: correctError } = await supabase.from('memberships').update({
       plan_type: editClientForm.plan_type,
-      amount_paid: parseFloat(editClientForm.amount_paid) || 0,
+      // A period with a payment keeps its amount: receipts and balances depend on it
+      ...(amountLocked ? {} : { amount_paid: parseFloat(editClientForm.amount_paid) || 0 }),
       start_date: editClientForm.start_date,
       end_date: editClientForm.end_date
     }).eq('id', latest.id)
@@ -2238,10 +2254,12 @@ const handleResetPassword = async () => {
   // Multi-country gyms (super admin switch, db/2026-11-01-multi-country.md): client country / currency fields
   const gym = (client as { companies?: { multi_country_enabled?: boolean | null; allowed_currencies?: string[] | null } } | null)?.companies
   const multiCountry = !!gym?.multi_country_enabled
-  const currencyColumns = !!gym && 'allowed_currencies' in gym
   const allowedCurrencies = gym?.allowed_currencies?.length ? gym.allowed_currencies : [baseCurrency]
-  // A renewal's currency: the latest membership's, else the client's, else the gym's base currency
-  const renewalCurrency = () => memberships[0]?.currency || client?.currency || baseCurrency
+  // What is still to pay per period, and whether the current period already has a payment (its amount is then locked;
+  // payments that couldn't be read count as locked)
+  const paidMap = payments ? paidByPeriod(payments) : null
+  const balances = canMoney ? balancesOf(memberships, paidMap) : []
+  const amountLocked = !!memberships[0] && (!paidMap || paidMap.has(memberships[0].id))
   // Every amount in its own row's currency
   const moneyOf = (m: Membership) => formatMoney(Number(m.amount_paid), currency === null ? null : (m.currency || currency))
 
@@ -2561,12 +2579,10 @@ const handleResetPassword = async () => {
       phone_country: parts?.country ?? clientCountry,
       country: clientCountry,
       currency: client?.currency || baseCurrency,
-      membership_currency: '',
       plan_type: latest?.plan_type || '1 Month',
       amount_paid: latest?.amount_paid?.toString() || '',
-      // Opens in Renew mode: dates start after the current membership (or today)
-      start_date: renewalStartDate(),
-      end_date: '',
+      start_date: latest?.start_date || todayLocal(),
+      end_date: latest?.end_date || '',
       client_type: client?.client_type || 'member',
       training: trainingTypeOf(client),
     })
@@ -2863,6 +2879,12 @@ const handleResetPassword = async () => {
           </div>
         </div>
       )}
+      {paidTarget && (
+        <PaidSheet target={paidTarget} country={country} currency={currency} allowedCurrencies={multiCountry ? allowedCurrencies : []}
+          onClose={maybeSaved => { setPaidTarget(null); if (maybeSaved) loadData(['memberships']) }}
+          onSaved={(_, info) => handlePaid(info.newPeriods, info.text, info.share)} />
+      )}
+      {receipt && <ReceiptSheet share={receipt.share} title={receipt.title} country={country} onClose={closeReceipt} />}
       {/* Delete refused or stopped: why, and Archive instead when they have payment receipts */}
       {deleteProblem && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="Not deleted">
@@ -3093,6 +3115,10 @@ const handleResetPassword = async () => {
                       <div role="menu" className="absolute right-0 top-12 z-50 w-48 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl overflow-hidden py-1">
                         <button role="menuitem" type="button" onClick={() => { setHeaderMenuOpen(false); openEditClient() }}
                           className={`${menuItem} text-orange-400`}>Edit</button>
+                        {fees && (
+                          <button role="menuitem" type="button" data-testid="menu-take-payment" onClick={() => { setHeaderMenuOpen(false); openTakePayment() }}
+                            className={`${menuItem} text-green-400`}>Take payment</button>
+                        )}
                         {/* No login yet (coach-run member): Create login instead of Reset password */}
                         {/* Martial arts: students never get a login (13 Dec) */}
                         {isNoLogin(client?.email) && studentLoginsOffered(dojoType) && (
@@ -3125,8 +3151,16 @@ const handleResetPassword = async () => {
                   </div>
                 )}
               </div>
-              {(client?.goal || mChip || holdChip) && (
+              {(client?.goal || mChip || holdChip || balances.length > 0) && (
                 <div className="flex flex-wrap gap-2 mt-3">
+                  {balances.map(b => (
+                    <button key={b.period.id} type="button" data-testid="client-balance" disabled={!canMembers}
+                      onClick={() => client && setPaidTarget({ person: { id: clientId, full_name: client.full_name, memberships }, balance: b })}
+                      className="min-h-[44px] text-left text-xs text-amber-300 bg-amber-950/60 border border-amber-800 rounded-xl px-3">
+                      {formatMoneyExact(b.due, currency === null ? null : (b.period.currency || currency))} balance · {periodLabel(b.period.start_date, b.period.end_date, country)}
+                      {canMembers && <span className="font-semibold"> · Take payment</span>}
+                    </button>
+                  ))}
                   {client?.goal && (
                     <button type="button" onClick={() => setGoalOpen(o => !o)} aria-expanded={goalOpen}
                       aria-label={goalOpen ? 'Hide full goal' : 'Show full goal'}
@@ -3271,10 +3305,11 @@ const handleResetPassword = async () => {
               )}
               <p className="text-xs text-gray-500">
                 {membershipMode === 'renew'
-                  ? 'Adds a new membership. It starts when the current one ends (or today if it has already ended). History is kept.'
+                  ? 'Adds a new membership and its payment. It starts when the current one ends (or today if it has already ended). History is kept.'
+                  : amountLocked ? 'Fixes the plan or dates of the current membership. The amount can’t be changed: to fix it, void the receipt in Payment history and enter it again.'
                   : 'Fixes a mistake in the current membership. No new entry is added.'}
               </p>
-              <div className="grid grid-cols-2 gap-3">
+              {membershipMode === 'correct' && memberships[0] && <div className="grid grid-cols-2 gap-3">
                 <select
                   value={editClientForm.plan_type}
                   onChange={e => setEditClientForm({ ...editClientForm, plan_type: e.target.value })}
@@ -3284,29 +3319,11 @@ const handleResetPassword = async () => {
                   <option>6 Months</option>
                   <option>1 Year</option>
                 </select>
-                {(() => {
-                  // Renew: the latest payment's currency carried forward (picker in multi-country gyms).
-                  // Correct: always the current entry's own currency, never changed.
-                  const shown = membershipMode === 'correct' && memberships[0]
-                    ? (memberships[0].currency || currency)
-                    : (editClientForm.membership_currency || renewalCurrency())
-                  const picker = multiCountry && (membershipMode === 'renew' || !memberships[0])
-                  return (
-                    <div className="flex gap-2 min-w-0">
-                      {picker && (
-                        <select aria-label="Currency" value={shown || baseCurrency}
-                          onChange={e => setEditClientForm({ ...editClientForm, membership_currency: e.target.value })}
-                          className="shrink-0 bg-gray-800 text-white rounded-xl px-2 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm">
-                          {CURRENCIES.filter(c => allowedCurrencies.includes(c.code) || c.code === shown).map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
-                        </select>
-                      )}
-                      <input type="number" placeholder={shown ? `Amount paid (${currencySymbol(shown)})` : 'Amount paid'}
-                        value={editClientForm.amount_paid}
-                        onChange={e => setEditClientForm({ ...editClientForm, amount_paid: e.target.value })}
-                        className="w-full min-w-0 bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600" />
-                    </div>
-                  )
-                })()}
+                {/* Always the current entry's own currency, never changed */}
+                <input type="number" placeholder={currency ? `Amount (${currencySymbol(memberships[0].currency || currency)})` : 'Amount'} aria-label="Amount"
+                  value={editClientForm.amount_paid} disabled={amountLocked}
+                  onChange={e => setEditClientForm({ ...editClientForm, amount_paid: e.target.value })}
+                  className="w-full min-w-0 bg-gray-800 text-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-600 disabled:opacity-50" />
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Start Date</label>
                   <input type="date"
@@ -3327,16 +3344,15 @@ const handleResetPassword = async () => {
                     {editClientForm.end_date ? ` → ${formatDate(editClientForm.end_date, country, 'medium')}` : ''}
                   </p>
                 )}
-              </div>
+              </div>}
               {membershipMessage && (
                 <p className="text-green-400 text-sm">{membershipMessage}</p>
               )}
               {membershipMode === 'renew' || !memberships[0] ? (
                 <button
-                  onClick={handleRenewMembership}
-                  disabled={savingMembership || !editClientForm.start_date}
+                  onClick={openTakePayment}
                   className="w-full bg-orange-500 hover:bg-orange-400 text-white font-semibold py-2.5 rounded-xl transition disabled:opacity-50 text-sm">
-                  {savingMembership ? 'Saving...' : memberships[0] ? 'Renew membership' : 'Add membership'}
+                  {memberships[0] ? 'Renew membership' : 'Add membership'}
                 </button>
               ) : (
                 <button
@@ -4443,6 +4459,13 @@ const handleResetPassword = async () => {
           </>
         )}
       </div>
+    )}
+
+    {/* Payments v1 (#139): not for coaches; a manager without money sees only what they took today (database rule) */}
+    {fees && !isCoach && viewerAccess && client && (
+      <PaymentHistory person={{ ...client, id: clientId }} country={country} currency={currency} version={feesVersion}
+        canVoid={viewerAccess.role === 'company_admin'} onlyToday={!canMoney}
+        onVoided={text => { showToast(text); loadData(['memberships']) }} />
     )}
 
     <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800 space-y-4">
