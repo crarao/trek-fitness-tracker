@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller } from '@/lib/auth-server'
+import { readAllRows } from '@/lib/read-all'
 
 // Super admin Dashboard: AI cost rows and data stored, per gym.
 // Plans, sessions and AI usage are hidden from the super admin's browser by the access rules,
@@ -22,22 +23,18 @@ export async function GET() {
   // AI calls since the start of last month (enough for "this month" and "last month")
   const now = new Date()
   const since = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString()
-  const { data: ai, error: aiError } = await admin
+  const { data: ai, error: aiError } = await readAllRows((a, b) => admin
     .from('ai_usage')
     .select('*') // includes client_id once that column exists
     .gte('created_at', since)
-    .limit(50000)
+    .order('id').range(a, b))
   const aiReady = !aiError
 
   // Storage: rows per gym in the tables that hold a gym's data
   const pageAll = async <T,>(table: string, cols: string): Promise<T[]> => {
-    const out: T[] = []
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await admin.from(table).select(cols).range(from, from + 999)
-      if (error) throw new Error(`${table}: ${error.message}`)
-      out.push(...((data || []) as T[]))
-      if (!data || data.length < 1000) return out
-    }
+    const { data, error } = await readAllRows<T>((a, b) => admin.from(table).select(cols).order('id').range(a, b))
+    if (error) throw new Error(`${table}: ${error.message}`)
+    return data
   }
   try {
     const [profiles, memberships, plans, sessions] = await Promise.all([

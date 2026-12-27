@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { getCaller } from '@/lib/auth-server'
 import { countUsage, type CountInput } from '@/lib/admin-activity'
+import { readAllRows, readSignIns } from '@/lib/read-all'
 
 // Super admin dashboard: is each gym really using the app?
 // Returns, per company, (1) everyday work from the last 60 days that the super admin's browser
@@ -12,19 +13,8 @@ import { countUsage, type CountInput } from '@/lib/admin-activity'
 // 30 days, staff and their last sign-in). Work done by a super admin login (demos, setup) is left out.
 // Read-only; returns only company ids, dates and counts. Nothing is logged: all counted from existing rows.
 
-type Res<T> = { data: T[] | null; error: { message: string } | null }
-
-// Supabase returns at most 1,000 rows per read: page through (ordered by id so pages don't overlap)
-async function readAll<T>(page: (from: number, to: number) => PromiseLike<Res<T>>): Promise<T[] | null> {
-  const rows: T[] = []
-  for (let from = 0; from < 200000; from += 1000) {
-    const { data, error } = await page(from, from + 999)
-    if (error) return rows.length ? rows : null
-    rows.push(...(data || []))
-    if (!data || data.length < 1000) break
-  }
-  return rows
-}
+// Page by page (1,000 rows per read); null = couldn't be read
+const readAll = async <T,>(page: Parameters<typeof readAllRows>[0]): Promise<T[] | null> => (await readAllRows<T>(page)).data
 
 export async function GET() {
   const { error: callerError } = await getCaller(['super_admin'])
@@ -115,23 +105,28 @@ export async function GET() {
 
   // Latest sign-in per company (Supabase records a password login, not an app that stays logged in)
   const lastLogin: Record<string, string> = {}
-  const lastSignIn = new Map<string, string>()
-  for (let page = 1; page <= 50; page++) {
-    const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 })
-    if (error) break
-    for (const u of data.users) {
-      if (u.last_sign_in_at) lastSignIn.set(u.id, u.last_sign_in_at)
-      const c = companyOf.get(u.id)
-      if (c && u.last_sign_in_at && (!lastLogin[c] || u.last_sign_in_at > lastLogin[c])) lastLogin[c] = u.last_sign_in_at
-    }
-    if (data.users.length < 1000) break
+  const staff = profiles
+    .filter(p => p.company_id && ['company_admin', 'partner', 'coach'].includes(p.role))
+    .map(p => ({ id: p.id, company_id: p.company_id!, archived_at: p.archived_at }))
+  const { at: lastSignIn, complete: signInsComplete } = await readSignIns(
+    async page => {
+      const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 })
+      if (error) console.error('admin activity: listing logins stopped at page', page, error.message)
+      return { users: data.users, error }
+    },
+    async id => {
+      const { data, error } = await db.auth.admin.getUserById(id)
+      return { user: data.user, error }
+    },
+    staff.filter(p => !p.archived_at).map(p => p.id))
+  for (const [id, at] of lastSignIn) {
+    const c = companyOf.get(id)
+    if (c && (!lastLogin[c] || at > lastLogin[c])) lastLogin[c] = at
   }
 
   const counts = countUsage({
     now, companyOf, superAdmins, lastSignIn,
-    staff: profiles
-      .filter(p => p.company_id && ['company_admin', 'partner', 'coach'].includes(p.role))
-      .map(p => ({ id: p.id, company_id: p.company_id!, archived_at: p.archived_at })),
+    staff,
     attendance: attendance || [],
     batchClasses: batchClasses || [],
     sessions: sessions || [],
@@ -140,5 +135,5 @@ export async function GET() {
     payments,
   })
 
-  return NextResponse.json({ work, lastLogin, counts })
+  return NextResponse.json({ work, lastLogin, counts, signInsComplete })
 }
