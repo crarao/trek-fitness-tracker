@@ -5,7 +5,8 @@ import { type Country, normalizeCountry } from './locale'
 import { isDojo } from './labels'
 import { companyOff } from './company-type'
 import { beltLabel, beltOptions, gradingOn, type BeltRank } from './belts'
-import { type Batch, BATCH_COLUMNS, sortBatches } from './batches'
+import { type Batch, sortBatches } from './batches'
+import { loadBatches } from './batches-load'
 import { validCode } from './join-form'
 import { isMissingTable } from './delete-records'
 
@@ -31,7 +32,7 @@ export async function joinPageByCode(admin: SupabaseClient, code: string): Promi
   const [company, branches, batches] = await Promise.all([
     admin.from('companies').select('*').eq('id', companyId).single(),
     admin.from('branches').select('id, name').eq('company_id', companyId).eq('is_archived', false).order('created_at'),
-    admin.from('batches').select(BATCH_COLUMNS).eq('company_id', companyId).eq('is_archived', false),
+    loadBatches(admin, companyId),
   ])
   const failed = company.error || branches.error || batches.error
   if (failed) throw new Error(`Join form read failed: ${failed.message}`)
@@ -48,7 +49,7 @@ export async function joinPageByCode(admin: SupabaseClient, code: string): Promi
     linkId: link.data.id, companyId,
     dojo: { name: co.name || '', logo_url: co.logo_url || null, logo_dark: !!co.logo_needs_dark_bg, country: normalizeCountry(co.country) },
     branches: branches.data || [],
-    batches: sortBatches((batches.data || []) as Batch[]).filter(b => open.has(b.branch_id))
+    batches: sortBatches(batches.data || []).filter(b => !b.is_archived && open.has(b.branch_id))
       .map(({ id, branch_id, name, days, start_time, end_time }) => ({ id, branch_id, name, days, start_time, end_time })),
     belts: ranks.map(r => ({ id: r.id, label: beltLabel(r) })),
   }
