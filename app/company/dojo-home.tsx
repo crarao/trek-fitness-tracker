@@ -667,6 +667,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
               {sheetItem('Class reports', () => go('/company/attendance/reports'))}
               {p.beltsOn && sheetItem('Grading exams', () => go('/company/grading'))}
               {can.leads && sheetItem('Enquiries', () => go('/company/leads'))}
+              {can.members && sheetItem('Parent form', () => go('/company/parent-form'), 'Link and QR code for new students')}
               {can.money && sheetItem('Money', () => go('/company/money'), 'Every payment, still due, CSV')}
               {p.manage.revenue && sheetItem('Revenue & fee plans', () => openManage('revenue'))}
             </ul>

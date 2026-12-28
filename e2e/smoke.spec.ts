@@ -146,6 +146,8 @@ test.describe('@smoke', () => {
     await expect(page.getByTestId('page-class-reports').or(page.getByText("Class reports aren't set up yet"))).toBeVisible()
     await page.goto(gymUrl('qadojo', '/company/holidays'))
     await expect(page.getByTestId('page-holidays').or(page.getByText("Holidays aren't set up yet"))).toBeVisible()
+    await page.goto(gymUrl('qadojo', '/company/parent-form'))
+    await expect(page.getByTestId('page-parent-form').or(page.getByText("The parent form isn't set up yet"))).toBeVisible()
     // Belt grading: the exams page loads (prod QA Dojo has grading off, so it may show the "not switched on" note)
     await page.goto(gymUrl('qadojo', '/company/grading'))
     await expect(page.getByTestId('page-grading').or(page.getByText("Belt grading isn't switched on"))).toBeVisible()
