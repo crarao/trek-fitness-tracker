@@ -2,7 +2,7 @@
 // put back, approve, "already in your list" (R77). The QA Dojo keeps one link; the forms sent here are "E2E …" rows,
 // declined at the end (a dojo may have 300 waiting). Never touches a form that isn't named "E2E …".
 import type { Page } from '@playwright/test'
-import { test, expect, rest, e2eName, callApi, companyIdOf } from './fixtures'
+import { test, expect, rest, e2eName, callApi, myCompanyId } from './fixtures'
 import { fakeIndianMobile } from './helpers'
 
 type Link = { id: string; code: string; is_on: boolean }
@@ -126,7 +126,7 @@ test.describe.serial('Parent form', () => {
     expect((await students()).map(s => s.id)).toEqual([saved.profile_id])
 
     // The same form again: refused, and no second student
-    const again = await callApi(owner, '/api/create-user', { no_login: true, full_name: name, company_id: await companyIdOf('dojoOwner'),
+    const again = await callApi(owner, '/api/create-user', { no_login: true, full_name: name, company_id: await myCompanyId('dojoOwner'),
       role: 'client', date_of_birth: '2017-05-04', join_request_id: saved.id })
     expect(again.status).toBe(409)
     expect(await students()).toHaveLength(1)
