@@ -69,6 +69,7 @@ type Props<S extends DojoStudent> = {
   beltRanks?: BeltRank[]             // the gym's belts (certificates nudge: belt passed)
   can?: DojoCan                      // missing = everything (the owner)
   leadSummary: LeadSummary | null
+  formsWaiting?: number              // parents' forms to check (#146); 0 = nothing shown
   monthByCurrency: { currency: string; amount: number }[] | null   // money received this month; null = couldn't be read
   reminderUrl: (s: S, family?: S[]) => string | null   // family = all children in the row; exactly the link the row's Remind / Send reminder opens (null = opens the student)
   holdMap?: Record<string, MemberHold> | null       // open holds by student (lib/holds.ts); null = table not there yet
@@ -349,7 +350,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   )
 
   const skeleton = <div className="h-24 rounded-2xl bg-gray-900 border border-gray-800 animate-pulse" aria-hidden="true" />
-  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0 || heldStudents.length > 0 || certPendingRows.length > 0
+  const attentionHasRows = notSeenRows.length > 0 || p.beltsOn || enquiries > 0 || !!p.formsWaiting || heldStudents.length > 0 || certPendingRows.length > 0
 
   return (
     <>
@@ -500,6 +501,15 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
               <div className={card}>
                 <h2 className="text-sm font-semibold text-white mb-1">Needs attention</h2>
                 <ul className="divide-y divide-gray-800">
+                  {!!p.formsWaiting && (
+                    <li>
+                      <button type="button" data-nav data-testid="forms-waiting" onClick={() => router.push('/company/parent-form')}
+                        className="w-full min-h-[44px] flex items-center justify-between gap-3 py-2.5 text-left">
+                        <span className="text-sm text-white">{p.formsWaiting} new {p.formsWaiting === 1 ? 'form' : 'forms'} from parents</span>
+                        <span className="text-gray-500" aria-hidden="true">→</span>
+                      </button>
+                    </li>
+                  )}
                   {notSeenRows.length > 0 && (
                     <li>
                       <button type="button" onClick={() => setShowNotSeen(!showNotSeen)} aria-expanded={showNotSeen}

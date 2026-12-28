@@ -2,23 +2,21 @@
 
 // Parent form (ROADMAP #146; owner, or a manager with the members switch; dojos): the link and QR code that new
 // students' parents fill in. Copy, WhatsApp (opens WhatsApp, the dojo picks the chat), QR page to print, on / off,
-// new link. The link only changes through /api/parent-form. Below: forms waiting (approving them is step 2).
+// new link. The link only changes through /api/parent-form. At the top: the forms to add or decline
+// (waiting-forms.tsx).
 
 import PageNav from '@/app/page-nav'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
+import { type Country, normalizeCountry } from '@/lib/locale'
 import { isDojo } from '@/lib/labels'
-import { ageOf, ageText } from '@/lib/member-dates'
 import { joinPath, shareText } from '@/lib/join-form'
 import { QUIET, qrMatrix, qrSvgPath } from '@/lib/qr'
+import WaitingForms from './waiting-forms'
 
 type Link = { id: string; code: string; is_on: boolean; created_at: string }
-type Waiting = { id: string; full_name: string; date_of_birth: string; for_self: boolean; guardian_name: string | null; created_at: string }
-type Company = { name?: string | null; country?: string | null; business_type?: string | null; logo_url?: string | null; logo_needs_dark_bg?: boolean | null }
-
-const SHOWN = 50
+type Company = { name?: string | null; country?: string | null; business_type?: string | null; logo_url?: string | null; logo_needs_dark_bg?: boolean | null; client_limit?: number | null; pt_limit?: number | null; grading_enabled?: boolean | null }
 
 export default function ParentFormPage() {
   const router = useRouter()
@@ -26,8 +24,7 @@ export default function ParentFormPage() {
   const [company, setCompany] = useState<Company>({})
   const [country, setCountry] = useState<Country>('IN')
   const [link, setLink] = useState<Link | null>(null)
-  const [waiting, setWaiting] = useState<Waiting[]>([])
-  const [waitingCount, setWaitingCount] = useState(0)
+  const [companyId, setCompanyId] = useState('')
   const [askNew, setAskNew] = useState(false)
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
@@ -53,17 +50,12 @@ export default function ParentFormPage() {
       setCompany(co)
       setCountry(normalizeCountry(co.country))
       if (!isDojo(co.business_type)) { setState('notDojo'); return }
-      const [l, w] = await Promise.all([
-        supabase.from('join_links').select('id, code, is_on, created_at').eq('company_id', profile.company_id).is('replaced_at', null).maybeSingle(),
-        supabase.from('join_requests').select('id, full_name, date_of_birth, for_self, guardian_name, created_at', { count: 'exact' })
-          .eq('company_id', profile.company_id).eq('status', 'waiting').order('created_at', { ascending: false }).limit(SHOWN),
-      ])
+      const l = await supabase.from('join_links').select('id, code, is_on, created_at').eq('company_id', profile.company_id).is('replaced_at', null).maybeSingle()
       if (!live) return
-      const err = l.error || w.error
+      const err = l.error
       if (err) { setState(err.code === 'PGRST205' || err.code === '42P01' ? 'missing' : 'failed'); return }
       setLink(l.data as Link | null)
-      setWaiting((w.data || []) as Waiting[])
-      setWaitingCount(w.count ?? 0)
+      setCompanyId(profile.company_id)
       setState('ready')
     })()
     return () => { live = false }
@@ -143,6 +135,8 @@ export default function ParentFormPage() {
               <p className="mt-1">Parents fill in the student&apos;s details, and you check them before the student is added. Students already on the app don&apos;t need this.</p>
             </div>
 
+            <WaitingForms companyId={companyId} company={company} country={country} onToast={showToast} />
+
             {!link ? (
               <button type="button" onClick={() => change('new')} disabled={busy} data-testid="make-link"
                 className="w-full min-h-[48px] rounded-xl bg-orange-500 hover:bg-orange-600 font-semibold disabled:opacity-50">
@@ -196,23 +190,6 @@ export default function ParentFormPage() {
             )}
             {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
 
-            <section data-testid="waiting-forms">
-              <h2 className="text-sm font-semibold">Forms waiting ({waitingCount})</h2>
-              {waitingCount === 0 ? <p className="mt-1 text-sm text-gray-500">None right now.</p> : (
-                <ul className="mt-2 space-y-2">
-                  {waiting.map(w => (
-                    <li key={w.id} className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 flex items-baseline justify-between gap-3">
-                      <span className="min-w-0">
-                        <span className="block text-sm text-white truncate">{w.full_name}</span>
-                        <span className="block text-xs text-gray-500 truncate">{ageText(ageOf(w, localDateIso()))}{w.for_self ? ' · Adult student' : ` · Parent: ${w.guardian_name}`}</span>
-                      </span>
-                      <span className="text-xs text-gray-500 shrink-0">{formatDate(w.created_at, country, 'dayMonth')}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {waitingCount > waiting.length && <p className="mt-2 text-xs text-gray-500">Showing the newest {waiting.length}.</p>}
-            </section>
           </div>
         )}
       </div>
