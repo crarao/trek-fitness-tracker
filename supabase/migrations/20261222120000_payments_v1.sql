@@ -778,4 +778,4 @@ commit;
 
 -- Run in: dev (nnxrmaiinbmxfwzefbwx) 23 Dec 2026, Steps 1 to 3 (522 receipts, 9,71,500, difference 0; dry run again: 0 added, 0 corrected).
 -- Mumbai (nptxjfvkqjuekgkspemu) 26 Dec 2026, Steps 1 to 3 (21 receipts, 2,04,000, difference 0; dry run again: 0 added, 0 corrected).
--- Still to do: Step 3 once more on each project straight after PR 2 is deployed there (fees saved the old way in between).
+-- Mumbai 28 Dec 2026, after the app deploy (10:26 IST): dry run with cutoff 10:27 = 21 fees, 2,04,000, 0 to add, 0 corrected, so Step 3 wasn't needed again.
