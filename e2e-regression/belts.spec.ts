@@ -217,3 +217,76 @@ test.describe.serial('Grading exam: notices, results, undo', () => {
     for (const id of ids) await archiveMember('dojoOwner', id)
   })
 })
+
+// 27 Dec: exam fees are hidden from senseis (screen and database), and a belt's minimum classes flags a student
+// without blocking the tick. Belts are super admin only, so the minimum is added to the page's belt read (nothing saved).
+test.describe.serial('Grading: fees hidden from senseis, minimum classes', () => {
+  const student = e2eName('grading minimum')
+  let studentId = ''
+  let examId = ''
+
+  test('R74 minimum classes flags but does not block; a sensei sees the exam without any fee', async ({ as }) => {
+    const ranks = (await rest('dojoOwner').get<Rank>('belt_ranks?select=id,rank_order,belt_name,kyu,is_active&is_active=eq.true&order=rank_order')).rows
+    test.skip(ranks.length < 2, 'QA Dojo has no belt ladder on this database (grading not set up)')
+    const page = await as('dojoOwner')
+    await page.goto('/company')
+    const companyId = await myCompanyId('dojoOwner')
+    const since = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10)
+    studentId = await createMember(page, companyId, student, { current_rank_id: ranks[0].id, rank_achieved_on: since })
+    const made = await rest('dojoOwner').post<{ id: string }>('grading_exams', { company_id: companyId, exam_date: todayIST(), fee_amount: 737, status: 'scheduled' })
+    expect(made.status, 'could not add the E2E exam').toBeLessThan(300)
+    examId = made.rows[0].id
+
+    // No classes attended, 24 needed: listed under Short on classes, and the owner can still tick
+    await page.route('**/rest/v1/belt_ranks*', async r => {
+      const res = await r.fetch()
+      const rows = await res.json() as Rank[]
+      await r.fulfill({ response: res, json: rows.map(b => (b.id === ranks[1].id ? { ...b, min_classes_from_previous: 24 } : b)) })
+    })
+    await page.goto(`/company/grading/${examId}`)
+    const row = page.getByTestId('exam-short-classes').locator(`[data-testid="candidate-row"][data-name="${student}"]`)
+    await expect(row).toContainText('0 of 24 classes')
+    const box = page.getByRole('checkbox', { name: `${student} sits the exam` })
+    await box.click()
+    await expect(box).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('page-grading-exam')).toContainText('737')
+
+    // Sensei: the list and the exam open, with the student and no fee anywhere (screen or what the page reads)
+    const sensei = await as('dojoSensei')
+    const read: string[] = []
+    sensei.on('response', async r => { if (/grading_exam|gym_grading/.test(r.url())) read.push(await r.text().catch(() => '')) })
+    await sensei.goto('/company/grading')
+    await expect(sensei.getByTestId('exam-row').first()).toBeVisible()
+    await expect(sensei.getByTestId('exam-row').filter({ hasText: 'Fee' })).toHaveCount(0)
+    await sensei.goto(`/company/grading/${examId}`)
+    const exam = sensei.getByTestId('page-grading-exam')
+    await expect(exam).toContainText(student)
+    await expect(exam).not.toContainText(/fee/i)
+    await expect(exam).not.toContainText('737')
+    expect(read.join(' ')).not.toMatch(/fee_amount|belt_fees|fee_paid/)
+  })
+
+  test('R75 database: a sensei can\'t read the exam tables, only the lists without fees', async () => {
+    test.skip(!examId, 'R74 did not run')
+    const fn = await rest('dojoSensei').post<Record<string, unknown>>('rpc/gym_grading_exams', {})
+    test.skip(fn.status === 404, 'Run supabase/migrations/20261227120000_grading_sensei_fees_min_classes.sql on dev first')
+    const mine = fn.rows.find(e => e.id === examId)
+    expect(mine, 'the sensei should get the exam').toBeTruthy()
+    expect(Object.keys(mine!)).not.toEqual(expect.arrayContaining(['fee_amount']))
+    expect(Object.keys(mine!)).not.toEqual(expect.arrayContaining(['belt_fees']))
+    const list = await rest('dojoSensei').post<Record<string, unknown>>('rpc/gym_grading_candidates', {})
+    const cand = list.rows.find(c => c.exam_id === examId)
+    expect(cand, 'the sensei should get the student on it').toBeTruthy()
+    expect('fee_paid' in cand!).toBe(false)
+    expect((await rest('dojoSensei').get(`grading_exams?select=id,fee_amount&id=eq.${examId}`)).rows).toEqual([])
+    expect((await rest('dojoSensei').get(`grading_exam_candidates?select=id,fee_paid&exam_id=eq.${examId}`)).rows).toEqual([])
+    // Owners get nothing from the sensei functions, and still read the table
+    expect((await rest('dojoOwner').post('rpc/gym_grading_exams', {})).rows).toEqual([])
+    expect((await rest('dojoOwner').get(`grading_exams?select=id&id=eq.${examId}`)).rows).toHaveLength(1)
+  })
+
+  test.afterAll(async () => {
+    if (examId) await rest('dojoOwner').patch(`grading_exams?id=eq.${examId}&status=eq.scheduled`, { status: 'cancelled' })
+    if (studentId) await archiveMember('dojoOwner', studentId)
+  })
+})

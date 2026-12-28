@@ -17,7 +17,8 @@ import { memberWord, staffWord } from '@/lib/labels'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
-import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, batchWhen } from '@/lib/batches'
+import { type Batch, type Branch, BRANCH_COLUMNS, batchWhen } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, type RosterStudent, type DayEntry, ATTENDANCE_COLUMNS, dayBoard, tapRow, addDays, elsewhereText } from '@/lib/attendance'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor, noClassesText } from '@/lib/holidays'
 import {
@@ -96,7 +97,7 @@ function TodayAttendance() {
       const cId = profile.company_id as string
       const [br, ba, people, att, staffList, ranks, classes, hol, acts, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
         supabase.from('profiles').select('id, full_name, branch_id, batch_id, archived_at, current_rank_id').eq('company_id', cId)
           .eq('role', 'client').is('archived_at', null).order('full_name'),

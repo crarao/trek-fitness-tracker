@@ -96,7 +96,7 @@ function LoginForm() {
 
   // Sent here by proxy.ts because this login belongs to another gym than this address
   useEffect(() => {
-    if (otherGym) supabase.auth.signOut()
+    if (otherGym) supabase.auth.signOut({ scope: 'local' }) // the login itself is fine: other devices stay in
   }, [otherGym])
   const shownError = error || (otherGym && !tried ? otherGymMessage(branding?.name) : '') || (clientOff && !tried ? CLIENT_OFF_MESSAGE : '') || (companyIsOff && !tried ? COMPANY_OFF_MESSAGE : '')
 
@@ -208,7 +208,7 @@ function LoginForm() {
         return
       }
       if (hostSlug && own?.slug !== hostSlug) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         setError(otherGymMessage(branding?.name))
         setLoading(false)
         return

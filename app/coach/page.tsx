@@ -12,7 +12,8 @@ import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso, daysUntil } from '@/lib/locale'
 import { thisWeekMonday } from '@/lib/calories'
 import { staffWord, ptWord, isDojo } from '@/lib/labels'
-import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, batchWhen } from '@/lib/batches'
+import { type Branch, type Batch, BRANCH_COLUMNS, homeBatchLine, batchWhen } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn } from '@/lib/attendance'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor, noClassesText } from '@/lib/holidays'
 import { withoutEarlyLinks } from '@/lib/adherence'
@@ -129,11 +130,11 @@ export default function CoachHomePage() {
       business_type: profile?.companies?.business_type ?? null,
     })
     // Dojo: the line under each student ("Kokapet · Juniors · Mon/Wed/Fri 6–7 pm"). Errors (no tables yet) = no line
-    if (isDojo(profile?.companies?.business_type)) {
+    if (profile?.company_id && isDojo(profile.companies?.business_type)) {
       const [pl, br, ba] = await Promise.all([
         supabase.from('profiles').select('id, branch_id, batch_id').eq('role', 'client').eq('client_type', 'pt').is('archived_at', null),
         supabase.from('branches').select(BRANCH_COLUMNS),
-        supabase.from('batches').select(BATCH_COLUMNS),
+        loadBatches(supabase, profile.company_id),
       ])
       if (!pl.error && !br.error && !ba.error) {
         const branchById = Object.fromEntries(((br.data || []) as Branch[]).map(b => [b.id, b]))
@@ -190,7 +191,7 @@ export default function CoachHomePage() {
   }
 
   const handleLogout = async () => {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/login')
   }
 

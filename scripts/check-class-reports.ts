@@ -98,6 +98,14 @@ check('eligible first, no-belt left out', rd.map(r => [r.student.id, r.eligibili
 check('activity counts since the belt date', rd[0].activities, { wu: 1, ka: 2, old: 1 })
 check('classes since', rd.map(r => r.classes), [2, 0])
 
+const minRanks = ranks.map(r => (r.id === 'y' ? { ...r, min_classes_from_previous: 3 } : r))
+const rm = readiness({ students: [
+  { id: 'a', full_name: 'Aarav', current_rank_id: 'w', rank_achieved_on: '2026-08-01' },
+  { id: 'c', full_name: 'Zoya', current_rank_id: 'y', rank_achieved_on: '2026-08-01' },
+], ranks: minRanks, attendance, index, asOf: today })
+check('minimum 3 classes: 2 so far, 1 to go; top belt none', rm.map(r => [r.student.id, r.short]), [['a', { have: 2, need: 3, toGo: 1 }], ['c', null]])
+check('no minimum set: never short', rd.map(r => r.short), [null, null])
+
 console.log('\n5. month by month')
 check('6 months, newest first', historyMonths(today, '2025-01-10'), ['2026-11-01', '2026-10-01', '2026-09-01', '2026-08-01', '2026-07-01', '2026-06-01'])
 check('stops at the month they joined', historyMonths(today, '2026-10-20T08:00:00Z'), ['2026-11-01', '2026-10-01'])

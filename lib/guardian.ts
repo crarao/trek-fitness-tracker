@@ -7,7 +7,7 @@
 
 import { type Country, formatDate, greet } from './locale'
 import { splitE164, waDigits as toWaDigits } from './phone'
-import { formatMoney } from './currency'
+import { formatMoney, formatMoneyByCurrency, groupByCurrency, normalizeCurrency } from './currency'
 import { messageEmoji } from './labels'
 
 export type GuardianFields = {
@@ -86,6 +86,8 @@ export function feeReminder(opts: {
   dojoName: string
   country: Country | null
   upiId?: string | null
+  // Brothers / sisters in the same row of Fees to collect: one message lists every child
+  siblings?: { name: string | null | undefined; dueDate: string; amount: number | null | undefined; currency: string | null | undefined }[]
 }): { waDigits: string; text: string } | null {
   const { student, dueDate, daysLeft, amount } = opts
   if (!dueDate || daysLeft == null || daysLeft < 0 || daysLeft > FEE_REMINDER_DAYS) return null
@@ -93,14 +95,23 @@ export function feeReminder(opts: {
   const to = toWaDigits(student.guardian_phone, opts.country)
   if (!to) return null
   const parent = (student.guardian_name || '').trim().split(/\s+/)[0] || 'Parent'
-  const name = (student.full_name || '').trim().replace(/\s+/g, ' ')
+  const clean = (raw: string | null | undefined) => (raw || '').trim().replace(/\s+/g, ' ')
+  const name = clean(student.full_name)
+  const base = opts.currency || 'INR'
+  const all = [{ name, dueDate, amount, currency: opts.currency }, ...(opts.siblings || []).map(s => ({ ...s, name: clean(s.name) }))]
+  const total = formatMoneyByCurrency(groupByCurrency(all, x => Number(x.amount) || 0, x => x.currency, normalizeCurrency(base)), normalizeCurrency(base))
+  const date = (iso: string) => formatDate(iso, opts.country ?? 'IN', 'medium')
+  const due = all.length === 1
+    ? [`A gentle reminder from *${opts.dojoName.trim()}*: ${name}'s fee of *${formatMoney(amount, base)}* is due on *${date(dueDate)}*.`]
+    : [`A gentle reminder from *${opts.dojoName.trim()}*: fees of *${total}* are due.`, '',
+      ...all.map(x => `• ${x.name}: ${x.amount ? `*${formatMoney(Number(x.amount), x.currency || base)}*, ` : ''}due on *${date(x.dueDate)}*`)]
   const upi = (opts.upiId || '').trim()
   const lines = [
     `Namaste ${parent} 🙏`,
     '',
-    `A gentle reminder from *${opts.dojoName.trim()}*: ${name}'s fee of *${formatMoney(amount, opts.currency || 'INR')}* is due on *${formatDate(dueDate, opts.country ?? 'IN', 'medium')}*.`,
+    ...due,
     '',
-    ...(upi ? [`Pay via UPI: *${upi}*`, `Please add "${name}" in the payment note.`, ''] : []),
+    ...(upi ? [`Pay via UPI: *${upi}*`, `Please add "${all.map(x => x.name).join(', ')}" in the payment note.`, ''] : []),
     'If already paid, please ignore. Thank you! 🥋',
   ]
   return { waDigits: to, text: lines.join('\n') }

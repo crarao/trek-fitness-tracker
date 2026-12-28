@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
+import { senseiExams, senseiCandidates } from '@/lib/grading-load'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord, staffWord } from '@/lib/labels'
 import { type Branch, BRANCH_COLUMNS, timeLabel } from '@/lib/batches'
@@ -28,7 +29,7 @@ export default function GradingExamsPage() {
   const [companyName, setCompanyName] = useState('')
   const [country, setCountry] = useState<Country>('IN')
   const [currency, setCurrency] = useState('INR')
-  const [fees, setFees] = useState(true) // companies.fees_enabled (lib/features.ts); off = no exam fees shown
+  const [fees, setFees] = useState(true) // companies.fees_enabled (lib/features.ts); off, or a sensei = no exam fees shown
   const [businessType, setBusinessType] = useState<string | null>(null)
   const [canEdit, setCanEdit] = useState(false)
   const [isCoach, setIsCoach] = useState(false)
@@ -65,23 +66,27 @@ export default function GradingExamsPage() {
       setCompanyName(co?.name || '')
       setCountry(normalizeCountry(co?.country))
       setCurrency(co?.currency || 'INR')
-      setFees(feesOn(co as FeatureCompany))
+      const coach = profile.role === 'coach'
+      setFees(!coach && feesOn(co as FeatureCompany))
       setBusinessType(co?.business_type ?? null)
       setCanEdit(profile.role === 'company_admin' || profile.role === 'partner')
       setIsCoach(profile.role === 'coach')
       if (!gradingOn(co)) { setOff(true); setLoading(false); return }
       const [ranks, ex, cand, br] = await Promise.all([
         supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId),
-        supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS).eq('company_id', cId),
-        supabase.from('grading_exam_candidates').select('exam_id, removed_at').eq('company_id', cId),
+        coach ? senseiExams(supabase, cId) : supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS).eq('company_id', cId),
+        coach ? senseiCandidates(supabase, cId) : supabase.from('grading_exam_candidates').select('exam_id, removed_at').eq('company_id', cId),
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId),
       ])
       if (!live) return
       if (ranks.error || !ranks.data?.length || ex.error) { setOff(true); setLoading(false); return }
       setRanks((ranks.data || []) as BeltRank[])
       // Fees per belt: the column is there once its SQL ran (a probe; exams are read with *)
-      const probe = await supabase.from('grading_exams').select('belt_fees').limit(1)
-      setFeeOn(!probe.error)
+      // Never for a sensei: they don't read fees at all
+      if (!coach) {
+        const probe = await supabase.from('grading_exams').select('belt_fees').limit(1)
+        setFeeOn(!probe.error)
+      }
       setExams((ex.data || []) as GradingExam[])
       const c: Record<string, number> = {}
       for (const r of (cand.data || []) as { exam_id: string; removed_at?: string | null }[]) if (!r.removed_at) c[r.exam_id] = (c[r.exam_id] || 0) + 1

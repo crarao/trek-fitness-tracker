@@ -62,6 +62,8 @@ test.describe('Managers (#125)', () => {
       await page.waitForURL(u => u.pathname === '/company')
       await page.goto('/company/billing')
       await page.waitForURL(u => u.pathname === '/company')
+      await page.goto('/company/money')
+      await page.waitForURL(u => u.pathname === '/company')
     } finally {
       await setSwitches(owner, m.userId, ALL_ON)
       await archiveMember('gymOwner', memberId)

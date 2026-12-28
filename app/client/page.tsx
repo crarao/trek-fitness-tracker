@@ -177,6 +177,7 @@ const [profileMessage, setProfileMessage] = useState('')
         .from('memberships')
         .select('*') // * so the payment's currency is read once db/2026-11-01-multi-country.md has run
         .eq('profile_id', user.id)
+        .is('cancelled_at', null)
         .order('start_date', { ascending: false })
         .limit(1)
       setMembership(ms?.[0] ?? null)
@@ -564,7 +565,7 @@ const handleChangePassword = async () => {
     <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center px-6 text-center" data-testid="page-client-off">
       <p className="text-base font-semibold">{profile?.companies?.name || 'CoachBoard'}</p>
       <p className="text-sm text-gray-400 mt-2">{CLIENT_APP_OFF_MESSAGE}</p>
-      <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+      <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
         className="mt-6 text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-4 py-2 rounded-lg transition">
         Log out
       </button>
@@ -590,7 +591,7 @@ const handleChangePassword = async () => {
               <p className="text-xs text-gray-500">{profile.full_name}</p>
             </div>
           </div>
-          <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+          <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
             className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
             Logout
           </button>
@@ -603,8 +604,8 @@ const handleChangePassword = async () => {
               <>
                 <p className="text-lg font-semibold">{membership.plan_type}</p>
                 {Number(membership.amount_paid) > 0 && (
-                  // In the currency it was paid in (gym's currency for older entries)
-                  <p className="text-sm text-gray-400">{formatMoney(Number(membership.amount_paid), membership.currency || profile.companies?.currency || 'INR')}</p>
+                  // The fee, not what was paid (a part of it may still be due; clients can't read receipts)
+                  <p className="text-sm text-gray-400">Fee: {formatMoney(Number(membership.amount_paid), membership.currency || profile.companies?.currency || 'INR')}</p>
                 )}
                 <p className="text-sm text-gray-400 mt-1">
                   {formatDate(membership.start_date, country, 'medium')} → {formatDate(membership.end_date, country, 'medium')}
@@ -666,7 +667,7 @@ const handleChangePassword = async () => {
     className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
     Settings
   </button>
-  <button data-nav onClick={() => { supabase.auth.signOut(); router.push('/login') }}
+  <button data-nav onClick={() => { supabase.auth.signOut({ scope: 'local' }); router.push('/login') }}
     className="text-xs text-gray-500 hover:text-white border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg transition">
     Logout
   </button>

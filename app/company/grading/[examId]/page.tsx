@@ -4,7 +4,9 @@
 // Every active student with a belt is listed; to_rank = the next active belt (lib/belts.ts nextBelt, no skipping).
 // Eligible = days on the current belt by the EXAM date ≥ the next belt's months × 30 (no override); belt date missing =
 // eligible with a warning; not eligible: greyed with "N mo to go"; no belt: "Set the belt on their profile first";
-// top belt: "Highest belt". Attendance is shown for information only (no rule yet, decision 11 Nov).
+// top belt: "Highest belt". Attendance % is information only; a belt with minimum classes (27 Dec, set per dojo) puts
+// students below it under "Short on classes", flagged but tickable (lib/belts.ts classesShort).
+// Senseis never see exam fees: read through lib/grading-load.ts, `fees` off.
 // Tick saves a grading_exam_candidates row; untick sets removed_at (never erased). A student can be on one scheduled
 // exam at a time and a completed / cancelled exam is locked (both also enforced by the database trigger,
 // supabase/migrations/20261111120000_belt_grading_phase2.sql). Senseis see everything read-only.
@@ -21,13 +23,16 @@ import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
+import { senseiExams, senseiCandidates } from '@/lib/grading-load'
+import { readAllRows } from '@/lib/read-all'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord } from '@/lib/labels'
-import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
+import { type Branch, type Batch, BRANCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { addDays } from '@/lib/attendance'
 import {
   type BeltRank, type GradingExam, type ExamCandidate, BELT_RANK_COLUMNS, GRADING_EXAM_COLUMNS, beltFee, feeSummary,
-  gradingOn, beltsById, eligibility, notEligibleText, examStatusLabel, examDetailsChanged, attendanceShare, beltLabel,
+  gradingOn, beltsById, eligibility, notEligibleText, examStatusLabel, examDetailsChanged, attendanceShare, classesShort, classesShortText, CLASS_WINDOW_DAYS, beltLabel,
   gradingRecipient, gradingNoticeText, gradingResultText, gradingCancelText, waLink, resultsReady, gradingRpcMessage,
 } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
@@ -57,7 +62,7 @@ export default function GradingExamPage() {
   const [canEdit, setCanEdit] = useState(false)
   const [gymName, setGymName] = useState('')
   const [upiId, setUpiId] = useState('')
-  // Fees off (companies.fees_enabled, lib/features.ts): no exam fees shown, no Fee paid tick, no fee / UPI lines in
+  // Fees off (companies.fees_enabled, lib/features.ts) or a sensei: no exam fees shown, no Fee paid tick, no fee / UPI lines in
   // notices. Saved fees are kept as they are.
   const [fees, setFees] = useState(true)
   const [step, setStep] = useState<Step | null>(null)   // null = pick the right one for the exam once it loads
@@ -105,7 +110,8 @@ export default function GradingExamPage() {
       const co = (profile as unknown as { companies: { name?: string | null; upi_id?: string | null; country?: string | null; currency?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       setGymName(co?.name || '')
       setUpiId(co?.upi_id || '')
-      setFees(feesOn(co as FeatureCompany))
+      const coach = profile.role === 'coach'
+      setFees(!coach && feesOn(co as FeatureCompany))
       const cId = profile.company_id as string
       setCompanyId(cId)
       setCountry(normalizeCountry(co?.country))
@@ -114,25 +120,34 @@ export default function GradingExamPage() {
       setCanEdit(profile.role === 'company_admin' || profile.role === 'partner')
       if (!gradingOn(co)) { setProblem("Belt grading isn't switched on for this account."); setLoading(false); return }
 
-      const { data: ex, error: exError } = await supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS)
-        .eq('id', examId).eq('company_id', cId).maybeSingle()
+      const { data: exRows, error: exError } = coach ? await senseiExams(supabase, cId, examId)
+        : await supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS).eq('id', examId).eq('company_id', cId)
+      const ex = exRows?.[0]
       if (!live) return
       if (exError || !ex) { setProblem('This exam was not found.'); setLoading(false); return }
       const e = ex as GradingExam
+      const countTo = e.exam_date < localDateIso() ? e.exam_date : localDateIso()
       const [rk, st, cand, others, br, ba, att, firstAtt, holdRes] = await Promise.all([
         supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
         supabase.from('profiles').select(STUDENT_COLUMNS).eq('company_id', cId).eq('role', 'client')
           .is('archived_at', null).order('full_name'),
-        supabase.from('grading_exam_candidates').select(CAND).eq('exam_id', e.id),
+        coach ? senseiCandidates(supabase, cId, { examId: e.id }) : supabase.from('grading_exam_candidates').select(CAND).eq('exam_id', e.id),
         // Other scheduled exams' lists: one exam per student at a time
-        supabase.from('grading_exam_candidates').select('student_id, removed_at, grading_exams!inner(id, exam_date, status)')
-          .eq('company_id', cId).neq('exam_id', e.id).is('removed_at', null).eq('grading_exams.status', 'scheduled'),
+        coach
+          ? senseiCandidates(supabase, cId).then(r => ({ error: r.error, data: (r.data || [])
+            .filter(c => c.exam_id !== e.id && !c.removed_at && c.exam_status === 'scheduled')
+            .map(c => ({ student_id: c.student_id, grading_exams: { exam_date: c.exam_date || '' } })) }))
+          : supabase.from('grading_exam_candidates').select('student_id, removed_at, grading_exams!inner(id, exam_date, status)')
+            .eq('company_id', cId).neq('exam_id', e.id).is('removed_at', null).eq('grading_exams.status', 'scheduled'),
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
-        // Attendance for the last 13 months up to the exam (one read for everyone, not per student)
-        supabase.from('attendance').select('profile_id, class_date').eq('company_id', cId).eq('present', true)
-          .gte('class_date', addDays(e.exam_date, -400)).lte('class_date', e.exam_date).limit(20000),
+        loadBatches(supabase, cId),
+        // Attendance for the last 13 months up to the exam or today (one read for everyone, not per student), page by
+        // page: the database gives at most 1,000 rows a read, which would undercount the classes
+        readAllRows<{ id: string; profile_id: string; class_date: string }>((from, to) => supabase.from('attendance')
+          .select('id, profile_id, class_date').eq('company_id', cId).eq('present', true)
+          .gte('class_date', addDays(countTo, -CLASS_WINDOW_DAYS)).lte('class_date', countTo)
+          .order('class_date').order('id').range(from, to)),
         supabase.from('attendance').select('class_date').eq('company_id', cId).eq('present', true)
           .order('class_date').limit(1),
         // Holds (lib/holds.ts): hold days push the belt date out; on hold now = can't be picked. null = no table yet
@@ -194,6 +209,7 @@ export default function GradingExamPage() {
     why: string | null           // why they can't be ticked
     warn: string[]               // shown in amber, doesn't block
     attendance: string
+    short: boolean               // time is fine but below the belt's minimum classes: flagged, can be ticked
     held: boolean                // on an open hold: greyed, can't be ticked
   }
 
@@ -213,15 +229,25 @@ export default function GradingExamPage() {
       if (picked && s.current_rank_id !== picked.from_rank_id) warn.push('Belt changed since picked: untick and tick again')
       if (s.archived_at) warn.push('Archived')
       let attendance = ''
+      let short = false
       if (present) {
         const home = s.batch_id ? batchById[s.batch_id] : null
         const a = attendanceShare({ attended: present[s.id] || [], homeDays: home?.days ?? null,
           from: [s.rank_achieved_on, s.created_at, firstAttendance], until })
+        // Minimum classes for the belt they go for, counted since the belt date (else the day they were added)
+        const since = (s.rank_achieved_on || s.created_at || '').slice(0, 10)
+        const to = picked ? beltById[picked.to_rank_id] : elig.kind === 'eligible' ? elig.to : null
+        const few = classesShort(to, new Set((present[s.id] || []).filter(d => d >= since && d <= until)).size)
+        if (few) {
+          short = true
+          const late = firstAttendance && firstAttendance > since ? ` (roll calls since ${formatDate(firstAttendance, country, 'dayMonth')})` : ''
+          warn.push(classesShortText(few) + late)
+        }
         attendance = a.pct != null ? `Attendance ${a.pct}% (${a.attended} of ${a.scheduled})` : a.scheduled === null ? `${a.attended} classes · no home batch` : ''
       }
-      return { s, picked, elig, why, warn, attendance, held: !!held }
+      return { s, picked, elig, why, warn, attendance, short, held: !!held }
     })
-  }, [exam, students, candidateFor, ranks, elsewhere, present, firstAttendance, batchById, country, today, holds])
+  }, [exam, students, candidateFor, ranks, elsewhere, present, firstAttendance, batchById, beltById, country, today, holds])
 
   const filtered = rows.filter(r => {
     const branchOf = r.s.branch_id || (r.s.batch_id ? batchById[r.s.batch_id]?.branch_id : null)
@@ -231,7 +257,8 @@ export default function GradingExamPage() {
     return !q || r.s.full_name.toLowerCase().includes(q)
   })
   const pickedRows = filtered.filter(r => r.picked)
-  const canSit = filtered.filter(r => !r.picked && !r.why)
+  const canSit = filtered.filter(r => !r.picked && !r.why && !r.short)
+  const shortRows = filtered.filter(r => !r.picked && !r.why && r.short)
   const notYet = filtered.filter(r => !r.picked && r.why && !r.held)
   const onHold = filtered.filter(r => !r.picked && r.held)
   const pickedTotal = rows.filter(r => r.picked).length
@@ -671,7 +698,7 @@ export default function GradingExamPage() {
               </section>
             ) : (step ?? 'pick') === 'day' && pickedTotal > 0 ? (
               <section className="space-y-2">
-                <p className="text-xs text-gray-500">Tick Fee paid and mark Pass or Fail. Belts change only when you press Save results.</p>
+                <p className="text-xs text-gray-500">{fees ? 'Tick Fee paid and mark' : 'Mark'} Pass or Fail. Belts change only when you press Save results.</p>
                 <ul className="space-y-1.5">{pickedRows.map(dayRow)}</ul>
                 {canEdit && (() => {
                   const ready = resultsReady(candidates)
@@ -703,6 +730,14 @@ export default function GradingExamPage() {
                     {canSit.length === 0
                       ? <p className="text-sm text-gray-500">Nobody else is ready for this date.</p>
                       : <ul className="space-y-1.5">{canSit.map(studentRow)}</ul>}
+                  </section>
+                )}
+
+                {open && shortRows.length > 0 && (
+                  <section className="space-y-2" data-testid="exam-short-classes">
+                    <h3 className="text-xs text-gray-500 uppercase tracking-wider">Short on classes ({shortRows.length})</h3>
+                    <p className="text-xs text-gray-500">Enough time on the belt, but below its minimum classes so far.{editable ? ' You can still tick them.' : ''}</p>
+                    <ul className="space-y-1.5">{shortRows.map(studentRow)}</ul>
                   </section>
                 )}
 

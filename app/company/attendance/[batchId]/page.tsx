@@ -27,6 +27,7 @@ import { loadGymStaff } from '@/lib/gym-staff'
 import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById } from '@/lib/belts'
 import BeltChip from '@/app/belt-chip'
 import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, batchWhen, sortDays } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, type RosterStudent, ATTENDANCE_COLUMNS, roster, tapRow, addDays, weekdayOf, cameElsewhere, elsewhereText } from '@/lib/attendance'
 import {
   type DojoActivity, type BatchClass, type ClassActivity, type ChecklistItem, ACTIVITY_COLUMNS, BATCH_CLASS_COLUMNS,
@@ -111,7 +112,7 @@ export default function RollCallPage() {
           .eq('role', 'client').is('archived_at', null).order('full_name'),
         // The whole day across batches, to warn when a student already came to another class
         supabase.from('attendance').select(ATTENDANCE_COLUMNS).eq('company_id', profile.company_id).eq('class_date', date),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', profile.company_id),
+        loadBatches(supabase, profile.company_id),
         loadGymStaff(profile.company_id as string),
         // Belt grading on: the gym's belts once, for the chips
         gradingOn(co) ? supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', profile.company_id) : null,

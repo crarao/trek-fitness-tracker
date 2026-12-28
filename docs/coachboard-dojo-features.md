@@ -247,12 +247,12 @@ Tabs: **Profile · Attendance · Progress**.
 
 ### 8.2 Grading exams
 1. **Schedule:** date, time, venue (a branch or typed), fee, optional **different fee per belt**, notes. Edit or **Cancel** (kept, never deleted).
-2. **Pick students:** only eligible students can be ticked — eligible = enough months on the current belt by the exam date (hold days added). Others show why ("2 mo to go", "Set the belt first", "Highest belt"). Attendance % shown for information. Filter by branch / batch, search.
+2. **Pick students:** only eligible students can be ticked — eligible = enough months on the current belt by the exam date (hold days added). Others show why ("2 mo to go", "Set the belt first", "Highest belt"). Attendance % shown for information. If a belt has a **minimum number of classes** (set per dojo by CoachBoard), students below it are listed under "Short on classes" ("18 of 24 classes"); the owner can still tick them. Filter by branch / batch, search.
 3. **Notices:** one WhatsApp per student to the parent: date, time, venue, from → to belt, fee, UPI line. "Sent ✓" tracked; if the date / venue changes, "Send the notices again".
 4. **Exam day:** tick **Fee paid**, mark **Pass / Fail**.
 5. **Save results:** passed students move up a belt automatically (history updated). **Undo results** if something was wrong.
 6. **Tell parent:** result message on WhatsApp (pass or fail wording); cancelled exams have a cancellation message.
-- Senseis see everything read-only.
+- Senseis see everything read-only, **except exam fees** (amounts and who has paid).
 
 ### 8.3 Certificates
 - Certificate number per student, optionally linked to the grading result it came from.
@@ -298,7 +298,7 @@ Tabs: **Profile · Attendance · Progress**.
 |---|---|
 | Belt grading switch | On = belts, exams and certificates appear |
 | Add standard belts | One tap: the standard ladder (White, Yellow 8th kyu … Purple 4th kyu, Brown 3rd / 2nd / 1st kyu) |
-| Edit / add / turn off belts | Name, colour, kyu / dan, months needed |
+| Edit / add / turn off belts | Name, colour, kyu / dan, months needed, minimum classes (each dojo has its own) |
 
 ### 9.5 Student app
 | Setting | What it does |

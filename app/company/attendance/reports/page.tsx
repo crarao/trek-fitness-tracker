@@ -17,12 +17,13 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { isDojo, memberWord } from '@/lib/labels'
-import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, WEEKDAYS, timeLabel } from '@/lib/batches'
+import { type Batch, type Branch, BRANCH_COLUMNS, WEEKDAYS, timeLabel } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, addDays } from '@/lib/attendance'
 import { type StudentLeave, LEAVE_COLUMNS } from '@/lib/leave'
 import { type Holiday, HOLIDAY_COLUMNS, monthGrid, monthBounds, shiftMonth } from '@/lib/holidays'
 import { type DojoActivity, ACTIVITY_COLUMNS, sortActivities } from '@/lib/dojo-activities'
-import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById, beltLabel, toGoText } from '@/lib/belts'
+import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltsById, beltLabel, toGoText, classesToGoText, CLASS_WINDOW_DAYS } from '@/lib/belts'
 import { HOLD_COLUMNS, holdsAsLeaves, groupHolds, type MemberHold } from '@/lib/holds'
 import {
   type ReportClass, type ReportClassActivity, type ReportStudent, type DayStatus,
@@ -114,7 +115,7 @@ export default function ClassReportsPage() {
       const cId = profile.company_id as string
       const [br, ba, people, act, rk] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('created_at'),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         supabase.from('profiles').select('id, full_name, batch_id, branch_id, available_days, created_at, current_rank_id, rank_achieved_on')
           .eq('company_id', cId).eq('role', 'client').is('archived_at', null).order('full_name'),
         supabase.from('dojo_activities').select(ACTIVITY_COLUMNS).eq('company_id', cId),
@@ -160,12 +161,12 @@ export default function ClassReportsPage() {
     return () => { live = false }
   }, [me, missing, shownMonth])
 
-  // Grading: from the earliest belt date (at most a year back) to today, read once when the tab opens
+  // Grading: from the earliest belt date (at most CLASS_WINDOW_DAYS back) to today, read once when the tab opens
   useEffect(() => {
     if (tab !== 'grading' || grading || !me || !ranks.length) return
     let live = true
     ;(async () => {
-      const yearBack = addDays(today, -365)
+      const yearBack = addDays(today, -CLASS_WINDOW_DAYS)
       const earliest = students.map(s => (s.rank_achieved_on || s.created_at || '').slice(0, 10)).filter(Boolean).sort()[0] || yearBack
       const d = await loadRange(me.companyId, earliest < yearBack ? yearBack : earliest, today)
       if (live && d) setGrading(d)
@@ -345,11 +346,12 @@ export default function ClassReportsPage() {
     const order = sortActivities(activities)
     return (
       <div className="space-y-2" data-testid="report-grading">
-        <p className="text-xs text-gray-400">The belt rule (months on the current belt) as of today, with classes and activities since the belt date. Information only: no extra rule.</p>
+        <p className="text-xs text-gray-400">The belt rule (months on the current belt) as of today, with classes and activities since the belt date. Classes count from the first roll call taken here, up to 13 months back.</p>
         {rows.length === 0 && <p className="bg-gray-900 border border-gray-800 rounded-2xl p-5 text-sm text-gray-400">No {mw.many.toLowerCase()} with a belt set.</p>}
         {rows.map(r => {
           const e = r.eligibility
-          const status = e.kind === 'eligible' ? (e.dateMissing ? 'Ready · belt date missing' : 'Ready') : e.kind === 'not-yet' ? toGoText(e.daysToGo) : e.kind === 'top' ? 'Highest belt' : 'Belt not set'
+          const more = r.short ? classesToGoText(r.short.toGo) : ''
+          const status = e.kind === 'eligible' ? more ? more : (e.dateMissing ? 'Ready · belt date missing' : 'Ready') : e.kind === 'not-yet' ? [toGoText(e.daysToGo), more].filter(Boolean).join(' · ') : e.kind === 'top' ? 'Highest belt' : 'Belt not set'
           const counts = order.map(a => ({ name: a.name, n: r.activities[a.id] || 0 })).filter(x => x.n > 0)
           return (
             <div key={r.student.id} data-testid="readiness-row" data-name={r.student.full_name} className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-3 space-y-1">
@@ -358,10 +360,10 @@ export default function ClassReportsPage() {
                   <span className="text-sm text-white truncate">{r.student.full_name}</span>
                   <BeltChip rank={rankById[r.student.current_rank_id || '']} />
                 </span>
-                <span className={`text-xs shrink-0 ${e.kind === 'eligible' ? 'text-green-400 font-semibold' : 'text-gray-400'}`}>{status}</span>
+                <span className={`text-xs shrink-0 ${e.kind === 'eligible' ? (more ? 'text-amber-300' : 'text-green-400 font-semibold') : 'text-gray-400'}`}>{status}</span>
               </div>
               <p className="text-[11px] text-gray-500">
-                {'to' in e && e.to ? `Next: ${beltLabel(e.to)} · ` : ''}{r.classes} class{r.classes === 1 ? '' : 'es'} since {r.since ? formatDate(r.since, country, 'medium') : '—'}
+                {'to' in e && e.to ? `Next: ${beltLabel(e.to)} · ` : ''}{'to' in e && e.to.min_classes_from_previous ? `${r.classes} of ${e.to.min_classes_from_previous} classes` : `${r.classes} class${r.classes === 1 ? '' : 'es'}`} since {r.since ? formatDate(r.since, country, 'medium') : '—'}
               </p>
               {counts.length > 0 && <p className="text-[11px] text-gray-300">{counts.map(c => `${c.name} ${c.n}`).join(' · ')}</p>}
             </div>

@@ -13,6 +13,7 @@
 
 import { addDaysIso, dayDiff, onHoldOn, type HoldDates } from './holds'
 import { heaviestSet, setsOf } from './exercise-logs'
+import { type PayLine, balancesOf, paidByPeriod, receivedIn, toMinor } from './payments'
 
 export const REPORT_VERSION = 1      // bump when GymReportData's shape changes (older saved rows are recalculated)
 export const REGULAR_SESSIONS = 4    // "regular" = at least this many sessions in the month
@@ -280,19 +281,78 @@ export function usableSnapshot(data: unknown): data is GymReportData {
 
 // ── Membership section (live, never saved; only for people who can see money) ──────────────────────────────
 
-export type ReportMembership = { profile_id: string; plan_type?: string | null; amount_paid?: number | string | null; currency?: string | null; start_date: string; end_date: string; created_at?: string | null }
+export type ReportMembership = { id?: string; profile_id: string; plan_type?: string | null; amount_paid?: number | string | null; currency?: string | null; start_date: string; end_date: string; created_at?: string | null; cancelled_at?: string | null }
 export type MembershipSection = {
-  collected: { currency: string; amount: number }[]   // memberships started in the month (= dashboard "This month")
+  collected: { currency: string; amount: number }[]   // money received in the month (lib/payments.ts receivedIn, = dashboard "This month")
   collectedCount: number
-  overdue: { id: string; name: string; endDate: string; amount: number; currency: string }[]
+  balances: StillDue['balances']
+  balanceTotal: StillDue['balanceTotal']
+  overdue: StillDue['ended']
   overdueTotal: { currency: string; amount: number }[]
   renewals: { id: string; name: string; endDate: string; plan: string | null; amount: number; currency: string }[]
 }
 
 function sumByCurrency(rows: { amount: number; currency: string }[]): { currency: string; amount: number }[] {
   const m = new Map<string, number>()
-  for (const r of rows) m.set(r.currency, (m.get(r.currency) || 0) + r.amount)
-  return [...m.entries()].filter(([, a]) => a > 0).map(([currency, amount]) => ({ currency, amount }))
+  for (const r of rows) m.set(r.currency, (m.get(r.currency) || 0) + toMinor(r.amount))
+  return [...m.entries()].filter(([, a]) => a > 0).map(([currency, amount]) => ({ currency, amount: amount / 100 }))
+}
+
+export type StillDue = {
+  // Periods with something left to pay
+  balances: { id: string; name: string; period: { start_date: string; end_date: string }; due: number; price: number; currency: string }[]
+  balanceTotal: { currency: string; amount: number }[]
+  // The last period has ended and there is no newer one, at its price
+  ended: { id: string; name: string; endDate: string; amount: number; currency: string }[]
+  endedTotal: { currency: string; amount: number }[]
+}
+
+// Fee periods that were on the books on a day: started by then, or already recorded (renewed early). today: all of them
+const recordedBy = (m: ReportMembership, asOf: string, today: string) =>
+  !m.cancelled_at && (asOf >= today || m.start_date.slice(0, 10) <= asOf || (!!m.created_at && m.created_at.slice(0, 10) <= asOf))
+const onBooks = (clients: ReportClient[], asOf: string, holds: Record<string, HoldDates[]> | null | undefined) =>
+  clients.filter(c => activeOn(c, asOf) && !(holds && onHoldOn(holds[c.id] || [], asOf)))
+const latestOf = (list: ReportMembership[] | undefined) => [...(list || [])].sort((a, b) =>
+  b.start_date.localeCompare(a.start_date) || (b.created_at || '').localeCompare(a.created_at || ''))[0] || null
+function byProfile(memberships: ReportMembership[], asOf: string, today: string): Record<string, ReportMembership[]> {
+  const out: Record<string, ReportMembership[]> = {}
+  for (const m of memberships) if (recordedBy(m, asOf, today)) (out[m.profile_id] ||= []).push(m)
+  return out
+}
+
+// What was still due on a day. The Money page and the monthly report both use this, so they can't differ.
+// Archived and on-hold people are left out. Payments made after that day don't count.
+export function stillDue(input: {
+  asOf: string
+  today: string
+  clients: ReportClient[]
+  memberships: ReportMembership[]
+  received: PayLine[]
+  baseCurrency: string
+  holds?: Record<string, HoldDates[]> | null
+}): StillDue {
+  const { asOf, today } = input
+  const periods = byProfile(input.memberships, asOf, today)
+  const paid = paidByPeriod(asOf >= today ? input.received : input.received.filter(l => l.issued_on <= asOf))
+  const cur = (m: { currency?: string | null }) => m.currency || input.baseCurrency
+  const balances: StillDue['balances'] = []
+  const ended: StillDue['ended'] = []
+  for (const c of onBooks(input.clients, asOf, input.holds)) {
+    const rows = (periods[c.id] || []).flatMap(m => m.id && m.amount_paid != null ? [{ ...m, id: m.id, plan_type: m.plan_type || undefined, amount_paid: Number(m.amount_paid) || 0 }] : [])
+    for (const b of balancesOf(rows, paid)) {
+      balances.push({ id: c.id, name: c.full_name, period: { start_date: b.period.start_date, end_date: b.period.end_date }, due: b.due, price: b.price, currency: cur(b.period) })
+    }
+    const last = latestOf(periods[c.id])
+    if (last && last.end_date.slice(0, 10) < asOf) {
+      ended.push({ id: c.id, name: c.full_name, endDate: last.end_date.slice(0, 10), amount: Number(last.amount_paid) || 0, currency: cur(last) })
+    }
+  }
+  balances.sort((a, b) => a.period.start_date.localeCompare(b.period.start_date) || a.name.localeCompare(b.name))
+  ended.sort((a, b) => a.endDate.localeCompare(b.endDate) || a.name.localeCompare(b.name))
+  return {
+    balances, balanceTotal: sumByCurrency(balances.map(b => ({ amount: b.due, currency: b.currency }))),
+    ended, endedTotal: sumByCurrency(ended),
+  }
 }
 
 export function membershipSection(input: {
@@ -300,36 +360,33 @@ export function membershipSection(input: {
   today: string
   clients: ReportClient[]          // every client of the gym (members and PT), archived too
   memberships: ReportMembership[]
+  received: PayLine[]              // the gym's payments (lib/payments-load.ts loadPayLines)
   baseCurrency: string
   holds?: Record<string, HoldDates[]> | null
 }): MembershipSection {
-  const { from } = monthRange(input.month)
+  const { from, to } = monthRange(input.month)
   const asOf = asOfDay(input.month, input.today)
-  const cur = (m: ReportMembership) => m.currency || input.baseCurrency
-  const amt = (m: ReportMembership) => Number(m.amount_paid) || 0
-  const started = input.memberships.filter(m => m.start_date >= from && m.start_date <= asOf)
-  const byClient: Record<string, ReportMembership[]> = {}
-  for (const m of input.memberships) if (m.start_date <= asOf) (byClient[m.profile_id] ||= []).push(m)
-  const latest = (id: string) => (byClient[id] || []).sort((a, b) =>
-    b.start_date.localeCompare(a.start_date) || (b.created_at || '').localeCompare(a.created_at || ''))[0] || null
-  const onBooks = input.clients.filter(c => activeOn(c, asOf) && !(input.holds && onHoldOn(input.holds[c.id] || [], asOf)))
-  const overdue: MembershipSection['overdue'] = []
+  // The whole month, like the home page and the Money page
+  const received = receivedIn(input.received, from, to, input.baseCurrency)
+  const due = stillDue({ ...input, asOf })
+  const periods = byProfile(input.memberships, asOf, input.today)
   const renewals: MembershipSection['renewals'] = []
   const in30 = addDaysIso(asOf, 30)
-  for (const c of onBooks) {
-    const m = latest(c.id)
-    if (!m) continue
-    const end = m.end_date.slice(0, 10)
-    if (end < asOf) overdue.push({ id: c.id, name: c.full_name, endDate: end, amount: amt(m), currency: cur(m) })
-    else if (end <= in30) renewals.push({ id: c.id, name: c.full_name, endDate: end, plan: m.plan_type || null, amount: amt(m), currency: cur(m) })
+  for (const c of onBooks(input.clients, asOf, input.holds)) {
+    const m = latestOf(periods[c.id])
+    const end = m?.end_date.slice(0, 10)
+    if (m && end && end >= asOf && end <= in30) {
+      renewals.push({ id: c.id, name: c.full_name, endDate: end, plan: m.plan_type || null, amount: Number(m.amount_paid) || 0, currency: m.currency || input.baseCurrency })
+    }
   }
-  overdue.sort((a, b) => a.endDate.localeCompare(b.endDate))
   renewals.sort((a, b) => a.endDate.localeCompare(b.endDate))
   return {
-    collected: sumByCurrency(started.map(m => ({ amount: amt(m), currency: cur(m) }))),
-    collectedCount: started.length,
-    overdue,
-    overdueTotal: sumByCurrency(overdue),
+    collected: received.byCurrency,
+    collectedCount: received.payments,
+    balances: due.balances,
+    balanceTotal: due.balanceTotal,
+    overdue: due.ended,
+    overdueTotal: due.endedTotal,
     renewals,
   }
 }
