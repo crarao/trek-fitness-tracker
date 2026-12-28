@@ -15,6 +15,7 @@ import { checkPlacement } from '@/lib/placement-server'
 import { gradingOn, validIsoDate } from '@/lib/belts'
 import { checkBelt, addGradeHistory } from '@/lib/belts-server'
 import { dobProblem, joinedProblem, leftProblem, latestTodayIso, yearsBetween } from '@/lib/member-dates'
+import { FORM_HANDLED, claimForm, releaseForm, linkForm } from '@/lib/join-claim'
 import { randomUUID, randomBytes } from 'crypto'
 
 export async function POST(request: Request) {
@@ -269,6 +270,14 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
     }
   }
 
+  // Approving a parent's form (ROADMAP #146): claimed here, after every other check and before anything is made
+  const formId = role === 'client' && typeof body.join_request_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.join_request_id) ? body.join_request_id : null
+  if (formId) {
+    const claimed = await claimForm(supabaseAdmin, formId, company_id, caller.userId)
+    if (claimed === 'handled') return NextResponse.json({ error: FORM_HANDLED }, { status: 409 })
+    if (claimed === 'failed') return NextResponse.json({ error: "Couldn't open the parent's form. Please try again" }, { status: 400 })
+  }
+
   const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
     email,
     password,
@@ -277,6 +286,7 @@ const password: string = childNoPhone ? randomBytes(12).toString('base64url') : 
   })
 
   if (authError) {
+    if (formId) await releaseForm(supabaseAdmin, formId)
     if (username && isDuplicateLogin(authError.message)) {
       return NextResponse.json({ error: `Username ${username} is taken`, suggestions: await freeSuggestions(supabaseAdmin, username, full_name || '') }, { status: 409 })
     }
@@ -311,11 +321,15 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
 
   if (profileError) {
     await supabaseAdmin.auth.admin.deleteUser(authData.user.id)
+    if (formId) await releaseForm(supabaseAdmin, formId)
     console.error('create-user profile error:', profileError.message)
     // Refused by the PT limit trigger (two adds at once): its own message
     if (isPtLimitError(profileError.message)) return NextResponse.json({ error: profileError.message }, { status: 400 })
     return NextResponse.json({ error: 'Couldn\'t save the profile. Check the details and try again' }, { status: 400 })
   }
+
+  // The form is now this student's. If this fails it shows as waiting again, with "already in your list"
+  const formLinked = !formId || await linkForm(supabaseAdmin, formId, authData.user.id)
 
   // Belt history: the first row ('joined'). The student is kept if this fails; the form says so
   if (belt.current_rank_id) {
@@ -329,5 +343,6 @@ const { error: profileError } = await supabaseAdmin.from('profiles').insert({
     }
   }
 
-  return NextResponse.json({ success: true, userId: authData.user.id })
+  return NextResponse.json({ success: true, userId: authData.user.id,
+    ...(formLinked ? {} : { warning: "The parent's form may still show as waiting: decline it there" }) })
 }

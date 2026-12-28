@@ -30,7 +30,7 @@ import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from
 import { type Branch, type Batch, BRANCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
 import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
-import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings } from '@/lib/dojo-home'
+import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings, planEndDate } from '@/lib/dojo-home'
 import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount, periodLabel } from '@/lib/payments'
 import { loadPayLines, recordPayment, usedReference, newRequestId } from '@/lib/payments-load'
 import ReceiptSheet from '@/app/receipt-sheet'
@@ -39,6 +39,8 @@ import { type ReceiptShare } from '@/lib/receipts'
 import PaidSheet, { type PaidSheetFor } from '@/app/paid-sheet'
 import PaymentFields, { type PaymentFieldsValue, UsedRefWarning, lastMode, rememberMode } from '@/app/payment-fields'
 import BalanceList from '@/app/balance-list'
+import FormAddedSheet from '@/app/form-added-sheet'
+import { type JoinRequest, type LastAdded, JOIN_REQUEST_COLUMNS, TO_DECIDE, prefill, trainingText, addedMessage } from '@/lib/join-review'
 import { localNow } from '@/lib/staff-attendance'
 import { type MemberHold, loadHolds, openHoldOf, memberStatus, holdLength, expectedBackText } from '@/lib/holds'
 import DojoHome from './dojo-home'
@@ -124,6 +126,29 @@ function elapsedPct(m: Membership): number {
 function fmtDate(d: string, country: Country | null) {
   return formatDate(d, country, 'dayMonth')
 }
+
+// The Add Member form, empty. With its end date: the page only works it out when the plan or the start date changes,
+// so a form emptied for the next member would have none ("Pick the start date", 28 Dec)
+const blankClient = () => ({
+  full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
+  plan_type: '1 Month', amount_paid: '',
+  start_date: new Date().toISOString().split('T')[0], end_date: planEndDate(new Date().toISOString(), '1 Month'),
+  client_type: 'member', primary_coach_id: '',
+  // Gyms with self-training on: '' until the owner picks PT / Self-training / Membership only (required)
+  training: '' as '' | TrainingType,
+  // Multi-country only: the client's country, the phone's country code and the payment currency ('' = home / base)
+  country: '', phone_country: '', currency: '',
+  // Child with a parent (guardian columns only). child null = the default: ticked for a dojo (martial arts), else not
+  child: null as boolean | null, guardian_name: '', guardian_phone: '', guardian_phone_country: '', guardian_relation: 'Mother',
+  // Dojo: the short profile on the same screen (age, gender, medical conditions)
+  age: '', gender: '', medical_conditions: '',
+  // Dojo with branches & batches: branch and home batch ('' = none)
+  branch_id: '', batch_id: '',
+  // Belt grading on: belt ('' = the first belt, White) and since when (null = the membership start date)
+  rank_id: '', belt_since: null as string | null,
+  // Joined on / date of birth / past member (once db 20261207120000 has run). joined_on null = the start date
+  joined_on: null as string | null, date_of_birth: '', past: false, left_on: '',
+})
 
 // Gym owners don't edit the logo link; super admin uploads it (lib/branding-upload.ts).
 const SHOW_LOGO_URL_SETTING = false
@@ -222,28 +247,13 @@ export default function CompanyAdminPage() {
   // Last day covered by a CoachBoard payment (db/2026-12-06-subscription-payments.md); null = none / table not there yet
   const [paidUntilDate, setPaidUntilDate] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
-  const [newClient, setNewClient] = useState({
-    full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
-    plan_type: '1 Month', amount_paid: '',
-    start_date: new Date().toISOString().split('T')[0], end_date: '',
-    client_type: 'member', primary_coach_id: '',
-    // Gyms with self-training on: '' until the owner picks PT / Self-training / Membership only (required)
-    training: '' as '' | TrainingType,
-    // Multi-country only: the client's country, the phone's country code and the payment currency ('' = home / base)
-    country: '', phone_country: '', currency: '',
-    // Child with a parent (guardian columns only). child null = the default: ticked for a dojo (martial arts), else not
-    child: null as boolean | null, guardian_name: '', guardian_phone: '', guardian_phone_country: '', guardian_relation: 'Mother',
-    // Dojo: the short profile on the same screen (age, gender, medical conditions)
-    age: '', gender: '', medical_conditions: '',
-    // Dojo with branches & batches: branch and home batch ('' = none)
-    branch_id: '', batch_id: '',
-    // Belt grading on: belt ('' = the first belt, White) and since when (null = the membership start date)
-    rank_id: '', belt_since: null as string | null,
-    // Joined on / date of birth / past member (once db 20261207120000 has run). joined_on null = the start date
-    joined_on: null as string | null, date_of_birth: '', past: false, left_on: '',
-  })
+  const [newClient, setNewClient] = useState(blankClient)
   // "Convert to member" from the Leads page (/company?fromLead=<id>): the enquiry the Add Member form was prefilled from
   const [fromLead, setFromLead] = useState<{ id: string; name: string; source: string | null } | null>(null)
+  // A parent's form being approved (/company?fromForm=<id> from the Parent form page, #146), and the sheet after it
+  const [fromForm, setFromForm] = useState<{ id: string; says: string; batchUnknown: boolean; beltUnknown: boolean; usedLast: string[] } | null>(null)
+  const [formAdded, setFormAdded] = useState<{ name: string; note: string; url: string; hasNumber: boolean; left: number | null } | null>(null)
+  const [formsWaiting, setFormsWaiting] = useState(0)
   // Payment on the Add form (Payments v1, #139). paying null = the full amount
   const [addPay, setAddPay] = useState<PaymentFieldsValue & { notPaid: boolean; paying: string | null }>({ notPaid: false, paying: null, paidOn: '', mode: '', ref: '' })
   const [addRefUsed, setAddRefUsed] = useState<{ receipt_no: string; issued_on: string } | null>(null)
@@ -415,8 +425,15 @@ export default function CompanyAdminPage() {
     setSoloOwnerCompany(isCoachCompany(company))
     if (isCoachCompany(company)) setNewClient(n => ({ ...n, client_type: 'pt' }))
     setBusinessType(company?.business_type ?? null)
-    if (isDojo(company?.business_type)) fetchBatches(profile.company_id)
-    if (gradingOn(company)) fetchBeltRanks(profile.company_id)
+    const batchesLoad = isDojo(company?.business_type) ? fetchBatches(profile.company_id) : null
+    const ranksLoad = gradingOn(company) ? fetchBeltRanks(profile.company_id) : null
+    // Parents' forms to check (#146). An error = the table isn't there yet = nothing shown
+    if (isDojo(company?.business_type) && staffCan(myRoleNow, perms, 'members')) {
+      supabase.from('join_requests').select('id', { count: 'exact', head: true }).eq('company_id', profile.company_id).or(TO_DECIDE)
+        .then(({ count, error }) => { if (!error) setFormsWaiting(count ?? 0) })
+      const fromFormId = new URLSearchParams(window.location.search).get('fromForm')
+      if (fromFormId) openFromForm(fromFormId, profile.company_id, normalizeCountry(company?.country), batchesLoad, ranksLoad)
+    }
     const fromLeadId = new URLSearchParams(window.location.search).get('fromLead')
     if (fromLeadId) openFromLead(fromLeadId, isDojo(company?.business_type), guardianProbe, isCoachCompany(company))
     setTrainModule(!!company?.client_module_enabled)
@@ -440,11 +457,13 @@ export default function CompanyAdminPage() {
   // Belt grading: the gym's belts, ladder order. An error = no belts yet: the Belt fields stay hidden
   const fetchBeltRanks = async (cId: string) => {
     const { data, error } = await supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId).order('rank_order')
-    if (error) { console.error('Belt ranks error:', error); return }
-    setBeltRanks((data || []) as BeltRank[])
+    if (error) { console.error('Belt ranks error:', error); return [] }
+    const ranks = (data || []) as BeltRank[]
+    setBeltRanks(ranks)
     // Certificates (search by number); an error = the table isn't there yet = no certificate search
     const certs = await supabase.from('student_certificates').select('id, student_id, certificate_no, from_belt, to_belt, issued_on').eq('company_id', cId)
     setGymCerts(certs.error ? [] : (certs.data || []) as CertHit[])
+    return ranks
   }
 
   // Branches & batches (dojos only for now). An error = the tables don't exist yet: everything stays hidden
@@ -453,7 +472,7 @@ export default function CompanyAdminPage() {
       supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
       loadBatches(supabase, cId),
     ])
-    if (br.error || ba.error) { setBatchesOn(false); setBatchesChecked(true); return }
+    if (br.error || ba.error) { setBatchesOn(false); setBatchesChecked(true); return null }
     setBranchList((br.data || []) as Branch[])
     setBranchFilter(rememberedBranch((br.data || []) as Branch[]))   // last chip picked on this phone
     setBatchList((ba.data || []) as Batch[])
@@ -461,6 +480,7 @@ export default function CompanyAdminPage() {
     const att = await supabase.from('attendance').select(ATTENDANCE_COLUMNS).eq('company_id', cId).eq('class_date', localDateIso()).eq('present', true)
     setAttToday(att.error ? null : (att.data || []) as AttendanceRow[])
     setBatchesChecked(true)
+    return { branches: (br.data || []) as Branch[], batches: (ba.data || []) as Batch[] }
   }
 
   // Prefill Add Member from an open enquiry, then clean the URL so a refresh doesn't reopen the form
@@ -488,6 +508,52 @@ export default function CompanyAdminPage() {
     setFromLead({ id: lead.id, name: lead.name, source: lead.source })
     setMessage('')
     setShowForm(true)
+  }
+
+  // Batch, plan and amount of the last student added from a form on this phone (a new dojo adds a whole class at once)
+  const lastAddedKey = (cId: string) => `cb-form-last-${cId}`
+  const lastAdded = (cId: string): LastAdded | null => {
+    try { return JSON.parse(localStorage.getItem(lastAddedKey(cId)) || 'null') } catch { return null }
+  }
+
+  // Approve a parent's form (#146): Add Student opens filled in; saving it is the approval (create-user claims the form)
+  const openFromForm = async (id: string, cId: string, home: Country,
+    batchesLoad: ReturnType<typeof fetchBatches> | null, ranksLoad: ReturnType<typeof fetchBeltRanks> | null) => {
+    router.replace('/company')
+    const [res, places, ranks] = await Promise.all([
+      supabase.from('join_requests').select(JOIN_REQUEST_COLUMNS).eq('id', id).eq('company_id', cId).or(TO_DECIDE).maybeSingle(),
+      batchesLoad, ranksLoad,
+    ])
+    const form = res.data as JoinRequest | null
+    if (res.error || !form) {
+      if (res.error) console.error('Parent form fetch error:', res.error)
+      showToast(res.error ? "Couldn't open the form. Try again" : 'That form was already added or declined', 'error')
+      return
+    }
+    const belts = beltOptions(ranks || [])
+    const { fields, usedLast } = prefill(form, { home, branches: places?.branches || [], batches: places?.batches || [],
+      rankIds: belts.map(b => b.id), last: lastAdded(cId) })
+    const blank = blankClient()
+    setNewClient({ ...blank, client_type: 'pt', ...fields, end_date: planEndDate(blank.start_date, fields.plan_type || blank.plan_type) })
+    // An amount filled in from last time isn't money received: Not paid yet until someone taps Paid
+    setAddPay({ notPaid: !!fields.amount_paid, paying: null, paidOn: '', mode: '', ref: '' })
+    setAddRefUsed(null)
+    const belt = belts.find(b => b.id === fields.rank_id)
+    setFromLead(null)
+    setFromForm({ id: form.id, says: trainingText(form, belt ? beltLabel(belt) : '', home), usedLast,
+      batchUnknown: !form.batch_id, beltUnknown: form.already_training && belts.length > 0 && !belt })
+    setMessage('')
+    setShowForm(true)
+  }
+
+  // ✕ / Cancel on the Add form. A parent's form keeps waiting: empty the fields and go back to the list
+  const closeAddForm = () => {
+    setShowForm(false); setMessage(''); setFromLead(null)
+    if (!fromForm) return
+    setFromForm(null)
+    setNewClient({ ...blankClient(), client_type: 'pt' })
+    setAddPay({ notPaid: false, paying: null, paidOn: '', mode: '', ref: '' })
+    router.push('/company/parent-form')
   }
 
   // One light query, in parallel with the member list: open leads, plus leads updated this month or added this week
@@ -960,6 +1026,7 @@ export default function CompanyAdminPage() {
           : { email: login.email, password: newClient.password }),
         full_name: newClient.full_name,
         company_id: companyId,
+        ...(fromForm ? { join_request_id: fromForm.id } : {}),
         role: 'client',
         // International format (+919876543210), lib/phone.ts
         phone: clientPhoneValue(place.phoneCountry, newClient.phone),
@@ -1042,27 +1109,33 @@ export default function CompanyAdminPage() {
       if (leadError || !updated?.length) showToast(`${mw.one} added, but the enquiry wasn't updated`, 'error')
       else { showToast(`${mw.one} added ✓ · enquiry marked Joined`); fetchLeadStats(companyId!) }
       setFromLead(null)
+    } else if (fromForm && !past) {
+      if (newClient.batch_id || newClient.amount_paid) {
+        const last: LastAdded = { branch_id: newClient.branch_id, batch_id: newClient.batch_id, plan_type: newClient.plan_type, amount: newClient.amount_paid }
+        try { localStorage.setItem(lastAddedKey(companyId!), JSON.stringify(last)) } catch { /* private mode */ }
+      }
+      const { count, error: countError } = await supabase.from('join_requests').select('id', { count: 'exact', head: true }).eq('company_id', companyId!).or(TO_DECIDE)
+      const left = countError ? null : count ?? 0
+      setFormsWaiting(left ?? Math.max(0, formsWaiting - 1))
+      const msg = addedMessage({ dojo: companyName, country, batch: batchList.find(b => b.id === newClient.batch_id) || null,
+        person: { full_name: newClient.full_name, phone: clientPhoneValue(place.phoneCountry, newClient.phone),
+          ...(child ? { guardian_name: newClient.guardian_name, guardian_phone: clientPhoneValue(newClientParentCountry(), newClient.guardian_phone) } : {}) } })
+      // Shown after the receipt sheet, if there is one. Problems are said here, not in a toast behind the sheet
+      setFormAdded({ name: newClient.full_name, url: msg.url, hasNumber: msg.hasNumber, left,
+        note: [paymentNote && `But ${paymentNote}.`, result.warning].filter(Boolean).join(' ') })
+      setFromForm(null)
     } else if (past) {
+      setFromForm(null)
       showToast(`Past ${mw.one.toLowerCase()} added ✓ · in Archived`)
     } else if (!paymentNote && !newReceipt) {
       showToast(`${mw.one} added ✓`)
     }
     if (newReceipt) setReceipt(newReceipt)
     // Added, but no fee: the list shows "No plan" until one is saved
-    if (paymentNote) showToast(`${mw.one} added, but ${paymentNote}`, 'error')
-    if (result.warning) showToast(`${mw.one} added. ${result.warning}`, 'error')
-    setNewClient({
-      full_name: '', email: '', password: '', phone: '', trainer_name: '', diet_plan: '', username: '',
-      plan_type: '1 Month', amount_paid: '',
-      start_date: new Date().toISOString().split('T')[0], end_date: '',
-      client_type: coachCompany ? 'pt' : 'member', primary_coach_id: '', training: '',
-      country: '', phone_country: '', currency: '',
-      child: null, guardian_name: '', guardian_phone: '', guardian_phone_country: '', guardian_relation: 'Mother',
-      age: '', gender: '', medical_conditions: '',
-      branch_id: '', batch_id: '',
-      rank_id: '', belt_since: null,
-      joined_on: null, date_of_birth: '', past: false, left_on: '',
-    })
+    const viaForm = fromForm && !past
+    if (paymentNote && !viaForm) showToast(`${mw.one} added, but ${paymentNote}`, 'error')
+    if (result.warning && !viaForm) showToast(`${mw.one} added. ${result.warning}`, 'error')
+    setNewClient({ ...blankClient(), client_type: coachCompany ? 'pt' : 'member' })
     setAddPay({ notPaid: false, paying: null, paidOn: '', mode: '', ref: '' })
     setAddRefUsed(null)
     setShowForm(false)
@@ -2264,6 +2337,7 @@ export default function CompanyAdminPage() {
           onSaved={(_, info) => { setPaidTarget(null); if (info.share) setReceipt({ share: info.share, title: info.text }); else showToast(info.text); if (companyId) fetchClients(companyId) }} />
       )}
       {receipt && <ReceiptSheet share={receipt.share} title={receipt.title} country={country} onClose={closeReceipt} />}
+      {formAdded && !receipt && <FormAddedSheet {...formAdded} one={mw.one} onClose={() => setFormAdded(null)} />}
 
       {confirmBox && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/70 px-5" role="dialog" aria-modal="true">
@@ -2296,6 +2370,7 @@ export default function CompanyAdminPage() {
           onBranchChange={id => { setBranchFilter(id); rememberBranch(id) }}
           todaysBatches={todaysBatches} attToday={attToday || []} beltsOn={beltsOn} beltRanks={beltRanks}
           can={{ money: canFees, fees, members: can('members'), leads: can('leads'), training: can('training') }}
+          formsWaiting={formsWaiting}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={payments ? thisMonthByCurrency : null}
           reminderUrl={reminderUrl}
           holdMap={holdMap}
@@ -2876,13 +2951,22 @@ export default function CompanyAdminPage() {
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="font-semibold text-white">New {mw.one}</h3>
-                <button onClick={() => { setShowForm(false); setMessage(''); setFromLead(null) }}
+                <button onClick={closeAddForm}
                   className="text-gray-500 hover:text-white transition text-xl leading-none">✕</button>
               </div>
               {fromLead && (
                 <p className="mb-3 text-xs text-green-300 bg-green-950/40 border border-green-900 rounded-lg px-3 py-2">
                   From enquiry: {fromLead.name}{fromLead.source ? ` · ${sourceLabel(fromLead.source)}` : ''}
                 </p>
+              )}
+              {fromForm && (
+                <div data-testid="from-form" className="mb-3 text-xs text-green-300 bg-green-950/40 border border-green-900 rounded-lg px-3 py-2 space-y-1">
+                  <p className="font-medium">From the parent&apos;s form. Check it, then tap Create.</p>
+                  <p>Parent says: {fromForm.says}</p>
+                  {fromForm.beltUnknown && <p className="text-amber-300">The parent didn&apos;t give the belt: pick it below.</p>}
+                  {fromForm.batchUnknown && <p className="text-amber-300">The parent didn&apos;t pick a batch: {fromForm.usedLast.includes('batch') ? 'the last one you used is filled in.' : 'pick one below.'}</p>}
+                  {fromForm.usedLast.includes('amount') && <p className="text-amber-300">Plan and amount are from the last student you added. Tap Paid if the money has come in.</p>}
+                </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <input type="text" placeholder="Full name"
@@ -3277,7 +3361,7 @@ export default function CompanyAdminPage() {
                   className="flex-1 bg-white hover:bg-gray-100 text-gray-900 font-semibold py-2.5 rounded-lg transition disabled:opacity-50 text-sm">
                   {saving ? 'Creating...' : addRefUsed ? 'Create anyway' : `Create ${mw.one}`}
                 </button>
-                <button onClick={() => { setShowForm(false); setMessage(''); setFromLead(null) }}
+                <button onClick={closeAddForm}
                   className="px-4 py-2.5 border border-gray-700 rounded-lg text-gray-400 hover:bg-gray-800 text-sm transition">
                   Cancel
                 </button>
