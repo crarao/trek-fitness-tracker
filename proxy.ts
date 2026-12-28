@@ -28,7 +28,8 @@ import { companyOff } from '@/lib/company-type'
 //   /company/templates company_admin, partner, coach   (plan templates; managers need the training switch)
 //   /company           company_admin, partner          (incl. /company/leads, /company/exercises, /company/today, /company/billing,
 //                                                      /company/money = payments, managers need the money switch,
-//                                                      /company/staff = staff attendance, managers need the coaches switch)
+//                                                      /company/staff = staff attendance, managers need the coaches switch,
+//                                                      /company/parent-form = the parent form link, managers need the members switch)
 //   /client            client
 //   /dashboard         any logged-in user (routes by role)
 //   A manager (partner) also needs the page's switch: PAGE_PERMISSIONS below.
@@ -45,7 +46,7 @@ const HOME: Record<Role, string> = {
 
 // Which roles may open each section. /dashboard is open to any logged-in user (the proxy sends it to HOME[role]).
 // SECTIONS.find takes the first match, so /company/client must come before /company.
-// Pages that need a login. Everything else (/, /login, /coaches/<handle> = public coach page, ...) is public;
+// Pages that need a login. Everything else (/, /login, /coaches/<handle> = public coach page, /join/<code> = parent form, ...) is public;
 // /coaches is not under /coach, so it isn't caught by the '/coach' entry. On a gym subdomain the proxy
 // still runs there to check the gym exists.
 const PROTECTED = ['/admin', '/coach', '/company', '/client', '/dashboard']
@@ -82,6 +83,7 @@ const PAGE_PERMISSIONS: { prefix: string; key: PermissionKey }[] = [
   { prefix: '/company/templates', key: 'training' },
   { prefix: '/company/activities', key: 'training' },
   { prefix: '/company/staff', key: 'coaches' },
+  { prefix: '/company/parent-form', key: 'members' },
 ]
 
 const adminClient = () => createClient(

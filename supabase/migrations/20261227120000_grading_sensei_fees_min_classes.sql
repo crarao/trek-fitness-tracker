@@ -15,7 +15,7 @@
 --      without fee_amount, belt_fees and fee_paid through gym_grading_exams() and gym_grading_candidates().
 --      Owners, managers, students and super admin: unchanged.
 -- Nothing is deleted or dropped (CLAUDE.md Rule #1). Safe to run twice.
--- Status: run on dev 27 Dec 2026 (by Anand; Step 2 checks as expected). Mumbai: not yet, only after the code is on main.
+-- Status: run on dev 27 Dec 2026 (by Anand; Step 2 checks as expected). Mumbai 28 Dec 2026 (by Anand, after the deploy; checks as expected).
 
 begin;
 
