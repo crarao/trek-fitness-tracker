@@ -15,11 +15,11 @@ async function declineLeftovers(owner: Page) {
 }
 
 // A child sent from the public form's API, as a parent would
-async function sendForm(page: Page, code: string, name: string, phone: string) {
+async function sendForm(page: Page, code: string, name: string, phone: string, dob: string) {
   const res = await callApi(page, '/api/join', {
     code, form_id: crypto.randomUUID(), for_self: false, guardian_name: 'E2E Parent', guardian_relation: 'Mother',
     phone_country: 'IN', phone, consent: true,
-    students: [{ full_name: name, date_of_birth: '2017-05-04', medical_none: true, already_training: false }],
+    students: [{ full_name: name, date_of_birth: dob, medical_none: true, already_training: false }],
   })
   expect(res.status, JSON.stringify(res.json)).toBe(200)
 }
@@ -92,13 +92,18 @@ test.describe.serial('Parent form', () => {
     await expect(owner.getByTestId('page-parent-form')).toBeVisible()
     const link = await currentLink()
     const name = e2eName('form'), phone = fakeIndianMobile()
-    await sendForm(owner, link.code, name, phone)
+    // Every test name starts with "E2E", so to the app they share a first name: a birthday per run keeps earlier runs'
+    // students from looking like this child (any day in 1980–2019), and the checks below look for this child's name
+    const dob = new Date(Date.UTC(1980, 0, 1 + Math.floor(Math.random() * 14600))).toISOString().slice(0, 10)
+    await sendForm(owner, link.code, name, phone, dob)
 
     await owner.goto('/company')
     await owner.getByTestId('forms-waiting').click()
     const card = owner.locator(`[data-testid="waiting-form"][data-name="${name}"]`)
     await card.getByRole('button').first().click()
-    await expect(card).not.toContainText('already in your list')
+    await expect(card.getByTestId('decline-form')).toBeVisible()
+    const listed = card.getByTestId('already-listed').filter({ hasText: name })
+    await expect(listed).toHaveCount(0)
     await card.getByTestId('decline-form').click()
     await card.getByTestId('decline-yes').click()
     await expect(card).toHaveCount(0)
@@ -127,14 +132,16 @@ test.describe.serial('Parent form', () => {
 
     // The same form again: refused, and no second student
     const again = await callApi(owner, '/api/create-user', { no_login: true, full_name: name, company_id: await myCompanyId('dojoOwner'),
-      role: 'client', date_of_birth: '2017-05-04', join_request_id: saved.id })
+      role: 'client', date_of_birth: dob, join_request_id: saved.id })
     expect(again.status).toBe(409)
     expect(await students()).toHaveLength(1)
 
     // The parent sends it once more: the dojo is warned, the parent isn't told
-    await sendForm(owner, link.code, name, phone)
+    await sendForm(owner, link.code, name, phone, dob)
     await owner.goto('/company/parent-form')
     await expect(card).toContainText('already in your list')
+    await card.getByRole('button').first().click()
+    await expect(listed).toHaveCount(1)
     await declineLeftovers(owner)
   })
 })
