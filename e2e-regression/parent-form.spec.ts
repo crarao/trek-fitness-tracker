@@ -82,6 +82,9 @@ test.describe.serial('Parent form', () => {
     await owner.getByRole('switch', { name: 'Parent form open' }).click()
     await expect(owner.getByTestId('link-state')).toContainText('open')
     expect((await currentLink()).code).toBe(link.code)
+    // Naming another company changes nothing there: only super admin may (the answer is this dojo's own link)
+    const other = await callApi(owner, '/api/parent-form', { action: 'on', company_id: await myCompanyId('gymOwner') })
+    expect((other.json as { link: { code: string } }).link.code).toBe(link.code)
     await declineLeftovers(owner)
   })
 
