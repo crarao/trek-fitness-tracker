@@ -29,7 +29,7 @@ async function draw(p: Poster, withLogo: boolean): Promise<HTMLCanvasElement[]> 
     ctx.drawImage(logo, (W - w) / 2, 110, w, h)
   }
   text(p.name, 410, 64, '#111827', 700)
-  text('New student? Scan to join', 510, 52, '#111827', 600)
+  text('Scan to fill in the student form', 510, 52, '#111827', 600)
 
   const m = qrMatrix(p.url)
   const box = Math.floor(860 / (m.length + 2 * QUIET)), size = box * (m.length + 2 * QUIET)
@@ -39,8 +39,8 @@ async function draw(p: Poster, withLogo: boolean): Promise<HTMLCanvasElement[]> 
 
   text("Open your phone's camera and point it here", 1490, 36, '#374151')
   text(p.url.replace(/^https?:\/\//, ''), 1560, 32, '#374151', 600)
-  text("Already in the dojo's student list? You don't need this form.", 1640, 28, '#6b7280')
+  text("New and existing students. One form for each family.", 1640, 28, '#6b7280')
   return [c]
 }
 
-export const downloadPoster = (p: Poster) => downloadPages(withLogo => draw(p, withLogo), 'new-student-qr-code.pdf')
+export const downloadPoster = (p: Poster) => downloadPages(withLogo => draw(p, withLogo), 'student-form-qr-code.pdf')
