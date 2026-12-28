@@ -27,7 +27,8 @@ import { type BeltRank, BELT_RANK_COLUMNS, gradingOn, beltLabel, beltOptions, de
 import { type StudentCertificate, certificateMatches, certificateSearchLine } from '@/lib/certificates'
 import BeltChip from '@/app/belt-chip'
 import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from '@/lib/guardian'
-import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
+import { type Branch, type Batch, BRANCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
 import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings } from '@/lib/dojo-home'
 import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount, periodLabel } from '@/lib/payments'
@@ -450,7 +451,7 @@ export default function CompanyAdminPage() {
   const fetchBatches = async (cId: string) => {
     const [br, ba] = await Promise.all([
       supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
-      supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+      loadBatches(supabase, cId),
     ])
     if (br.error || ba.error) { setBatchesOn(false); setBatchesChecked(true); return }
     setBranchList((br.data || []) as Branch[])

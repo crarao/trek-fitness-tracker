@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { type Branch, BRANCH_COLUMNS, tidyName, nameTaken, branchLimitReached, branchLimitText, branchCountText } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type WorkPlace, staffAttendanceOn, branchPlaceFor, distanceText } from '@/lib/staff-attendance'
 import PlaceLocationForm from '@/app/place-location-form'
 
@@ -42,13 +43,13 @@ export default function BranchesEditor({ companyId, onSaved, onChanged, limit = 
     ;(async () => {
       const [br, ba] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', companyId).order('name'),
-        supabase.from('batches').select('branch_id, is_archived').eq('company_id', companyId),
+        loadBatches(supabase, companyId),
       ])
       if (!live) return
       if (br.error) { setMissing(true); setBranches([]); return }
       setBranches((br.data || []) as Branch[])
       const n: Record<string, number> = {}
-      for (const b of (ba.data || []) as { branch_id: string; is_archived: boolean }[]) if (!b.is_archived) n[b.branch_id] = (n[b.branch_id] || 0) + 1
+      for (const b of ba.data || []) if (!b.is_archived) n[b.branch_id] = (n[b.branch_id] || 0) + 1
       setBatchCount(n)
       // Staff attendance: the branches' check-in places (an error = tables not there yet = hidden)
       const { data: co } = await supabase.from('companies').select('*').eq('id', companyId).maybeSingle()
