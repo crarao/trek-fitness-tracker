@@ -117,4 +117,4 @@ commit;
 -- select table_name, privilege_type from information_schema.role_table_grants
 --   where grantee = 'authenticated' and table_name in ('join_links', 'join_requests');
 --
--- Run in: Dev 28 Dec 2026 (by Anand). Mumbai: not yet.
+-- Run in: Dev 28 Dec 2026 (by Anand). Mumbai 28 Dec 2026 (by Anand).
