@@ -743,7 +743,7 @@ export default function ClientDetailPage() {
         setFeesVersion(v => v + 1)
         // Coaches: plan and dates only, from pt_membership_status() (no amounts, no history)
         if ((await getViewer())?.role === 'coach') {
-          const { data: status, error: statusError } = await supabase.rpc('pt_membership_status')
+          const { data: status, error: statusError } = await supabase.rpc('pt_membership_status').eq('profile_id', clientId)
           if (statusError) console.error('Membership status error:', statusError)
           const row = ((status || []) as { profile_id: string; plan_type: string | null; start_date: string | null; end_date: string | null }[])
             .find(m => m.profile_id === clientId)
@@ -755,7 +755,8 @@ export default function ClientDetailPage() {
         // A manager without money: plan + dates of every row, no amounts (rpc gym_membership_status)
         const v = await getViewer()
         if (v && !staffCan(v.role, v.staff_permissions, 'money')) {
-          const { data: rows, error: rowsError } = await supabase.rpc('gym_membership_status')
+          const { data: rows, error: rowsError } = await supabase.rpc('gym_membership_status').eq('profile_id', clientId)
+            .order('start_date', { ascending: false }).order('created_at', { ascending: false })
           if (rowsError) console.error('Membership status error:', rowsError)
           setMemberships(((rows || []) as (Membership & { profile_id: string })[])
             .filter(m => m.profile_id === clientId).map(m => ({ ...m, amount_paid: null as unknown as number })))
@@ -1995,7 +1996,7 @@ const handleResetPassword = async () => {
     const [ms, hs] = await Promise.all([
       canMoney
         ? supabase.from('memberships').select('*').in('profile_id', ids).is('cancelled_at', null)
-        : supabase.rpc('gym_membership_status'), // a manager without money: plan and dates, no amounts
+        : supabase.rpc('gym_membership_status').in('profile_id', ids), // a manager without money: plan and dates, no amounts
       supabase.from('member_holds').select('profile_id').in('profile_id', ids).is('ended_on', null),
     ])
     const rows = (ms.data || []) as (Membership & { profile_id: string })[]

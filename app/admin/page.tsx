@@ -16,6 +16,7 @@ import { dojoPtLimitWarning } from '@/lib/pt-limit'
 import BranchesEditor from '@/app/branches-editor'
 import { parseBranchLimit } from '@/lib/batches'
 import BeltsEditor from '@/app/belts-editor'
+import { ParentFormEditor } from '@/app/parent-form-link'
 import SubscriptionPaymentsEditor from '@/app/subscription-payments-editor'
 import MoneyTab from '@/app/admin/money-tab'
 import { cleanUpiId, upiProblem } from '@/lib/guardian'
@@ -2148,6 +2149,14 @@ const handleToggleActive = (companyId: string, currentStatus: boolean) => {
                             )}
                             <BranchesEditor companyId={editingCompany.id} onSaved={(text, kind) => { showToast(text, kind); fetchBranchCounts() }}
                               limit={editingCompany.owner_branches_enabled ? editingCompany.branch_limit ?? null : null} />
+                          </div>
+                        )}
+
+                        {/* Parent form (dojos): the dojo's link and QR code, without its login (#146). Saves straight away */}
+                        {isDojo(editingCompany.business_type) && (
+                          <div>
+                            <label className="text-xs text-gray-500 mb-1.5 block uppercase tracking-wider">Parent form <span className="normal-case text-gray-600">— saves straight away</span></label>
+                            <ParentFormEditor key={editingCompany.id} companyId={editingCompany.id} company={editingCompany} onToast={text => showToast(text)} />
                           </div>
                         )}
 
