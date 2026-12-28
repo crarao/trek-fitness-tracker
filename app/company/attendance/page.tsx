@@ -11,7 +11,8 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { memberWord } from '@/lib/labels'
-import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, batchWhen, sortBatches } from '@/lib/batches'
+import { type Batch, type Branch, BRANCH_COLUMNS, batchWhen, sortBatches } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, monthRange, monthStats, statsText, batchesOn, addDays } from '@/lib/attendance'
 import { loadHolds, type MemberHold } from '@/lib/holds'
 
@@ -50,7 +51,7 @@ export default function AttendanceMonthPage() {
       const cId = profile.company_id as string
       const [br, ba, people, att, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         supabase.from('profiles').select('id, full_name, branch_id, batch_id, created_at').eq('company_id', cId)
           .eq('role', 'client').is('archived_at', null).order('full_name'),
         supabase.from('attendance').select(ATTENDANCE_COLUMNS).eq('company_id', cId)
