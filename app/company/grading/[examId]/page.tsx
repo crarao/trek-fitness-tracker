@@ -27,7 +27,8 @@ import { senseiExams, senseiCandidates } from '@/lib/grading-load'
 import { readAllRows } from '@/lib/read-all'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord } from '@/lib/labels'
-import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
+import { type Branch, type Batch, BRANCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { addDays } from '@/lib/attendance'
 import {
   type BeltRank, type GradingExam, type ExamCandidate, BELT_RANK_COLUMNS, GRADING_EXAM_COLUMNS, beltFee, feeSummary,
@@ -140,7 +141,7 @@ export default function GradingExamPage() {
           : supabase.from('grading_exam_candidates').select('student_id, removed_at, grading_exams!inner(id, exam_date, status)')
             .eq('company_id', cId).neq('exam_id', e.id).is('removed_at', null).eq('grading_exams.status', 'scheduled'),
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         // Attendance for the last 13 months up to the exam or today (one read for everyone, not per student), page by
         // page: the database gives at most 1,000 rows a read, which would undercount the classes
         readAllRows<{ id: string; profile_id: string; class_date: string }>((from, to) => supabase.from('attendance')

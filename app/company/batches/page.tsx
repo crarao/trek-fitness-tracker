@@ -21,6 +21,7 @@ import {
   type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, WEEKDAYS, batchWhen, sortBatches, sortDays,
   tidyName, nameTaken, batchProblem,
 } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 
 const INPUT = 'w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm placeholder-gray-500'
 const BTN = 'text-xs text-gray-300 border border-gray-700 hover:border-gray-500 px-3 py-1.5 rounded-lg'
@@ -70,7 +71,7 @@ export default function BatchesPage() {
       const cId = profile.company_id as string
       const [br, ba, students] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('name'),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         // select('*') so this works whether or not branch_id / batch_id exist yet
         supabase.from('profiles').select('*').eq('company_id', cId).eq('role', 'client').is('archived_at', null),
       ])

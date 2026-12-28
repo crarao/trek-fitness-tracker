@@ -12,7 +12,8 @@ import { joinedOn, ageOf, ageText, dobProblem, joinedProblem, leftProblem, beltB
 import { type PhoneCountry, splitE164, toE164, clientPhoneValue, displayPhone, phoneCountry, shownEmail, isNoLogin, waDigits, phoneHint, usernameOf, isPhoneLogin } from '@/lib/phone'
 import UsernameField, { type UsernameStatus } from '@/app/username-field'
 import { GUARDIAN_RELATIONS } from '@/lib/guardian'
-import { type Branch, type Batch, BRANCH_COLUMNS, BATCH_COLUMNS, sortBatches, batchWhen, sortDays } from '@/lib/batches'
+import { type Branch, type Batch, BRANCH_COLUMNS, sortBatches, batchWhen, sortDays } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { availabilityValue, parseDays, expectedDays, attendsLabel } from '@/lib/leave'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, monthStats, statsText, monthRange, addDays, batchesOn as batchesMeetingOn, tapRow, buildAttendanceMessage } from '@/lib/attendance'
 import CountryCodePicker from '@/app/country-code-picker'
@@ -726,7 +727,7 @@ export default function ClientDetailPage() {
         if (clientData?.company_id && isDojo(bt)) {
           const [br, ba] = await Promise.all([
             supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', clientData.company_id).order('name'),
-            supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', clientData.company_id),
+            loadBatches(supabase, clientData.company_id),
           ])
           if (!br.error && !ba.error) {
             setBranchList((br.data || []) as Branch[])

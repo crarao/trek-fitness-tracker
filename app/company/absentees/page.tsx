@@ -14,7 +14,8 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { isDojo, memberWord } from '@/lib/labels'
-import { type Batch, type Branch, BATCH_COLUMNS, BRANCH_COLUMNS, timeLabel } from '@/lib/batches'
+import { type Batch, type Branch, BRANCH_COLUMNS, timeLabel } from '@/lib/batches'
+import { loadBatches } from '@/lib/batches-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS } from '@/lib/attendance'
 import { type StudentLeave, LEAVE_COLUMNS } from '@/lib/leave'
 import { type Holiday, HOLIDAY_COLUMNS } from '@/lib/holidays'
@@ -75,7 +76,7 @@ export default function AbsenteesPage() {
       const cId = profile.company_id as string
       const [br, ba, people, att, cls, lv, hol, tpl, holdRes] = await Promise.all([
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId).order('created_at'),
-        supabase.from('batches').select(BATCH_COLUMNS).eq('company_id', cId),
+        loadBatches(supabase, cId),
         supabase.from('profiles').select(STUDENT_COLUMNS).eq('company_id', cId).eq('role', 'client').is('archived_at', null),
         supabase.from('attendance').select(ATTENDANCE_COLUMNS).eq('company_id', cId).eq('class_date', today).eq('present', true),
         supabase.from('batch_classes').select(BATCH_CLASS_COLUMNS).eq('company_id', cId).eq('class_date', today),
