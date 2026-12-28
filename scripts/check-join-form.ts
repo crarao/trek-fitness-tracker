@@ -58,7 +58,7 @@ check('joined before being born', run({}, { ...trains, joined_on: '2010-01-01' }
 
 console.log('4. link, message, QR')
 check('code length and letters', [CODE_LENGTH, /[01oli]/.test(CODE_CHARS), validCode('k7m2xq9a'), validCode('K7M2'), validCode("a' or 1")], [8, false, true, false, false])
-check('WhatsApp (India)', shareText('Zen Dojo', 'https://x/join/k7m2xq9a', 'IN'), 'Namaste 🙏\nTo join Zen Dojo, please fill in this short form (new students only):\nhttps://x/join/k7m2xq9a')
+check('WhatsApp (India)', shareText('Zen Dojo', 'https://x/join/k7m2xq9a', 'IN'), 'Namaste 🙏\nZen Dojo keeps its student records online. Whether you already train here or are just joining, please fill in this short form, one for each family:\nhttps://x/join/k7m2xq9a')
 check('names', [namesText(['A']), namesText(['A', 'B']), namesText(['A', 'B', 'C'])], ['A', 'A and B', 'A, B and C'])
 const qr = qrMatrix('https://getcoachboard.com/join/k7m2xq9a')
 check('QR is a square with a corner marker', [qr.length === qr[0].length, qr[0].slice(0, 8)], [true, [true, true, true, true, true, true, true, false]])

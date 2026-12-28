@@ -86,8 +86,8 @@ export default function ParentFormPage() {
         ) : (
           <div data-testid="page-parent-form" className="space-y-4">
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 text-sm text-gray-300">
-              <p className="font-medium text-white">For new students only</p>
-              <p className="mt-1">Parents fill in the student&apos;s details, and you check them before the student is added. Students already on the app don&apos;t need this.</p>
+              <p className="font-medium text-white">For students not on the app yet</p>
+              <p className="mt-1">New students, and students who already train with you but aren&apos;t on the app. Parents fill in the details, and you check them before the student is added.</p>
             </div>
 
             <WaitingForms companyId={companyId} company={company} country={country} onToast={showToast} />

@@ -148,7 +148,7 @@ export function joinRows(raw: unknown, choices: JoinChoices, today: string): { r
 
 // The WhatsApp text for Share: opens WhatsApp with the message ready, the dojo picks the chat
 export function shareText(dojo: string, url: string, country: Country | null): string {
-  return greet(null, `to join ${dojo}, please fill in this short form (new students only):\n${url}`, country)
+  return greet(null, `${dojo} keeps its student records online. Whether you already train here or are just joining, please fill in this short form, one for each family:\n${url}`, country)
 }
 
 // "Aarav", "Aarav and Diya", "Aarav, Diya and Veer"

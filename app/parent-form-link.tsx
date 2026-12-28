@@ -146,7 +146,7 @@ export function ParentFormEditor({ companyId, company, onToast }: { companyId: s
   )
   return (
     <div data-testid="admin-parent-form" className="space-y-3 max-w-md">
-      <p className="text-xs text-gray-500">For new students only. The dojo checks each form on its own app (⋯ → Parent form) and sets batch, belt and fees.</p>
+      <p className="text-xs text-gray-500">For students not on the app yet, new or already training. The dojo checks each form on its own app (⋯ → Parent form) and sets batch, belt and fees.</p>
       <ParentFormLink admin companyId={companyId} company={company} country={normalizeCountry(company.country)} link={link} onLink={setLink} onToast={onToast} />
     </div>
   )
