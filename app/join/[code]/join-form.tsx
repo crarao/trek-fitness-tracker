@@ -115,7 +115,7 @@ export default function JoinForm({ code, dojo, branches, batches, belts }: { cod
       <form noValidate className="mx-auto max-w-lg space-y-4" onSubmit={e => { e.preventDefault(); send() }}>
         {header}
         <div>
-          <h1 className="text-lg font-semibold">New student form</h1>
+          <h1 className="text-lg font-semibold">Student details form</h1>
           <p className="text-sm text-gray-600">Takes about 2 minutes. The dojo checks it and confirms with you.</p>
         </div>
 

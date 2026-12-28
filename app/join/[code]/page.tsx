@@ -20,7 +20,7 @@ const load = cache((code: string) => joinPageByCode(createClient(
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = await load((await params).code)
   return {
-    title: page ? `New student · ${page.dojo.name}` : 'New student form · CoachBoard',
+    title: page ? `Student details · ${page.dojo.name}` : 'Student details form · CoachBoard',
     robots: { index: false, follow: false },
   }
 }
