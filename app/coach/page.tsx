@@ -9,6 +9,7 @@ import StaffCheckinCard from '@/app/staff-checkin-card'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { loadPtStatus } from '@/lib/memberships-load'
 import { type Country, normalizeCountry, formatDate, localDateIso, daysUntil } from '@/lib/locale'
 import { thisWeekMonday } from '@/lib/calories'
 import { staffWord, ptWord, isDojo } from '@/lib/labels'
@@ -99,7 +100,7 @@ export default function CoachHomePage() {
       supabase.from('logged_sessions')
         .select('id, client_id, session_date, duration_minutes, weekly_plan_id, plan_day, exercises_done, activity, logged_by, created_at')
         .gte('session_date', thisWeekMonday()).lte('session_date', today),
-      supabase.rpc('pt_membership_status'),
+      loadPtStatus(supabase),
       // On hold (lib/holds.ts; database rules: their own gym only). An error = table not there yet: everyone shown
       supabase.from('member_holds').select(HOLD_COLUMNS),
     ])

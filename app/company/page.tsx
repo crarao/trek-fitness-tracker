@@ -29,6 +29,7 @@ import BeltChip from '@/app/belt-chip'
 import { GUARDIAN_RELATIONS, reminderRecipient, reminderText, feeReminder } from '@/lib/guardian'
 import { type Branch, type Batch, BRANCH_COLUMNS, homeBatchLine, sortBatches, batchWhen } from '@/lib/batches'
 import { loadBatches } from '@/lib/batches-load'
+import { loadMemberships, loadGymStatus } from '@/lib/memberships-load'
 import { type AttendanceRow, ATTENDANCE_COLUMNS, batchesOn as batchesMeetingOn } from '@/lib/attendance'
 import { latestMembership, daysLeft, membershipStatus, balanceRows, dueSiblings, planEndDate } from '@/lib/dojo-home'
 import { type PayLine, type PayDraft, paidByPeriod, balancesOf, receivedIn, sumLines, monthSpan, paymentProblem, paymentPayload, payingTotal, defaultMode, parseAmount, periodLabel } from '@/lib/payments'
@@ -576,9 +577,9 @@ export default function CompanyAdminPage() {
   // rpc('gym_membership_status'), supabase/migrations/20261208120000_manager_permissions.sql). amount_paid is then null.
   const loadMembershipRows = async (cId: string): Promise<{ data: any[] | null; error: unknown }> => {
     if (!feesRef.current) return { data: [], error: null } // fees off: no memberships anywhere (the database gives none either)
-    if (moneyRef.current) return await supabase.from('memberships').select('*').eq('company_id', cId).is('cancelled_at', null) // * so memberships.currency is read once it exists
-    const { data, error } = await supabase.rpc('gym_membership_status')
-    return { data: ((data || []) as object[]).map(m => ({ ...m, amount_paid: null })), error }
+    if (moneyRef.current) return await loadMemberships(supabase, cId) // every column (*) so memberships.currency is read once it exists
+    const { data, error } = await loadGymStatus<object>(supabase)
+    return { data: (data || []).map(m => ({ ...m, amount_paid: null })), error }
   }
 
   const fetchClients = async (cId: string) => {
