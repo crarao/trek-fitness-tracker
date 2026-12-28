@@ -22,7 +22,14 @@ test('R52 plan templates: apply Beginner 3-day, preview, 3 weeks, template uncha
     const applyOnce = async (expectReplace: boolean) => {
       await coach.goto(`/company/client/${id}?tab=plans`)
       await expect(coach.getByTestId('page-client')).toContainText(name)
-      await coach.getByRole('button', { name: '+ New plan' }).first().click()
+      // On a Monday the programme starts today, so the second time this week has a plan and + New plan is in its ⋯ menu
+      // (only this week's plan shows a ⋯ until another one is opened)
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+      const planToday = (await coachRest.get(`weekly_plans?select=id&client_id=eq.${id}&week_start=eq.${today}`)).rows.length > 0
+      if (planToday) {
+        await coach.getByRole('button', { name: /^Plan actions/ }).first().click()
+        await coach.getByRole('menuitem', { name: '+ New plan' }).click()
+      } else await coach.getByRole('button', { name: '+ New plan' }).first().click()
       await coach.getByTestId('start-from-template').click()
       await coach.getByTestId('template-3-beginner').first().click()
       await expect(coach.getByTestId('template-weekdays').getByRole('button', { pressed: true })).toHaveText(['Mon', 'Wed', 'Fri'])

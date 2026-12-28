@@ -33,6 +33,13 @@ export default function ReceiptSettings({ companyId, country }: { companyId: str
     return () => { live = false }
   }, [companyId, year])
 
+  // "Saved ✓" goes by itself; a problem stays until something is changed
+  useEffect(() => {
+    if (!note?.ok) return
+    const t = setTimeout(() => setNote(null), 4000)
+    return () => clearTimeout(t)
+  }, [note])
+
   if (!loaded) return null
   const clean = cleanPrefix(prefix)
 

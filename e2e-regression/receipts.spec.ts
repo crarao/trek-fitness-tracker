@@ -129,6 +129,11 @@ test('R69 receipt settings: address saved, prefix fixed after the first receipt,
     await page.getByTestId('receipt-settings-save').click()
     await expect(page.getByTestId('receipt-settings')).toContainText('Saved ✓')
     expect((await now()).receipt_address).toBe('12 Test Road\nJubilee Hills')
+    // The message goes by itself, and Settings can be left
+    await expect(page.getByTestId('receipt-settings')).not.toContainText('Saved ✓', { timeout: 10_000 })
+    await page.getByTestId('settings-done').click()
+    await expect(page.getByTestId('settings-panel')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(50)
     const change = await rest(role).patch(`companies?id=eq.${companyId}`, { receipt_prefix: 'E2EX' })
     expect(change.status, 'the database refuses a new prefix').toBeGreaterThanOrEqual(400)
     expect((await now()).receipt_prefix).toBe(before.receipt_prefix)

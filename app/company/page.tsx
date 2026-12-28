@@ -1325,8 +1325,15 @@ export default function CompanyAdminPage() {
 
   // Sections shared by the gym dashboard and the dojo home (app/company/dojo-home.tsx): the same JSX, shown unchanged
   const settingsHint = `${photosOn ? 'Your photo, ' : ''}${fees && myRole === 'company_admin' ? 'receipts, ' : ''}change password`.replace(/^./, c => c.toUpperCase())
+  // Settings sits at the bottom of a long page: Close / Done shut it and go back to the top
+  const closeSettings = () => { setShowSettings(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const settingsPanel = (
-        <div className="mx-4 sm:mx-8 mt-4 mb-0 bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-5">
+        <div data-testid="settings-panel" className="mx-4 sm:mx-8 mt-4 mb-0 bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-white">Settings</h2>
+            <button type="button" onClick={closeSettings} data-testid="settings-close"
+              className="min-h-[44px] px-4 rounded-lg border border-gray-700 text-sm text-gray-200 hover:bg-gray-800">Close</button>
+          </div>
           {photosOn && myId && (
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Your photo</p>
@@ -1378,6 +1385,8 @@ export default function CompanyAdminPage() {
               Update Password
             </button>
           </div>
+          <button type="button" onClick={closeSettings} data-testid="settings-done"
+            className="w-full min-h-[44px] rounded-lg border border-gray-700 text-sm text-gray-200 hover:bg-gray-800">Done</button>
         </div>
   )
   // Near the client limit (9 Dec, Anand chose this over the "Students counted" card, app/plan-meter-card.tsx, which
