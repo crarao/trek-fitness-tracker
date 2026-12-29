@@ -46,7 +46,7 @@ import dynamic from 'next/dynamic'
 import { loadGymStaff } from '@/lib/gym-staff'
 import { staffCan, type PermissionKey } from '@/lib/staff-permissions'
 import { feesOn, type FeatureCompany } from '@/lib/features'
-import { dueSiblings } from '@/lib/dojo-home'
+import { daysLeft, dueSiblings } from '@/lib/dojo-home'
 import { type PayLine, paidByPeriod, balancesOf, periodLabel } from '@/lib/payments'
 import { loadPayLines } from '@/lib/payments-load'
 import PaymentHistory from '@/app/payment-history'
@@ -156,9 +156,7 @@ type Feedback = {
 }
 
 function daysLeftFromDate(endDate: string): number {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.ceil((new Date(endDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+  return daysLeft(endDate) // the dashboard's rule (lib/dojo-home.ts): 0 = last day today
 }
 
 function elapsedPct(startDate: string, endDate: string): number {
@@ -4526,7 +4524,7 @@ const handleResetPassword = async () => {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className={`text-sm font-bold ${color}`}>{Math.abs(days)} {days < 0 ? 'days overdue' : 'days left'}</p>
+                      <p className={`text-sm font-bold ${color}`}>{days === 0 ? 'Last day today' : `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ${days < 0 ? 'overdue' : 'left'}`}</p>
                       {canMoney && <p className="text-xs text-gray-500">{moneyOf(m)}</p>}
                     </div>
                   </div>
