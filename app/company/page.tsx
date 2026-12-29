@@ -2177,7 +2177,7 @@ export default function CompanyAdminPage() {
                         {days !== null && m ? (
                           <div>
                             <p className={`text-sm font-semibold mb-1 ${statusStyle.days}`}>
-                              {days < 0 ? `${days} days` : `${days} days`}
+                              {days === 0 ? 'Last day' : `${days} day${Math.abs(days) === 1 ? '' : 's'}`}
                             </p>
                             <div className="w-20 bg-gray-700 rounded-full h-1.5">
                               <div className={`h-1.5 rounded-full ${statusStyle.bar}`}

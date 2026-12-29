@@ -33,12 +33,14 @@ export function latestMembership<M extends MembershipLike>(memberships: M[]): M 
   )[0]
 }
 
-// `today` only for the check script; the page calls it without (= now), exactly as before
+// Calendar days: 0 = today is the last day, -1 = ended yesterday (same rule as daysUntil in lib/locale.ts). Until
+// 29 Dec it read the end date as UTC, which was one day too many in India and the UAE (#154).
+// `today` only for the check script; the page calls it without (= now)
 export function daysLeft(endDate: string, today: Date = new Date()): number {
   const t = new Date(today)
   t.setHours(0, 0, 0, 0)
-  const end = new Date(endDate)
-  return Math.ceil((end.getTime() - t.getTime()) / (1000 * 60 * 60 * 24))
+  const end = parseDate(endDate.slice(0, 10))
+  return Math.round((end.getTime() - t.getTime()) / (1000 * 60 * 60 * 24))
 }
 
 export function membershipStatus(m: MembershipLike | null, today: Date = new Date()): 'active' | 'expiring' | 'expired' | 'none' {
