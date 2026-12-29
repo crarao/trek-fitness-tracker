@@ -1910,14 +1910,8 @@ const handleResetPassword = async () => {
   const getFeedback = (sessionId: string) => feedback.find(f => f.session_id === sessionId)
 
   // Phone as saved: +<code><digits> (lib/phone.ts). Typed with a + : read as is; otherwise with the picked / home code.
-  const phoneToSave = () => {
-    const raw = editClientForm.phone.trim()
-    if (raw.startsWith('+')) {
-      const parts = splitE164(raw, country)
-      return parts ? toE164(parts.country, parts.local) : raw
-    }
-    return clientPhoneValue(multiCountry ? editClientForm.phone_country : editClientForm.phone_country || (country ?? 'IN'), raw)
-  }
+  const phoneToSave = () =>
+    clientPhoneValue(multiCountry ? editClientForm.phone_country : editClientForm.phone_country || (country ?? 'IN'), editClientForm.phone)
 
   const handleEditClient = async () => {
     setSavingEdit(true)

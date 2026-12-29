@@ -29,11 +29,20 @@ export function phoneCountry(value: string | null | undefined): PhoneCountry {
   return value && value in PHONE_COUNTRIES ? (value as PhoneCountry) : 'IN'
 }
 
+// "00971 50…" → "+971 50…", and the "(0)" some people write after a country code is left out: "+44 (0)7911…"
+function intl(raw: string | null | undefined): string {
+  const t = (raw || '').trim().replace(/^00(?=\s*[1-9])/, '+')
+  return t.startsWith('+') ? t.replace(/\(0\)/, '') : t
+}
+
 // The local number (no country code) if it is the right length for that country, else null.
 // Spaces and symbols are ignored; a leading 0 (trunk prefix, India / UAE) or the country code itself is tolerated.
+// A number typed with + and another country's code is never read as a local one (+65 9123 4567 has 10 digits too).
 export function validLocalDigits(country: PhoneCountry, raw: string | null | undefined): string | null {
   const { dial, digits: len } = PHONE_COUNTRIES[country]
-  let d = (raw || '').replace(/\D/g, '')
+  const typed = intl(raw)
+  let d = typed.replace(/\D/g, '')
+  if (typed.startsWith('+') && !d.startsWith(dial)) return null
   if (d.length === len + dial.length && d.startsWith(dial)) d = d.slice(dial.length)
   else if (d.length === len + 1 && d.startsWith('0')) d = d.slice(1)
   return d.length === len ? d : null
@@ -152,7 +161,7 @@ export function toE164(country: PhoneCountry, localDigits: string): string {
 // homeCountry is used for bare numbers and to tell the US and Canada apart (both +1).
 // null when it isn't a phone number of a supported country.
 export function splitE164(phone: string | null | undefined, homeCountry: string | null | undefined): { country: PhoneCountry; local: string } | null {
-  const raw = (phone || '').trim()
+  const raw = intl(phone)
   if (!raw) return null
   const home = phoneCountry(homeCountry)
   if (!raw.startsWith('+')) {
@@ -183,19 +192,27 @@ export function displayPhone(phone: string | null | undefined, homeCountry: stri
   return `+${PHONE_COUNTRIES[parts.country].dial} ${parts.local}`
 }
 
-// Digits for a wa.me link (country code + number). India and US / Canada numbers only:
-// WhatsApp for other countries is not set up yet, so null (the button then opens the client instead).
+// Digits for a wa.me link (country code + number). Supported countries need the right number of digits; a number of any
+// other country works when it was saved with + and its code (+44 7911 123456). null = not a number WhatsApp can open.
+// The one rule for every WhatsApp button: don't read phones for wa.me any other way.
 export function waDigits(phone: string | null | undefined, homeCountry: string | null | undefined): string | null {
   const parts = splitE164(phone, homeCountry)
-  if (!parts || parts.country === 'AE') return null
-  return PHONE_COUNTRIES[parts.country].dial + parts.local
+  if (parts) return PHONE_COUNTRIES[parts.country].dial + parts.local
+  const raw = intl(phone)
+  if (!raw.startsWith('+')) return null
+  const d = raw.replace(/\D/g, '')
+  if (PHONE_COUNTRY_CODES.some(c => d.startsWith(PHONE_COUNTRIES[c].dial))) return null   // ours, but the wrong length
+  return /^[1-9]\d{7,14}$/.test(d) ? d : null
 }
 
-// The value saved for a client's phone: +<code><digits> when it is a valid number for that country,
+// The value saved for a client's phone: +<code><digits> when it is a valid number for that country, or was typed with
+// + and another country's code;
 // otherwise what was typed (trimmed), so nothing that was accepted before is rejected now. '' = no phone.
 export function clientPhoneValue(country: PhoneCountry, raw: string | null | undefined): string {
   const local = validLocalDigits(country, raw)
-  return local ? toE164(country, local) : (raw || '').trim()
+  if (local) return toE164(country, local)
+  const abroad = intl(raw).startsWith('+') ? waDigits(raw, country) : null
+  return abroad ? `+${abroad}` : (raw || '').trim()
 }
 
 // The value saved for a staff phone (coach / partner): India as 10 digits (as always), other countries +<code><digits>

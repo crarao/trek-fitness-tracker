@@ -1,8 +1,9 @@
 // Leads / enquiry tracking (ROADMAP #52). Pure helpers: no Supabase, no React.
 // Table: public.leads (db/2026-10-29-leads.md). A lead is never deleted: it ends as Joined or Lost.
 
-import { type Country, parseDate, greet } from './locale'
+import { type Country, dialCode, parseDate, greet } from './locale'
 import { messageEmoji } from './labels'
+import { waDigits } from './phone'
 
 export type LeadStatus = 'new' | 'trial' | 'joined' | 'lost'
 
@@ -154,13 +155,16 @@ export function leadSummary(
   }
 }
 
-// Digits only. India: "+91 98490 11234" / "098490 11234" → "9849011234".
-// US: a leading 1 on an 11-digit number is the country code (wa.me adds it back).
+// How an enquiry's phone is saved and compared: the gym's own country as local digits ("+91 98490 11234" → "9849011234",
+// UAE "+971 50 123 4567" / "050 123 4567" → "501234567"), another country as +<code><digits> ("+447911123456").
+// Anything else: the digits as typed. The WhatsApp link reads it with waDigits (lib/phone.ts).
 export function normalizePhone(raw: string | null | undefined, country: Country): string {
-  const digits = (raw || '').replace(/\D/g, '')
-  if (country === 'IN' && digits.length > 10 && (digits.startsWith('91') || digits.startsWith('0'))) {
-    return digits.slice(-10)
+  const wa = waDigits(raw, country)
+  if (wa) {
+    const code = dialCode(country)
+    return wa.startsWith(code) ? wa.slice(code.length) : `+${wa}`
   }
-  if ((country === 'US' || country === 'CA') && digits.length === 11 && digits.startsWith('1')) return digits.slice(1)
+  const digits = (raw || '').replace(/\D/g, '')
+  if (country === 'IN' && digits.length > 10 && (digits.startsWith('91') || digits.startsWith('0'))) return digits.slice(-10)
   return digits
 }

@@ -1202,7 +1202,7 @@ export default function CompanyAdminPage() {
       : null
     if (fee) return `https://wa.me/${fee.waDigits}?text=${encodeURIComponent(fee.text)}`
     // To the parent when a valid parent phone is set, else the member (lib/guardian.ts). Country code + number
-    // for wa.me (+919876543210 or old 9876543210; India and US numbers, lib/phone.ts). No parent: as always.
+    // for wa.me (+919876543210 or old 9876543210; lib/phone.ts waDigits). No parent: as always.
     const to = reminderRecipient(client, country)
     if ((status === 'expiring' || status === 'expired') && to.waDigits) {
       const msg = reminderText({
@@ -3299,7 +3299,7 @@ export default function CompanyAdminPage() {
                             className="mt-1 w-full bg-gray-800 text-white rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-orange-500 border border-gray-700 text-sm" />
                         </label>
                         {now !== null && now < price && <p className="text-xs text-amber-300" data-testid="pay-stays-due">{formatMoneyExact((price - now) / 100, cur)} stays due</p>}
-                        <PaymentFields today={companyToday} value={{ paidOn: payment.paidOn, mode: payment.mode, ref: payment.ref }}
+                        <PaymentFields today={companyToday} country={country} value={{ paidOn: payment.paidOn, mode: payment.mode, ref: payment.ref }}
                           onChange={patch => { setAddRefUsed(null); setAddPay({ ...addPay, ...patch }) }} />
                       </>)}
                     </div>

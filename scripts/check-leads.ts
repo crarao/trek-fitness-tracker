@@ -3,6 +3,8 @@
 //   npx tsc scripts/check-leads.ts --outDir /tmp/cl --module commonjs --target es2020 --skipLibCheck && node /tmp/cl/scripts/check-leads.js
 
 import { followUpState, leadSummary, leadMessage, normalizePhone, type LeadStatus } from '../lib/leads'
+import { type Country } from '../lib/locale'
+import { waDigits } from '../lib/phone'
 
 const today = '2026-10-29' // a Thursday
 
@@ -53,3 +55,22 @@ console.log('\n4. Phone numbers (India)')
 for (const raw of ['+91 98490 11234', '098490 11234', '9849011234']) {
   console.log(`   ${JSON.stringify(raw).padEnd(18)} → ${normalizePhone(raw, 'IN')}`)
 }
+
+console.log('\n5. Phone numbers (every country): expected → got')
+let failures = 0
+const phones: [Country, string, string][] = [
+  ['IN', '+91 98490 11234', '9849011234'], ['IN', '098490 11234', '9849011234'], ['IN', '98490', '98490'], ['IN', '', ''],
+  ['US', '+1 (415) 555-0134', '4155550134'], ['US', '14155550134', '4155550134'],
+  ['AE', '+971 50 123 4567', '501234567'], ['AE', '050 123 4567', '501234567'], ['AE', '50 123 4567', '501234567'],
+  ['AE', '00971501234567', '501234567'], ['AE', '971501234567', '501234567'],
+  ['AE', '+44 7911 123456', '+447911123456'], ['AE', '+91 98490 11234', '+919849011234'],
+]
+for (const [country, raw, expect] of phones) {
+  const got = normalizePhone(raw, country)
+  // Saving again must not change it, and WhatsApp must open the same number as the one typed
+  const ok = got === expect && normalizePhone(got, country) === got && waDigits(got, country) === waDigits(raw, country)
+  if (!ok) failures++
+  console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${country} ${JSON.stringify(raw).padEnd(22)} ${expect} → ${got}`)
+}
+if (failures) { console.log(`\n${failures} failed`); process.exit(1) }
+console.log('\nAll phone checks passed')

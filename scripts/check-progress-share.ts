@@ -2,7 +2,7 @@
 // No test framework needed (uses the TypeScript compiler already in devDependencies):
 //   npx tsc scripts/check-progress-share.ts --outDir /tmp/cps --module commonjs --target es2020 --skipLibCheck && node /tmp/cps/scripts/check-progress-share.js
 
-import { buildProgressMessage, buildSessionMessage, maskPhone } from '../lib/progress-share'
+import { buildProgressMessage, buildSessionMessage, maskPhone, waPhone } from '../lib/progress-share'
 import { planToText, type PlanJson } from '../lib/plan-structure'
 
 const today = '2026-10-31' // a Saturday: Mon 26 – Fri 30 Oct have passed
@@ -74,3 +74,11 @@ const one = buildSessionMessage({
 })
 console.log('=== 6. One session after Mark done')
 console.log(one.text)
+
+console.log('\nPhones: To line (UAE, UK number, India)')
+const masks = [['+971501234567', 'AE', '+971 50xxx xx567'], ['+447911123456', 'AE', '+4479xxx xx456'], ['98765 43210', 'IN', '+91 98xxx xx210']] as const
+for (const [raw, country, expect] of masks) {
+  const got = maskPhone(waPhone(raw, country), country)
+  console.log(`   ${got === expect ? 'ok  ' : 'FAIL'} ${raw} → ${got}`)
+  if (got !== expect) process.exitCode = 1
+}

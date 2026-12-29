@@ -101,6 +101,8 @@ check('due in 8 days → hidden', '', feeReminder({ ...feeBase, daysLeft: 8 }) =
 check('overdue → hidden', '', feeReminder({ ...feeBase, daysLeft: -1 }) === null)
 check('no parent phone → hidden (no fallback to student)', '', feeReminder({ ...feeBase, student: { ...stu, guardian_phone: null } }) === null)
 check('invalid parent phone → hidden', '', feeReminder({ ...feeBase, student: { ...stu, guardian_phone: '123' } }) === null)
+const ae = feeReminder({ ...feeBase, country: 'AE', currency: 'AED', upiId: null, student: { ...stu, guardian_phone: '+971501234567' } })
+check('UAE parent: their number, Hi not Namaste', ae, ae?.waDigits === '971501234567' && ae.text.startsWith('Hi Priya,') && !ae.text.includes('Namaste'))
 check('no amount → hidden', '', feeReminder({ ...feeBase, amount: 0 }) === null)
 
 check('UPI ok: demodojo@okicici, demo.dojo-1@ybl, empty', '', !upiProblem('demodojo@okicici') && !upiProblem('demo.dojo-1@ybl') && !upiProblem(''))

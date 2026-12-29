@@ -1,7 +1,7 @@
 // Prints the payment rules (lib/payments.ts, #139) for sample inputs. Fails (exit 1) on a wrong answer.
 //   npx tsc scripts/check-payments.ts --outDir /tmp/cpay --module commonjs --target es2020 --skipLibCheck && node /tmp/cpay/scripts/check-payments.js
 import {
-  type PayDraft, type PayLine, type FeePeriod, balancesOf, defaultMode, isRefusal, monthSpan, paidByPeriod, parseAmount, payLines,
+  type PayDraft, type PayLine, type FeePeriod, balancesOf, defaultMode, isRefusal, monthSpan, paidByPeriod, parseAmount, payLines, payModes,
   paymentPayload, paymentProblem, periodLabel, receivedIn,
 } from '../lib/payments'
 import { type HistoryLine, type HistoryReceipt, amountFor, cancellableLines, sortHistory } from '../lib/payment-history'
@@ -59,6 +59,7 @@ eq('not paid yet: no mode or date needed, none sent', [paymentProblem(draft({ mo
 eq('balance + cash: the reference is not sent', paymentPayload('id', draft({ mode: 'cash', ref: 'ABC', lines: [{ membership_id: 'm1', due: 1500, paying: '1500.50' }] })),
   { request_id: 'id', paid_on: today, mode: 'cash', lines: [{ membership_id: 'm1', paying: '1500.50' }] })
 eq('mode: India UPI; elsewhere the last one, else none', [defaultMode('IN', 'cash'), defaultMode('AE', 'card'), defaultMode('US', null)], ['upi', 'card', ''])
+eq('UPI is offered in India only, and never remembered elsewhere', [payModes('IN').map(m => m.value), payModes('AE').map(m => m.value), defaultMode('AE', 'upi')], [['upi', 'cash', 'card', 'bank', 'other'], ['cash', 'card', 'bank', 'other'], ''])
 eq('refused vs no answer', [{ code: 'P0001' }, { code: 'PGRST301' }, { code: '' }, {}, null].map(isRefusal), [true, true, false, false, false])
 
 // Void: the same rule as void_receipt() in the database

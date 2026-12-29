@@ -210,7 +210,7 @@ export default function PaidSheet({ target, country, currency, allowedCurrencies
               </ul>
             </>
           )}
-          {total > 0 && <PaymentFields value={pay} today={today} onChange={patch => { edit(); setUsed(null); setPay(v => ({ ...v, ...patch })) }} />}
+          {total > 0 && <PaymentFields value={pay} today={today} country={country} onChange={patch => { edit(); setUsed(null); setPay(v => ({ ...v, ...patch })) }} />}
         </fieldset>
         </div>
         {/* Always on screen: the rest scrolls */}
