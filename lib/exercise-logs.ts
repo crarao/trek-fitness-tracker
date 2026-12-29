@@ -24,10 +24,12 @@ export type ExerciseLog = {
   unit: string
   set_details?: unknown  // [{kg, reps}] per set (17 Nov); read through setsOf()
   logged_by?: string | null // who saved it (read by the progress list's history, 19 Nov)
+  as_planned?: boolean      // the plan's numbers, saved by the client's own tick and not checked by the coach yet (#152)
   created_at: string
 }
 
-export const EXERCISE_LOG_COLUMNS = 'id, session_id, exercise_id, exercise_name, position, sets, reps, weight, unit, set_details, logged_by, created_at'
+// * so as_planned is read once supabase/migrations/20261229120000_as_planned_weights.sql has run
+export const EXERCISE_LOG_COLUMNS = '*'
 
 // What the coach sees and edits on a ticked exercise: one row per set (17 Nov; was one sets / reps / weight)
 export type LogDraft = { sets: SetEntry[] }
@@ -318,6 +320,30 @@ export function plannedSets(e: PlanExercise, last: Parameters<typeof prefill>[1]
   const lastHasKg = !!last && setsOf(last).some(s => s.kg)
   const usable = filledSets(planned).length > 0 && (planned.sets.some(s => s.kg) || !lastHasKg)
   return usable || !last ? planned : prefill(e, last)
+}
+
+// What a PT client's own tick saves: exactly the plan's sets, never a guess. An exercise with no reps in the plan,
+// or no weight when it isn't known to be a bodyweight one, is left for the coach to add.
+export function asPlannedSets(e: PlanExercise, library: Exercise[]): LogDraft | null {
+  if (isTimedOrDistance(e)) return null
+  const draft = prefill(e, null)
+  const sets = filledSets(draft)
+  if (!sets.length) return null
+  if (sets.every(s => s.kg)) return draft
+  const id = resolveExerciseId(e, library)
+  return library.find(x => x.id === id)?.equipment === 'bodyweight' ? draft : null
+}
+// The day's exercises whose log is still "as planned" (position in the day → its log), for the coach to correct
+export function asPlannedLogs<T extends Pick<ExerciseLog, 'exercise_name' | 'position' | 'as_planned'>>(exercises: PlanExercise[], done: number[], sessionLogs: T[]): Map<number, T> {
+  const left = sessionLogs.filter(l => l.as_planned)
+  const out = new Map<number, T>()
+  for (const i of [...done].sort((a, b) => a - b)) {
+    if (!exercises[i]) continue
+    const same = left.filter(l => nameKey(l.exercise_name) === nameKey(exercises[i].name))
+    const log = same.find(l => l.position === i) ?? same[0]
+    if (log) { out.set(i, log); left.splice(left.indexOf(log), 1) }
+  }
+  return out
 }
 
 export function rowsToSave(args: {

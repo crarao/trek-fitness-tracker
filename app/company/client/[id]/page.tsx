@@ -55,7 +55,7 @@ import { type ReceiptShare } from '@/lib/receipts'
 import PaidSheet, { type PaidPerson, type PaidSheetFor } from '@/app/paid-sheet'
 import StudentCertificates from '@/app/student-certificates'
 import { type Exercise, EXERCISE_COLUMNS, linkPlanExercises, nameKey } from '@/lib/exercises'
-import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, plannedSets, withoutWeights, targetHint, firstTimeText, heaviestSet, setsOf, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
+import { type ExerciseLog, type DatedLog, type LogDraft, type LogInsert, EXERCISE_LOG_COLUMNS, lastLogFor, prefill, plannedSets, withoutWeights, asPlannedLogs, targetHint, firstTimeText, heaviestSet, setsOf, rowsToSave, asDayDrafts, filledSets, type SetEntry, isTimedOrDistance, logDetail, logLine } from '@/lib/exercise-logs'
 import { strengthReport, tickedWithoutWeights } from '@/lib/progress'
 import { fetchCoachCard } from '@/lib/coach-profile'
 
@@ -963,8 +963,9 @@ export default function ClientDetailPage() {
   // Weights added afterwards (#152). Numbers changed are kept on this device like the other weight drafts; the day's
   // exercise names are in the key, so an edited plan never puts them on another exercise.
   const addWeightsKey = (sessionId: string, day: PlanDay) => `s:${sessionId}:${day.exercises.map(e => nameKey(e.name)).join(',')}`
-  const addWeightsDraft = (sessionId: string, day: PlanDay, i: number): LogDraft =>
-    logDrafts[addWeightsKey(sessionId, day)]?.[i] ?? plannedSets(day.exercises[i], lastLogFor(day.exercises[i], datedLogs, exLibrary))
+  // log = the "as planned" weights the client's tick saved: the coach starts from those
+  const addWeightsDraft = (sessionId: string, day: PlanDay, i: number, log?: ExerciseLog): LogDraft =>
+    logDrafts[addWeightsKey(sessionId, day)]?.[i] ?? (log ? { sets: setsOf(log) } : null) ?? plannedSets(day.exercises[i], lastLogFor(day.exercises[i], datedLogs, exLibrary))
   const closeAddWeights = (sessionId: string, day: PlanDay) => {
     saveDayDrafts(addWeightsKey(sessionId, day), null)
     setAddWeightsTo(null)
@@ -979,16 +980,28 @@ export default function ClientDetailPage() {
       const { data: { session: authSession } } = await supabase.auth.getSession()
       if (!authSession?.user) { router.push('/login'); return }
       // Read the session's weights again: another phone may have added them since this page loaded
-      const { data: now, error: readError } = await supabase.from('exercise_logs').select('exercise_name').eq('session_id', sess.id)
+      const { data: now, error: readError } = await supabase.from('exercise_logs').select(EXERCISE_LOG_COLUMNS).eq('session_id', sess.id)
       if (readError) { setAddWeightsError('Could not save: ' + (readError.message || 'please try again')); return }
-      const missing = withoutWeights(day.exercises, done, now || [])
+      const logsNow = (now || []) as unknown as ExerciseLog[]
+      const missing = withoutWeights(day.exercises, done, logsNow)
+      const planned = asPlannedLogs(day.exercises, done, logsNow)
       const drafts: Record<number, LogDraft> = Object.fromEntries(missing.map(i => [i, addWeightsDraft(sess.id, day, i)]))
-      const rows = rowsToSave({ exercises: day.exercises, ticked: missing, drafts, sessionId: sess.id, clientId, companyId, loggedBy: authSession.user.id, library: exLibrary })
-      if (missing.length && !rows.length) { setAddWeightsError('Enter the reps for at least one exercise'); return }
+      const save = { exercises: day.exercises, sessionId: sess.id, clientId, companyId, loggedBy: authSession.user.id, library: exLibrary }
+      const rows = rowsToSave({ ...save, ticked: missing, drafts })
+      // "As planned" weights: saving means the coach has checked them, changed or not
+      const checked = rowsToSave({ ...save, ticked: [...planned.keys()], drafts: Object.fromEntries([...planned].map(([i, l]) => [i, addWeightsDraft(sess.id, day, i, l)])) })
+      if (checked.length < planned.size) { setAddWeightsError('Enter the reps for every exercise that already has weights'); return }
+      if (missing.length && !rows.length && !checked.length) { setAddWeightsError('Enter the reps for at least one exercise'); return }
+      const results = await Promise.all(checked.map(r => supabase.from('exercise_logs')
+        .update({ sets: r.sets, reps: r.reps, weight: r.weight, set_details: r.set_details, logged_by: r.logged_by, as_planned: false })
+        .eq('id', planned.get(r.position)!.id).select('id')))
+      const bad = results.find(r => r.error || !r.data?.length)
+      if (bad) { setAddWeightsError('Could not save: ' + (bad.error?.message || 'not allowed for this login')); return }
       const err = await insertWeights(rows)
       if (err) { setAddWeightsError('Could not save: ' + err); return }
       closeAddWeights(sess.id, day)
-      showToast(rows.length ? `✓ Weights saved · ${rows.length} exercise${rows.length === 1 ? '' : 's'}` : 'These weights were already saved')
+      const n = rows.length + checked.length
+      showToast(n ? `✓ Weights saved · ${n} exercise${n === 1 ? '' : 's'}` : 'These weights were already saved')
       loadData(['sessions'])
     } catch {
       setAddWeightsError('Could not save: no connection. Your entries are kept, try again.')
@@ -4065,7 +4078,11 @@ const handleResetPassword = async () => {
                   const doneTicks = doneSession ? tickedFromSaved(d, doneSession.exercises_done) : []
                   const noWeights = doneSession && exerciseLogsOn && canTraining && weightsRetry?.key !== `${plan.id}:${d.day}`
                     ? withoutWeights(d.exercises, doneTicks, logsBySession[doneSession.id] || []) : []
-                  const addingWeights = !!doneSession && noWeights.length > 0 && addWeightsTo === doneSession.id
+                  // Weights saved by the client's own tick, at the plan's numbers: the coach can check / change them
+                  const plannedLogs = doneSession && exerciseLogsOn && canTraining
+                    ? asPlannedLogs(d.exercises, doneTicks, logsBySession[doneSession.id] || []) : new Map<number, ExerciseLog>()
+                  const weightsToDo = noWeights.length + plannedLogs.size
+                  const addingWeights = !!doneSession && weightsToDo > 0 && addWeightsTo === doneSession.id
                   return (
                     <>
                       <div className="px-3 pt-1 pb-3">
@@ -4147,7 +4164,7 @@ const handleResetPassword = async () => {
                                   {contSession && savedTicks.includes(i) ? (
                                     <>
                                       <div className="flex items-start gap-3 px-3 py-2">{body}</div>
-                                      <p className="pl-11 pr-3 pb-2 -mt-1 text-[11px] text-green-400">Saved{savedLog && logDetail(savedLog) ? ` · ${logDetail(savedLog)}` : ''}</p>
+                                      <p className="pl-11 pr-3 pb-2 -mt-1 text-[11px] text-green-400">Saved{savedLog && logDetail(savedLog) ? ` · ${logDetail(savedLog)}${savedLog.as_planned ? ' · as planned' : ''}` : ''}</p>
                                     </>
                                   ) : canTick ? (
                                     <>
@@ -4161,10 +4178,10 @@ const handleResetPassword = async () => {
                                   ) : (
                                     <div className="flex items-start gap-3 px-3 py-2">{body}</div>
                                   )}
-                                  {addingWeights && noWeights.includes(i) && (() => {
+                                  {addingWeights && (noWeights.includes(i) || plannedLogs.has(i)) && (() => {
                                     const key = addWeightsKey(doneSession!.id, d)
                                     return (
-                                      <SetRows name={e.name} rows={addWeightsDraft(doneSession!.id, d, i).sets} suggested={!logDrafts[key]?.[i]}
+                                      <SetRows name={e.name} rows={addWeightsDraft(doneSession!.id, d, i, plannedLogs.get(i)).sets} suggested={!logDrafts[key]?.[i]}
                                         onChange={sets => saveDayDrafts(key, { ...(logDrafts[key] || {}), [i]: { sets } })}
                                         last="From the plan. Change what was different." />
                                     )
@@ -4174,7 +4191,7 @@ const handleResetPassword = async () => {
                             })}
                           </ol>
                         )}
-                        {noWeights.length > 0 && doneSession && (addingWeights ? (
+                        {weightsToDo > 0 && doneSession && (addingWeights ? (
                           <div className="space-y-2">
                             {addWeightsError && <p className="text-xs text-red-400" role="alert">{addWeightsError}</p>}
                             <div className="flex gap-2">
@@ -4188,9 +4205,10 @@ const handleResetPassword = async () => {
                           </div>
                         ) : (
                           <div className="bg-gray-950/40 border border-gray-800 rounded-xl px-3 py-3 space-y-2" data-testid="no-weights">
-                            <p className="text-xs text-gray-400">Done, but no weights saved for {noWeights.length} exercise{noWeights.length === 1 ? '' : 's'}.</p>
+                            {plannedLogs.size > 0 && <p className="text-xs text-gray-400">{clientFirstName === 'client' ? 'The client' : clientFirstName} ticked {plannedLogs.size} exercise{plannedLogs.size === 1 ? '' : 's'}: saved at the plan&apos;s weights. Change them if it was different.</p>}
+                            {noWeights.length > 0 && <p className="text-xs text-gray-400">Done, but no weights saved for {noWeights.length} exercise{noWeights.length === 1 ? '' : 's'}.</p>}
                             <button type="button" data-testid="add-weights" onClick={() => { if (trainingOff()) return; setAddWeightsError(''); setAddWeightsTo(doneSession.id) }}
-                              className="w-full min-h-[44px] bg-orange-500 hover:bg-orange-400 text-white text-sm font-semibold rounded-xl">Add weights</button>
+                              className="w-full min-h-[44px] bg-orange-500 hover:bg-orange-400 text-white text-sm font-semibold rounded-xl">{noWeights.length ? 'Add weights' : 'Check weights'}</button>
                           </div>
                         ))}
                         {isCurrent && !d.rest && !addingWeights && renderMarkPanel(d, dayLabel(d))}

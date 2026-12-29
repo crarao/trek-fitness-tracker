@@ -76,6 +76,7 @@ export type ProgressEntry = {
   top: SetEntry | null     // heaviest set (most reps for bodyweight)
   volume: number           // Σ kg × reps
   reps: number             // Σ reps
+  asPlanned: boolean       // the plan's numbers from the client's tick, not checked by the coach (#152)
   loggedBy: string | null  // logged_by of the newest log in it (null = the client / not recorded)
   savedAt: string
 }
@@ -148,7 +149,7 @@ function toEntry(sessionId: string, logs: ProgressLog[]): ProgressEntry {
     date: newest.session_date.slice(0, 10), sessionId, sets,
     top: heaviestSet(sets), volume: setsVolume(sets),
     reps: sets.reduce((n, s) => n + (s.reps ?? 0), 0),
-    loggedBy: newest.logged_by ?? null, savedAt: newest.created_at,
+    asPlanned: logs.some(l => l.as_planned), loggedBy: newest.logged_by ?? null, savedAt: newest.created_at,
   }
 }
 

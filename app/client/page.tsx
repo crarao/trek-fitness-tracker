@@ -20,7 +20,7 @@ import { feesOn } from '@/lib/features'
 import { getClientSettings, isSelfTraining, isMembershipOnly, CLIENT_APP_OFF_MESSAGE } from '@/lib/clientSettings'
 import { ownPlanOn } from '@/lib/self-training'
 import { staffWord } from '@/lib/labels'
-import { type ExerciseLog, EXERCISE_LOG_COLUMNS } from '@/lib/exercise-logs'
+import { type ExerciseLog, type LogDraft, EXERCISE_LOG_COLUMNS, asPlannedSets, rowsToSave } from '@/lib/exercise-logs'
 import { type Exercise, EXERCISE_COLUMNS } from '@/lib/exercises'
 import { type ProgressLog, tickedWithoutWeights } from '@/lib/progress'
 
@@ -450,6 +450,21 @@ const handleChangePassword = async () => {
     }
     if (dayForm.star_rating > 0) {
       await supabase.from('session_feedback').insert({ session_id: session.id, star_rating: dayForm.star_rating, admin_feedback: null })
+    }
+    // Each ticked exercise is saved at the plan's weights, marked "as planned" (29 Dec, #152). If this fails (or
+    // the SQL hasn't run) the workout stays saved and the coach sees "no weights saved" with Add weights.
+    if (planDay && ticked.length && profile?.company_id) {
+      let library = exLibrary
+      if (!library.length) library = ((await supabase.from('exercises').select(EXERCISE_COLUMNS)).data || []) as Exercise[]
+      const drafts: Record<number, LogDraft> = Object.fromEntries(ticked.flatMap(i => {
+        const d = planDay.exercises[i] ? asPlannedSets(planDay.exercises[i], library) : null
+        return d ? [[i, d]] : []
+      }))
+      const rows = rowsToSave({ exercises: planDay.exercises, ticked: Object.keys(drafts).map(Number), drafts, sessionId: session.id, clientId: user.id, companyId: profile.company_id, loggedBy: user.id, library })
+      if (rows.length) {
+        const { error: weightsError } = await supabase.from('exercise_logs').insert(rows.map(r => ({ ...r, as_planned: true })))
+        if (weightsError) console.warn('Planned weights not saved:', weightsError.message)
+      }
     }
     setSavingDay(false)
     setOpenDay(null)

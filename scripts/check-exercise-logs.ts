@@ -11,7 +11,7 @@ import {
 } from '../lib/exercise-logs'
 import { withoutCalories } from '../lib/progress-share'
 import { remapPositions } from '../lib/plan-structure'
-import { setsOf, heaviestSet, setsVolume, asLogDraft, plannedSets, withoutWeights } from '../lib/exercise-logs'
+import { setsOf, heaviestSet, setsVolume, asLogDraft, plannedSets, withoutWeights, asPlannedSets, asPlannedLogs } from '../lib/exercise-logs'
 
 const ID_SQUAT = '00000000-0000-0000-0000-000000000002'
 const ID_LAT = '00000000-0000-0000-0000-000000000001'
@@ -317,6 +317,15 @@ check('plan targets win over the last log', plannedSets(aDay[1], lastLog).sets, 
 check('plan weight wins over the last log', plannedSets(aDay[2], lastLog).sets, [{ kg: 25, reps: 12 }, { kg: 25, reps: 12 }])
 check('no weight in the plan: last log', plannedSets(aDay[3], lastLog).sets, lastLog.set_details)
 check('bodyweight, never logged: the plan reps', plannedSets(aDay[4], null).sets, [{ kg: null, reps: 12 }, { kg: null, reps: 12 }])
+
+const bodyLib = [...library, { ...ex('00000000-0000-0000-0000-0000000000d1', 'Dead Bug'), equipment: 'bodyweight' }]
+check('as planned: weights from the plan', asPlannedSets(aDay[2], bodyLib)?.sets, [{ kg: 25, reps: 12 }, { kg: 25, reps: 12 }])
+check('as planned: per-set targets', asPlannedSets(aDay[1], bodyLib)?.sets, [{ kg: 10, reps: 12 }, { kg: 15, reps: 12 }])
+check('as planned: bodyweight exercise, reps only', asPlannedSets(aDay[4], bodyLib)?.sets, [{ kg: null, reps: 12 }, { kg: null, reps: 12 }])
+check('as planned: no weight in the plan → left for the coach', asPlannedSets(aDay[3], bodyLib), null)
+check('as planned: timed / no reps → nothing', [asPlannedSets(aDay[0], bodyLib), asPlannedSets(pe('Leg Press', 'AMRAP', '10 kg'), bodyLib)], [null, null])
+const pl = (exercise_name: string, position: number, as_planned = true) => ({ exercise_name, position, as_planned })
+check('as planned logs: only unchecked ones, by name then position', [...asPlannedLogs(aDay, [1, 2, 3], [pl('Leg Press', 3), pl('Leg Press', 1), pl('Seated Cable Row', 2, false)])].map(([i, l]) => [i, l.position]), [[1, 1], [3, 3]])
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed')
 if (fails) process.exit(1)

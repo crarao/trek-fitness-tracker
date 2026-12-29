@@ -169,6 +169,7 @@ function ExerciseListRow({ row, country, onOpen }: { row: ExerciseRow; country: 
               : row.lastDone
               ? <span className={late ? 'text-amber-400' : 'text-gray-500'}>{formatDate(row.lastDone, country, 'dayMonth')}</span>
               : <span className="text-amber-400">Not logged yet</span>}
+            {!row.tickedOn && row.latest?.asPlanned && <span className="text-gray-500"> · as planned</span>}
             {row.newBest && <span className="text-green-400"> · New best</span>}
             {row.stalled && <span className="text-amber-400"> · Stalled</span>}
           </p>
@@ -315,7 +316,7 @@ function DetailSheet({
                     return (
                       <tr key={e.sessionId} className="align-top">
                         <td className="py-1.5 pr-2 text-gray-400 whitespace-nowrap">{formatDate(e.date, country, 'dayMonth')}</td>
-                        <td className="py-1.5 pr-2 text-gray-200">{compactSets(e.sets)}{best && <span className="text-green-400"> ★</span>}</td>
+                        <td className="py-1.5 pr-2 text-gray-200">{compactSets(e.sets)}{best && <span className="text-green-400"> ★</span>}{e.asPlanned && <span className="text-gray-500"> · as planned</span>}</td>
                         {!row.bodyweight && <td className="py-1.5 pr-2 text-gray-400 text-right whitespace-nowrap">{e.volume ? `${weightText(e.volume)} kg` : '—'}</td>}
                         <td className="py-1.5 text-gray-400 text-right whitespace-nowrap">{loggerName(e.loggedBy)}</td>
                       </tr>
