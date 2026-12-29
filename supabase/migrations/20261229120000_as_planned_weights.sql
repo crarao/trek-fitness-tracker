@@ -53,4 +53,4 @@ select policyname, cmd, permissive from pg_policies
 where schemaname = 'public' and tablename = 'exercise_logs'
   and policyname in ('iso exercise_logs self training', 'iso exercise_logs staff corrects');
 
--- Run in: Dev (nnxrmaiinbmxfwzefbwx) 29 Dec 2026 by Anand (checked: column + 2 rules). Mumbai: not yet.
+-- Run in: Dev (nnxrmaiinbmxfwzefbwx) 29 Dec 2026 by Anand (checked: column + 2 rules). Mumbai (nptxjfvkqjuekgkspemu) 29 Dec 2026 by Anand (same checks).
