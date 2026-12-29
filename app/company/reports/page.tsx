@@ -21,7 +21,7 @@ import { withoutEarlyLinks } from '@/lib/adherence'
 import { planJsonOf } from '@/lib/plan-structure'
 import { type ExerciseLog, EXERCISE_LOG_COLUMNS } from '@/lib/exercise-logs'
 import { type Exercise, EXERCISE_COLUMNS } from '@/lib/exercises'
-import { type ProgressLog, strengthReport } from '@/lib/progress'
+import { type ProgressLog, strengthReport, tickedWithoutWeights } from '@/lib/progress'
 import { expandOwnPlans, ownPlanOn } from '@/lib/self-training'
 import { loadHolds } from '@/lib/holds'
 import { monthReview, plateauLine, reportHighlights } from '@/lib/review-report'
@@ -157,7 +157,7 @@ function Reports() {
     // The plan in effect at the month's last counted day: their own one, or the gym's latest started
     const planRow = self ? ownPlanOn(rawPlans, m.id, summary.upTo)
       : [...rawPlans].filter(p => p.week_start.slice(0, 10) <= summary.upTo).sort((a, b) => b.week_start.localeCompare(a.week_start))[0] ?? null
-    const review = monthReview({ logs, library: lib, plan: planRow ? planJsonOf(planRow) : null, summary })
+    const review = monthReview({ logs, library: lib, plan: planRow ? planJsonOf(planRow) : null, summary, ticked: tickedWithoutWeights(rawSessions, logs) })
     const gains = strengthGains(logs, lib, summary.month, summary.upTo)
     // The member's coach (an active coach login): signs the message and gets the "Your coach" block (17 Dec)
     const coachLogin = m.primary_coach_id ? staff.find(x => x.id === m.primary_coach_id && x.role === 'coach' && !x.archived_at) ?? null : null

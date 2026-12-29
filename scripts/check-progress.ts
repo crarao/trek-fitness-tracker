@@ -4,7 +4,7 @@
 import { type Exercise } from '../lib/exercises'
 import { type PlanJson, emptyPlan } from '../lib/plan-structure'
 import {
-  type ProgressLog, progressRange, exerciseRows, progressSummary, bestSetText, changeAmountText, compactSets,
+  type ProgressLog, progressRange, tickedWithoutWeights, exerciseRows, progressSummary, bestSetText, changeAmountText, compactSets,
   chartAxis, daysBetween,
 } from '../lib/progress'
 
@@ -124,6 +124,20 @@ eq('axis 10–15 kg starts at 0', chartAxis([15, 10, null]).min, 0)
 const hi = chartAxis([100, 105])
 eq('axis 100–105 kg: padded, at least ±20% of the max', hi.min <= 84 && hi.max >= 126, true)
 eq('daysBetween', daysBetween('2026-11-02', '2026-11-19'), 17)
+
+// Ticked done in the client's app, no weights saved (#152): counts as done, gives no numbers
+const tickedSessions = [
+  { id: 't1', session_date: '2026-11-18', exercises_done: { done: ['Lat Pulldown', 'dumbbell rows', 'Push-up'], total: 3 } },
+  { id: 't2', session_date: '2026-11-17', exercises_done: null },
+]
+const ticked = tickedWithoutWeights(tickedSessions, [{ session_id: 't1', exercise_name: 'Push-up' }])
+eq('ticked without weights: only names with no log in that session', ticked.map(t => t.name), ['Lat Pulldown', 'dumbbell rows'])
+const tr = exerciseRows({ logs, library, range, plan, ticked })
+const tLat = tr.find(r => r.name === 'Lat Pulldown')!, tRow = tr.find(r => r.name === 'Dumbbell Row')!
+eq('ticked, never logged: done, no numbers', [tLat.tickedOn, tLat.lastDone, tLat.notDone, tLat.entries.length], ['2026-11-18', null, false, 0])
+eq('ticked after the last log: not "not done", numbers unchanged', [tRow.tickedOn, tRow.lastDone, tRow.notDone, tRow.latest?.top], ['2026-11-18', dr.lastDone, false, dr.latest?.top])
+eq('ticked: summary', progressSummary(tr), { newBests: 1, stalled: 1, notDone: 0 })
+eq('a future tick is left out', exerciseRows({ logs, library, range, plan, ticked: [{ date: '2027-01-01', name: 'Lat Pulldown' }] }).find(r => r.name === 'Lat Pulldown')!.tickedOn, null)
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall passed')

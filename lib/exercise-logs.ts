@@ -296,6 +296,30 @@ export type LogInsert = {
 
 // Rows for the ticked exercises of a day. Exercises with nothing filled in, and timed / distance ones,
 // are left out (the tick itself is saved in logged_sessions.exercises_done as before).
+// ---- Weights added afterwards (29 Dec, #152) ----
+// A PT client ticks exercises done in their own app, which saves no weights. The coach adds them to that same
+// session later, starting from the plan's numbers.
+// Positions of the day's exercises done in a session but with no log of it (timed / distance ones left out)
+export function withoutWeights(exercises: PlanExercise[], done: number[], sessionLogs: Pick<ExerciseLog, 'exercise_name'>[]): number[] {
+  const logged = sessionLogs.map(l => nameKey(l.exercise_name))
+  return [...done].sort((a, b) => a - b).filter(i => {
+    const e = exercises[i]
+    if (!e || isTimedOrDistance(e)) return false
+    const k = logged.indexOf(nameKey(e.name))
+    if (k < 0) return true
+    logged.splice(k, 1) // the same exercise twice in a day: one log covers one of them
+    return false
+  })
+}
+// "Done as the coach planned": the plan's sets, also when there is an earlier log. The last log is used only
+// when the plan has no reps to start from, or no weight for an exercise last done with one.
+export function plannedSets(e: PlanExercise, last: Parameters<typeof prefill>[1]): LogDraft {
+  const planned = prefill(e, null)
+  const lastHasKg = !!last && setsOf(last).some(s => s.kg)
+  const usable = filledSets(planned).length > 0 && (planned.sets.some(s => s.kg) || !lastHasKg)
+  return usable || !last ? planned : prefill(e, last)
+}
+
 export function rowsToSave(args: {
   exercises: PlanExercise[]
   ticked: number[]

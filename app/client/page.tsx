@@ -22,7 +22,7 @@ import { ownPlanOn } from '@/lib/self-training'
 import { staffWord } from '@/lib/labels'
 import { type ExerciseLog, EXERCISE_LOG_COLUMNS } from '@/lib/exercise-logs'
 import { type Exercise, EXERCISE_COLUMNS } from '@/lib/exercises'
-import { type ProgressLog } from '@/lib/progress'
+import { type ProgressLog, tickedWithoutWeights } from '@/lib/progress'
 
 // Charts load only when the Progress view is shown (keeps Chart.js out of the first download)
 const ProgressCharts = dynamic(() => import('@/app/progress-charts'), {
@@ -474,6 +474,7 @@ const handleChangePassword = async () => {
   // Company country drives date format; null until the profile has loaded
   const country: Country | null = profile ? normalizeCountry(profile.companies?.country) : null
   const chartData = getChartData()
+  const tickedDone = tickedWithoutWeights(sessions, exLogs)
   const totalMinutes = sessions.reduce((sum, s) => sum + (s.duration_minutes || 0), 0)
   const currentStreak = (() => {
     let streak = 0
@@ -1050,7 +1051,7 @@ const handleChangePassword = async () => {
 
             {/* Strength per exercise (client_sees_detailed_progress): read-only, no "logged by" filter */}
             {cs.client_sees_detailed_progress && exLogs.length > 0 && country && (
-              <ExerciseProgress mode={selfTraining ? 'self' : 'client'} logs={exLogs} library={exLibrary} today={localDateIso()} country={country}
+              <ExerciseProgress mode={selfTraining ? 'self' : 'client'} logs={exLogs} library={exLibrary} ticked={tickedDone} today={localDateIso()} country={country}
                 plan={(() => {
                   const cur = selfTraining && profile ? ownPlanOn(plans, profile.id, localDateIso()) : plans.find(p => weekStatus(p.week_start) === 'current')
                   return cur ? planJsonOf(cur) : null

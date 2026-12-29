@@ -16,7 +16,7 @@ import { type Exercise, muscleLabel } from '@/lib/exercises'
 import { type PlanJson } from '@/lib/plan-structure'
 import { type Country, formatDate } from '@/lib/locale'
 import {
-  type ProgressLog, type ExerciseRow, type ProgressEntry, type Period, progressRange, exerciseRows,
+  type ProgressLog, type TickedDone, type ExerciseRow, type ProgressEntry, type Period, progressRange, exerciseRows,
   progressSummary, bestSetText, changeAmountText, compactSets, chartAxis, planWorkoutDays, entryValue,
   NOT_DONE_DAYS, weightText,
 } from '@/lib/progress'
@@ -29,12 +29,13 @@ type Focus = 'all' | 'newBest' | 'stalled' | 'notDone'
 const SEARCH_FROM = 12 // a search box when there are more exercises than this
 
 export default function ExerciseProgress({
-  mode, logs, library, plan, today, country, loggerName, title = 'Strength by exercise',
+  mode, logs, library, plan, ticked, today, country, loggerName, title = 'Strength by exercise',
 }: {
   mode: ProgressMode
   logs: ProgressLog[]
   library: Exercise[]
   plan: PlanJson | null          // the current plan (Day chips, "not done in 2+ weeks")
+  ticked?: TickedDone[]          // ticked done with no weights saved (tickedWithoutWeights)
   today: string                  // YYYY-MM-DD (local)
   country: Country
   loggerName: (loggedBy: string | null) => string // "Coach Ravi", "Anand", "Client", "You"
@@ -54,7 +55,7 @@ export default function ExerciseProgress({
     () => (mode === 'coach' && logger ? logs.filter(l => loggerName(l.logged_by ?? null) === logger) : logs),
     [logs, logger, mode, loggerName],
   )
-  const rows = useMemo(() => exerciseRows({ logs: shownLogs, library, range, plan }), [shownLogs, library, range, plan])
+  const rows = useMemo(() => exerciseRows({ logs: shownLogs, library, range, plan, ticked }), [shownLogs, library, range, plan, ticked])
   const summary = progressSummary(rows)
   const days = planWorkoutDays(plan)
   const muscles = [...new Set(rows.map(r => r.muscleGroup).filter((m): m is string => !!m))]
@@ -155,7 +156,7 @@ function changeClass(change: number | null) {
 
 function ExerciseListRow({ row, country, onOpen }: { row: ExerciseRow; country: Country; onOpen: () => void }) {
   const best = bestSetText(row.latest, row.bodyweight)
-  const late = row.daysSince != null && row.daysSince >= NOT_DONE_DAYS
+  const late = !row.tickedOn && row.daysSince != null && row.daysSince >= NOT_DONE_DAYS
   return (
     <li>
       <button type="button" onClick={onOpen} data-testid="progress-row"
@@ -163,7 +164,9 @@ function ExerciseListRow({ row, country, onOpen }: { row: ExerciseRow; country: 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-white truncate">{row.name}</p>
           <p className="text-[11px] mt-0.5 truncate">
-            {row.lastDone
+            {row.tickedOn
+              ? <span className="text-gray-400">Done {formatDate(row.tickedOn, country, 'dayMonth')} · no weights saved</span>
+              : row.lastDone
               ? <span className={late ? 'text-amber-400' : 'text-gray-500'}>{formatDate(row.lastDone, country, 'dayMonth')}</span>
               : <span className="text-amber-400">Not logged yet</span>}
             {row.newBest && <span className="text-green-400"> · New best</span>}
@@ -245,6 +248,8 @@ function DetailSheet({
             <p className="text-xs mt-1">
               {latest
                 ? <span className="text-gray-300">{bestSetText(latest, row.bodyweight)}</span>
+                : row.tickedOn
+                ? <span className="text-gray-400">Done {formatDate(row.tickedOn, country, 'dayMonth')} · no weights saved</span>
                 : <span className="text-amber-400">Not logged yet</span>}
               {latest && !row.bodyweight && latest.volume > 0 && <span className="text-gray-500"> · volume {weightText(latest.volume)} kg</span>}
               {row.change != null

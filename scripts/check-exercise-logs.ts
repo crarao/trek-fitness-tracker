@@ -11,7 +11,7 @@ import {
 } from '../lib/exercise-logs'
 import { withoutCalories } from '../lib/progress-share'
 import { remapPositions } from '../lib/plan-structure'
-import { setsOf, heaviestSet, setsVolume, asLogDraft } from '../lib/exercise-logs'
+import { setsOf, heaviestSet, setsVolume, asLogDraft, plannedSets, withoutWeights } from '../lib/exercise-logs'
 
 const ID_SQUAT = '00000000-0000-0000-0000-000000000002'
 const ID_LAT = '00000000-0000-0000-0000-000000000001'
@@ -306,6 +306,17 @@ check('exercise inserted above', remap(['Squat', 'Bench'], ['Lunge', 'Squat', 'B
 check('reordered', remap(['Squat', 'Bench', 'Row'], ['Row', 'Squat', 'Bench']), [[0, 1], [1, 2], [2, 0]])
 check('removed exercise dropped', remap(['Squat', 'Bench', 'Row'], ['Squat', 'Row']), [[0, 0], [2, 1]])
 check('same name twice keeps order', remap(['Squat', 'Squat'], ['Lunge', 'Squat', 'Squat']), [[0, 1], [1, 2]])
+
+console.log('— Weights added afterwards (#152)')
+const pe = (name: string, reps = '12', weight = '', extra = {}) => ({ name, sets: '2', reps, rest: '', note: '', weight, ...extra })
+const aDay = [pe('Treadmill Walk', '5 min'), pe('Leg Press', '12', '10 kg', { set_targets: [{ kg: 10, reps: 12 }, { kg: 15, reps: 12 }] }), pe('Seated Cable Row', '12', '25 kg'), pe('Leg Press'), pe('Dead Bug')]
+check('missing = done, not timed, no log', withoutWeights(aDay, [0, 1, 2, 4], [{ exercise_name: 'seated cable row' }]), [1, 4])
+check('same exercise twice: one log covers one', withoutWeights(aDay, [1, 3], [{ exercise_name: 'Leg Press' }]), [3])
+const lastLog = { sets: 2, reps: 8, weight: 40, set_details: [{ kg: 40, reps: 8 }, { kg: 40, reps: 8 }] }
+check('plan targets win over the last log', plannedSets(aDay[1], lastLog).sets, [{ kg: 10, reps: 12 }, { kg: 15, reps: 12 }])
+check('plan weight wins over the last log', plannedSets(aDay[2], lastLog).sets, [{ kg: 25, reps: 12 }, { kg: 25, reps: 12 }])
+check('no weight in the plan: last log', plannedSets(aDay[3], lastLog).sets, lastLog.set_details)
+check('bodyweight, never logged: the plan reps', plannedSets(aDay[4], null).sets, [{ kg: null, reps: 12 }, { kg: null, reps: 12 }])
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed')
 if (fails) process.exit(1)
