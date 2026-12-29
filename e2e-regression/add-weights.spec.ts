@@ -38,7 +38,7 @@ test('R78 a day ticked without weights: Add weights starts from the plan and fil
     expect(plan.status, `adding this week's plan: ${plan.error ?? ''}`).toBe(201)
     const planId = (await ownerRest.get<{ id: string }>(`weekly_plans?select=id&client_id=eq.${id}`)).rows[0].id
     const sess = await ownerRest.post('logged_sessions', {
-      client_id: id, weekly_plan_id: planId, session_date: today, duration_minutes: 45, notes: '',
+      client_id: id, weekly_plan_id: planId, session_date: today, duration_minutes: 45, notes: '', logged_by: ownerRest.userId,
       plan_day: `${day} · Legs`, exercises_done: { done: [exercise], total: 1 },
     })
     expect(sess.status, `adding the session: ${sess.error ?? ''}`).toBe(201)
@@ -108,7 +108,7 @@ test('R79 a PT client ticks an exercise: saved at the plan\'s weights; only the 
     await submitLogin(client, username, password)
     await client.waitForURL(u => u.pathname === '/client')
     const box = client.getByRole('checkbox', { name: new RegExp(exercise) })
-    if (!(await box.isVisible().catch(() => false))) await client.getByRole('button', { name: /Back/ }).first().click()
+    await expect(box).toBeVisible() // today's workout day opens by itself
     await box.click()
     await client.locator('#day-minutes').fill('45')
     await client.getByRole('button', { name: 'Done ✓', exact: true }).click()
