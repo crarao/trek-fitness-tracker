@@ -12,6 +12,7 @@ import { parseActivity } from './activities'
 import { sessionsInWeek } from './weekly-totals'
 import { pickRecipient } from './guardian'
 import { messageEmoji } from './labels'
+import { splitE164, waDigits } from './phone'
 
 export type ShareClient = {
   full_name: string
@@ -47,22 +48,17 @@ function addDays(iso: string, n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// Phone as wa.me wants it (country code + 10 digits), same rule as the owner dashboard's
-// reminders (10 digits after removing spaces and symbols); a leading 0 or the country code is tolerated.
+// Phone as wa.me wants it: the same rule as every other WhatsApp button (lib/phone.ts waDigits)
 export function waPhone(raw: string | null | undefined, country: Country): string | null {
-  let digits = (raw || '').replace(/\D/g, '')
-  const code = dialCode(country)
-  if (digits.length === 10 + code.length && digits.startsWith(code)) digits = digits.slice(code.length)
-  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
-  return digits.length === 10 ? code + digits : null
+  return waDigits(raw, country)
 }
 
-// "+91 98xxx xx432" for the To: line
+// "+91 98xxx xx432" / "+971 50xxx xx567" for the To: line (toPhone = waPhone's digits)
 export function maskPhone(toPhone: string | null, country: Country): string {
   if (!toPhone) return ''
-  const code = dialCode(country)
-  const n = toPhone.slice(code.length)
-  return `+${code} ${n.slice(0, 2)}xxx xx${n.slice(7)}`
+  const parts = splitE164(`+${toPhone}`, country)
+  const shown = parts ? `${dialCode(parts.country)} ${parts.local.slice(0, 2)}` : toPhone.slice(0, 4)
+  return `+${shown}xxx xx${toPhone.slice(-3)}`
 }
 
 // Who the message goes to: the guardian when a guardian phone is set, otherwise the client

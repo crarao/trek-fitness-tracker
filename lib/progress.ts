@@ -15,8 +15,9 @@
 //  - New best: the range's best value beats every earlier entry (needs at least one earlier entry).
 //  - Stalled: 3+ entries in the range and no later one beats the first in value or volume.
 //  - Not done: in the plan, and no entry in the last 14 days (never done counts too).
+//  - Ticked done without weights (29 Dec, #152: a PT client's own ticks) counts as done, but gives no numbers.
 
-import { type Exercise } from './exercises'
+import { type Exercise, nameKey } from './exercises'
 import { type PlanJson } from './plan-structure'
 import {
   type DatedLog, type Period, type SetEntry, setsOf, heaviestSet, setsVolume, progressKey, isTimedOrDistance,
@@ -38,6 +39,23 @@ export const STALL_SESSIONS = 3
 // A log as the progress list reads it: the session's date plus who saved it
 export type ProgressLog = DatedLog & { logged_by?: string | null }
 
+// An exercise ticked done in a session that has no weights for it
+export type TickedDone = { date: string; name: string }
+
+// The exercises ticked in the sessions (exercises_done) that have no log in the same session
+export function tickedWithoutWeights(
+  sessions: { id: string; session_date: string; exercises_done?: unknown }[],
+  logs: Pick<ProgressLog, 'session_id' | 'exercise_name'>[],
+): TickedDone[] {
+  const logged = new Set(logs.map(l => `${l.session_id}|${nameKey(l.exercise_name)}`))
+  return sessions.flatMap(s => {
+    const done = (s.exercises_done as { done?: unknown } | null | undefined)?.done
+    if (!Array.isArray(done)) return []
+    return done.filter((n): n is string => typeof n === 'string' && !logged.has(`${s.id}|${nameKey(n)}`))
+      .map(name => ({ date: s.session_date.slice(0, 10), name }))
+  })
+}
+
 export type ProgressRange = {
   by: Period
   periods: string[] // Monday weeks ("2026-11-02") or months ("2026-11"), oldest first
@@ -58,6 +76,7 @@ export type ProgressEntry = {
   top: SetEntry | null     // heaviest set (most reps for bodyweight)
   volume: number           // Σ kg × reps
   reps: number             // Σ reps
+  asPlanned: boolean       // the plan's numbers from the client's tick, not checked by the coach (#152)
   loggedBy: string | null  // logged_by of the newest log in it (null = the client / not recorded)
   savedAt: string
 }
@@ -73,6 +92,7 @@ export type ExerciseRow = {
   latest: ProgressEntry | null // newest in the range, else newest at all
   lastDone: string | null
   daysSince: number | null   // days since lastDone (null = never)
+  tickedOn: string | null    // last ticked done with no weights, when that is after lastDone
   change: number | null      // latest vs first in the range, kg (reps for bodyweight); null with < 2 entries
   series: (number | null)[]  // best value per range period (null = not done then: a gap)
   newBest: boolean
@@ -129,7 +149,7 @@ function toEntry(sessionId: string, logs: ProgressLog[]): ProgressEntry {
     date: newest.session_date.slice(0, 10), sessionId, sets,
     top: heaviestSet(sets), volume: setsVolume(sets),
     reps: sets.reduce((n, s) => n + (s.reps ?? 0), 0),
-    loggedBy: newest.logged_by ?? null, savedAt: newest.created_at,
+    asPlanned: logs.some(l => l.as_planned), loggedBy: newest.logged_by ?? null, savedAt: newest.created_at,
   }
 }
 
@@ -142,8 +162,20 @@ export function exerciseRows(args: {
   library: Exercise[]
   range: ProgressRange
   plan?: PlanJson | null
+  ticked?: TickedDone[]
 }): ExerciseRow[] {
   const { logs, library, range, plan } = args
+  // Last date each exercise was ticked done without weights, by the same key as the rows
+  const tickedBy = new Map<string, string>()
+  for (const t of args.ticked ?? []) {
+    if (t.date > range.end) continue
+    const key = progressKey({ exercise_id: null, exercise_name: t.name }, library)
+    if (t.date > (tickedBy.get(key) ?? '')) tickedBy.set(key, t.date)
+  }
+  const setTicked = (row: ExerciseRow, key: string) => {
+    const on = tickedBy.get(key)
+    if (on && on > (row.lastDone ?? '') && on > (row.tickedOn ?? '')) row.tickedOn = on
+  }
   const groups = entriesByKey(logs.filter(l => l.session_date.slice(0, 10) <= range.end), library)
   const rows = new Map<string, ExerciseRow>()
 
@@ -172,7 +204,7 @@ export function exerciseRows(args: {
     const lastDone = entries[entries.length - 1].date
     rows.set(key, {
       key, name: ex?.name || g.latestName, exerciseId: g.exerciseId, muscleGroup: ex?.muscle_group ?? null,
-      bodyweight, entries, inRange, latest, lastDone, daysSince: daysBetween(lastDone, range.end),
+      bodyweight, entries, inRange, latest, lastDone, daysSince: daysBetween(lastDone, range.end), tickedOn: null,
       change, series, newBest, stalled, notDone: false, planDays: [],
     })
   }
@@ -188,20 +220,23 @@ export function exerciseRows(args: {
         row = {
           key, name: ex?.name || e.name.trim(), exerciseId: key.startsWith('id:') ? key.slice(3) : null,
           muscleGroup: ex?.muscle_group ?? null, bodyweight: false, entries: [], inRange: [], latest: null,
-          lastDone: null, daysSince: null, change: null, series: range.periods.map(() => null),
+          lastDone: null, daysSince: null, tickedOn: null, change: null, series: range.periods.map(() => null),
           newBest: false, stalled: false, notDone: false, planDays: [],
         }
         rows.set(key, row)
       }
       if (!row.planDays.includes(dayIdx)) row.planDays.push(dayIdx)
+      setTicked(row, progressKey({ exercise_id: null, exercise_name: e.name }, library)) // the name the client ticked
     }
   })
   for (const row of rows.values()) {
-    if (row.planDays.length) row.notDone = row.daysSince == null || row.daysSince >= NOT_DONE_DAYS
+    setTicked(row, row.key)
+    const last = row.tickedOn ?? row.lastDone
+    if (row.planDays.length) row.notDone = !last || daysBetween(last, range.end) >= NOT_DONE_DAYS
   }
 
   return [...rows.values()].sort((a, b) =>
-    (b.lastDone ?? '').localeCompare(a.lastDone ?? '')
+    (b.tickedOn ?? b.lastDone ?? '').localeCompare(a.tickedOn ?? a.lastDone ?? '')
     || (b.latest?.savedAt ?? '').localeCompare(a.latest?.savedAt ?? '')
     || a.name.localeCompare(b.name))
 }

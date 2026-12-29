@@ -107,7 +107,7 @@ export function feeReminder(opts: {
       ...all.map(x => `• ${x.name}: ${x.amount ? `*${formatMoney(Number(x.amount), x.currency || base)}*, ` : ''}due on *${date(x.dueDate)}*`)]
   const upi = (opts.upiId || '').trim()
   const lines = [
-    `Namaste ${parent} 🙏`,
+    (opts.country ?? 'IN') === 'IN' ? `Namaste ${parent} 🙏` : `Hi ${parent === 'Parent' ? 'there' : parent},`,
     '',
     ...due,
     '',

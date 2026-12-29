@@ -25,6 +25,7 @@ import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/
 import { formatMoney } from '@/lib/currency'
 import { senseiExams, senseiCandidates } from '@/lib/grading-load'
 import { readAllRows } from '@/lib/read-all'
+import { rowSaves } from '@/lib/row-saves'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import { memberWord } from '@/lib/labels'
 import { type Branch, type Batch, BRANCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
@@ -90,6 +91,7 @@ export default function GradingExamPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [toast, setToast] = useState<{ text: string; kind: 'success' | 'error' } | null>(null)
+  const [saveMark] = useState(() => rowSaves<ExamCandidate>()) // quick taps on one student: in order, never undoing each other
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const showToast = (text: string, kind: 'success' | 'error' = 'success') => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -347,16 +349,17 @@ export default function GradingExamPage() {
     setCandidates(l => l.map(x => (x.id === c.id ? { ...x, ...fields } as ExamCandidate : x)))
     // Save results waits for these: the database refuses while a mark it hasn't received yet is missing
     setMarksSaving(n => n + 1)
-    const { data, error } = await supabase.from('grading_exam_candidates').update(fields).eq('id', c.id).select(CAND)
+    let problem = 'please try again'
+    const { ok, patch } = await saveMark(c, fields as Partial<ExamCandidate>, async () => {
+      const { data, error } = await supabase.from('grading_exam_candidates').update(fields).eq('id', c.id).select(CAND)
+      if (error || !data?.length) { problem = error ? error.message : 'not allowed for this login'; return null }
+      return data[0] as ExamCandidate
+    })
+    // Only this tap's own fields: a late reply must not undo a tap made since (29 Dec, #153)
+    setCandidates(l => l.map(x => (x.id === c.id ? { ...x, ...patch } : x)))
     setMarksSaving(n => n - 1)
-    if (error || !data?.length) {
-      setCandidates(l => l.map(x => (x.id === c.id ? c : x)))
-      showToast(error ? "Couldn't save: " + error.message : "Couldn't save: not allowed for this login", 'error')
-      return false
-    }
-    const row = data[0] as ExamCandidate
-    setCandidates(l => l.map(x => (x.id === row.id ? row : x)))
-    return true
+    if (!ok) showToast("Couldn't save: " + problem, 'error')
+    return ok
   }
   // Opening WhatsApp counts as sent (the link opens in a new tab; this page keeps the tick)
   const markSent = (c: ExamCandidate, field: 'notice_sent_at' | 'result_sent_at' | 'cancel_sent_at') => {

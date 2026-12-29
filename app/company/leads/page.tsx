@@ -8,7 +8,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { memberWord } from '@/lib/labels'
-import { type Country, normalizeCountry, formatDate, localDateIso, phonePlaceholder, dialCode } from '@/lib/locale'
+import { type Country, normalizeCountry, formatDate, localDateIso, phonePlaceholder } from '@/lib/locale'
+import { waDigits } from '@/lib/phone'
 import {
   type Lead, followUpState, isOpen, isGymType, SOURCES, INTERESTS, LOST_REASONS,
   sourceLabel, interestLabel, normalizePhone, leadMessage, localDayOf,
@@ -146,6 +147,7 @@ export default function LeadsPage() {
   const closePanel = () => { setPanelId(null); setPanelError('') }
 
   const editing = panelId ? leads.find(l => l.id === panelId) || null : null
+  const leadWa = waDigits(editing?.phone, country)   // null = no number WhatsApp can open
   const phoneRequired = isGymType(businessType)
 
   // Duplicate check on the normalised phone: an existing member, or another open lead. Saving is still allowed.
@@ -184,10 +186,10 @@ export default function LeadsPage() {
   }
 
   const handleWhatsApp = () => {
-    if (!editing?.phone) return
+    if (!editing || !leadWa) return
     const text = leadMessage(editing, companyName, businessType, country)
     // Open first (inside the tap, so phones don't block it), then record the contact
-    window.open(`https://wa.me/${dialCode(country ?? 'IN')}${editing.phone}?text=${encodeURIComponent(text)}`, '_blank')
+    window.open(`https://wa.me/${leadWa}?text=${encodeURIComponent(text)}`, '_blank')
     saveLead(editing.id, { last_contacted_at: new Date().toISOString() })
   }
 
@@ -302,11 +304,11 @@ export default function LeadsPage() {
                 {/* WhatsApp follow-up (not for members who already joined) */}
                 {editing.status !== 'joined' && (
                   <div>
-                    <button type="button" onClick={handleWhatsApp} disabled={!editing.phone}
+                    <button type="button" onClick={handleWhatsApp} disabled={!leadWa}
                       className="w-full sm:w-auto text-sm px-4 py-2.5 rounded-lg border border-green-700 text-green-400 hover:bg-green-900/30 transition font-medium disabled:opacity-40 disabled:hover:bg-transparent">
                       WhatsApp
                     </button>
-                    {!editing.phone && <p className="text-xs text-gray-500 mt-1">No phone number</p>}
+                    {!leadWa && <p className="text-xs text-gray-500 mt-1">{editing.phone ? 'Check the phone number. Another country: start with + and its code' : 'No phone number'}</p>}
                   </div>
                 )}
 

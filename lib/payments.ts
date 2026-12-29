@@ -17,10 +17,13 @@ export const PAY_MODES: { value: PayMode; label: string }[] = [
   { value: 'bank', label: 'Bank' }, { value: 'other', label: 'Other' },
 ]
 
+// UPI is India only
+export const payModes = (country: Country | null) => ((country ?? 'IN') === 'IN' ? PAY_MODES : PAY_MODES.filter(m => m.value !== 'upi'))
+
 // India: UPI. Elsewhere the mode picked last time on this phone, else none (it must be picked)
 export function defaultMode(country: Country | null, last: string | null | undefined): PayMode | '' {
   if ((country ?? 'IN') === 'IN') return 'upi'
-  return PAY_MODES.find(m => m.value === last)?.value ?? ''
+  return payModes(country).find(m => m.value === last)?.value ?? ''
 }
 
 // ── Amounts ────────────────────────────────────────────────────────────────────────────────────────────────

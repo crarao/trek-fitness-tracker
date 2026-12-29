@@ -1,5 +1,6 @@
 // Belt grading Phase 2, PR A (QA Dojo, dev only: grading is on for QA Dojo there): belt chips + belt history.
 // Own E2E student: joins as White, then moves to the next belt; archived at the end. Seeded records are not touched.
+import type { Route } from '@playwright/test'
 import { test, expect, rest, e2eName, myCompanyId, createMember, callApi, archiveMember } from './fixtures'
 import { todayIST, fakeIndianMobile } from './helpers'
 
@@ -174,8 +175,25 @@ test.describe.serial('Grading exam: notices, results, undo', () => {
     const save = page.getByTestId('results-save')
     await expect(save).toBeDisabled()
     const passRow = page.locator(`[data-testid="day-row"][data-name="${passer}"]`)
+    // Fee paid, then Pass straight after: the fee's reply comes late and must not wipe the Pass (#153)
+    let feeReplied = false
+    const lateFee = async (r: Route) => {
+      const req = r.request()
+      if (req.method() !== 'PATCH' || !(req.postData() || '').includes('fee_paid')) return r.fallback()
+      const response = await r.fetch()
+      await new Promise(done => setTimeout(done, 2000))
+      await r.fulfill({ response })
+      feeReplied = true
+    }
+    await page.route('**/rest/v1/grading_exam_candidates*', lateFee)
     await passRow.getByLabel(`${passer} fee paid`).check()
     await passRow.getByTestId('result-pass').click()
+    await expect.poll(() => feeReplied).toBe(true)
+    const passSaved = async () => (await rest('dojoOwner').get<{ fee_paid: boolean; result: string | null }>(
+      `grading_exam_candidates?select=fee_paid,result&exam_id=eq.${examId}&student_id=eq.${ids[0]}`)).rows[0]
+    await expect.poll(passSaved).toEqual({ fee_paid: true, result: 'pass' })
+    await page.unroute('**/rest/v1/grading_exam_candidates*', lateFee)
+    await expect(passRow.getByLabel(`${passer} fee paid`)).toBeChecked()
     await expect(passRow.getByTestId('result-pass')).toHaveAttribute('aria-pressed', 'true')
     await expect(save).toBeDisabled()
     // The last mark is slow to save: it shows at once, but Save stays off until the database has it

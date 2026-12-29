@@ -8,7 +8,7 @@
 import { type Exercise } from './exercises'
 import { type PlanJson } from './plan-structure'
 import { type MonthSummary } from './monthly-report'
-import { type ProgressLog, type ProgressRange, exerciseRows, setsOf, setsVolume } from './progress'
+import { type ProgressLog, type ProgressRange, type TickedDone, exerciseRows, setsOf, setsVolume } from './progress'
 import { mondayOf } from './self-training'
 
 export type MonthReview = {
@@ -25,13 +25,14 @@ export function monthReview(opts: {
   library: Exercise[]
   plan: PlanJson | null   // the plan in effect at the end of the month (for "not done")
   summary: MonthSummary
+  ticked?: TickedDone[]   // ticked done with no weights: counts as done, never as "not done"
 }): MonthReview {
   const { summary } = opts
   const logs = opts.logs.filter(l => l.session_date.slice(0, 10) <= summary.upTo)
   const range: ProgressRange = {
     by: 'week', periods: summary.weeks.map(w => mondayOf(w.from)), start: summary.from, end: summary.upTo,
   }
-  const rows = exerciseRows({ logs, library: opts.library, range, plan: opts.plan })
+  const rows = exerciseRows({ logs, library: opts.library, range, plan: opts.plan, ticked: opts.ticked })
   return {
     weeks: summary.weeks.map(w => ({
       from: w.from,
