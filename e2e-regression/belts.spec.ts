@@ -303,6 +303,43 @@ test.describe.serial('Grading: fees hidden from senseis, minimum classes', () =>
     expect((await rest('dojoOwner').get(`grading_exams?select=id&id=eq.${examId}`)).rows).toHaveLength(1)
   })
 
+  // 1 Jan: a manager without the money switch. There is no QA Dojo manager login, so the owner's page is told it is one
+  // (the profile read only); the rows and saves are real.
+  test('R80 a manager without money runs the exam without seeing the fee, and editing it keeps the fee', async ({ as }) => {
+    test.skip(!examId, 'R74 did not run')
+    const page = await as('dojoOwner')
+    await page.route(/\/rest\/v1\/profiles\?select=role.*staff_permissions/, async r => {
+      const res = await r.fetch()
+      await r.fulfill({ response: res, json: { ...await res.json(), role: 'partner', staff_permissions: { money: false } } })
+    })
+    const read: string[] = []
+    page.on('response', async r => { if (/rest\/v1\/grading_exam/.test(r.url())) read.push(await r.text().catch(() => '')) })
+    await page.goto('/company/grading')
+    await expect(page.getByTestId('exam-row').first()).toBeVisible()
+    await expect(page.getByTestId('exam-row').filter({ hasText: 'Fee' })).toHaveCount(0)
+    await page.getByTestId('exam-new').click()
+    await expect(page.getByLabel('Exam fee')).toHaveCount(0)
+
+    await page.goto(`/company/grading/${examId}`)
+    const exam = page.getByTestId('page-grading-exam')
+    await expect(exam).toContainText(student)
+    await expect(exam).not.toContainText('737')
+    await page.getByTestId('step-notices').click()
+    await expect(page.getByTestId('notice-no-fee')).toBeVisible()
+    await page.getByTestId('step-day').click()
+    await expect(page.locator(`[data-testid="day-row"][data-name="${student}"]`)).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: `${student} fee paid` })).toHaveCount(0)
+
+    await page.getByTestId('exam-edit').click()
+    await expect(page.getByLabel('Exam fee')).toHaveCount(0)
+    await page.getByLabel('Notes').fill('E2E edited by a manager')
+    await page.getByTestId('exam-save').click()
+    await expect(exam).toContainText('E2E edited by a manager')
+    expect(read.join(' ')).not.toMatch(/fee_amount|belt_fees|fee_paid/)
+    const saved = (await rest('dojoOwner').get<{ fee_amount: number; notes: string }>(`grading_exams?select=fee_amount,notes&id=eq.${examId}`)).rows[0]
+    expect(saved).toEqual({ fee_amount: 737, notes: 'E2E edited by a manager' })
+  })
+
   test.afterAll(async () => {
     if (examId) await rest('dojoOwner').patch(`grading_exams?id=eq.${examId}&status=eq.scheduled`, { status: 'cancelled' })
     if (studentId) await archiveMember('dojoOwner', studentId)

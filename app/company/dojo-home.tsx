@@ -20,7 +20,8 @@ import { type Branch, type Batch, timeLabel } from '@/lib/batches'
 import { type AttendanceRow } from '@/lib/attendance'
 import { type Holiday, HOLIDAY_COLUMNS, holidayFor } from '@/lib/holidays'
 import { type LeadSummary } from '@/lib/leads'
-import { type GradingExam, GRADING_EXAM_COLUMNS, type BeltRank } from '@/lib/belts'
+import { type GradingExam, type BeltRank } from '@/lib/belts'
+import { EXAM_NO_FEES } from '@/lib/grading-load'
 import { type PassedResult, PASSED_RESULT_SELECT, passedResults, pendingResults } from '@/lib/certificates'
 import {
   type FeeStudent, type FeeRow, type BatchState, type StaffName,
@@ -166,8 +167,8 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     return () => { off = true }
   }, [p.companyId])
 
-  // Next grading exam (scheduled, today or later) and how many students are picked (not removed; read with * so it
-  // works before and after the Phase 2 SQL, like the exam page)
+  // Next grading exam (scheduled, today or later) and how many students are picked (not removed). No fee is read:
+  // the card doesn't show one, and a manager without money must not get it
   const [grading, setGrading] = useState<{ exam: GradingExam | null } | null>(null)
   const activeIds = useMemo(() => new Set(p.students.map(s => s.id)), [p.students])
   const [candidates, setCandidates] = useState<{ student_id: string; removed_at?: string | null }[]>([])
@@ -175,14 +176,14 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     if (!p.companyId || !p.beltsOn) return
     let off = false
     ;(async () => {
-      const { data, error } = await supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS)
+      const { data, error } = await supabase.from('grading_exams').select(EXAM_NO_FEES)
         .eq('company_id', p.companyId as string).eq('status', 'scheduled').gte('exam_date', localDateIso())
         .order('exam_date').limit(1)
       if (off) return
       if (error) { setGrading({ exam: null }); return }
-      const exam = ((data || []) as GradingExam[])[0] || null
+      const exam = ((data || []) as unknown as GradingExam[])[0] || null
       if (!exam) { setGrading({ exam: null }); return }
-      const c = await supabase.from('grading_exam_candidates').select('*').eq('exam_id', exam.id)
+      const c = await supabase.from('grading_exam_candidates').select('student_id, removed_at').eq('exam_id', exam.id)
       if (off) return
       setCandidates(c.error ? [] : (c.data || []) as { student_id: string; removed_at?: string | null }[])
       setGrading({ exam })

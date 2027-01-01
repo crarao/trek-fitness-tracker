@@ -253,6 +253,7 @@ Tabs: **Profile · Attendance · Progress**.
 5. **Save results:** passed students move up a belt automatically (history updated). **Undo results** if something was wrong.
 6. **Tell parent:** result message on WhatsApp (pass or fail wording); cancelled exams have a cancellation message.
 - Senseis see everything read-only, **except exam fees** (amounts and who has paid).
+- Managers **without See money** run exams as usual but don't see or set exam fees, and the notices they send don't mention the fee.
 
 ### 8.3 Certificates
 - Certificate number per student, optionally linked to the grading result it came from.
