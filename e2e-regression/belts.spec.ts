@@ -334,6 +334,7 @@ test.describe.serial('Grading: fees hidden from senseis, minimum classes', () =>
     await expect(page.getByLabel('Exam fee')).toHaveCount(0)
     await page.getByLabel('Notes').fill('E2E edited by a manager')
     await page.getByTestId('exam-save').click()
+    await expect(page.getByTestId('exam-form')).toHaveCount(0)   // closes once saved
     await expect(exam).toContainText('E2E edited by a manager')
     expect(read.join(' ')).not.toMatch(/fee_amount|belt_fees|fee_paid/)
     const saved = (await rest('dojoOwner').get<{ fee_amount: number; notes: string }>(`grading_exams?select=fee_amount,notes&id=eq.${examId}`)).rows[0]
