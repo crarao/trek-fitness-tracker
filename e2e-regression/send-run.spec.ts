@@ -39,6 +39,7 @@ test('R82 fees: one chat per family, paid and no number left out, skip gives no 
     await due(e2eName('fee nophone'), {}, 0)
     await page.reload()
     await expect(page.getByTestId('fees-send-all')).toBeVisible()
+    await expect(page.getByTestId('fees-split')).toContainText(/₹[\d,]+ due this week/)
     await expect(page.getByTestId('fees-no-number')).toContainText(/\d+ ha(s|ve) no number/)
 
     // Paid on another phone after this page loaded: the run reads the fees again and leaves that family out
