@@ -128,18 +128,5 @@ export function absenceMessage(opts: {
   return { text: greet(greetName, fillTemplate(body, vars), country), toPhone: to.phone, toParent: to.toParent, toLabel }
 }
 
-export const waLink = (digits: string, text: string) => `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
-
-// ── Send to all: a guided run through the list ─────────────────────────────────────────────────────────────
-
-export type RunState = { queue: string[]; index: number; opened: number; skipped: number }
-
-export const startRun = (ids: string[]): RunState => ({ queue: ids, index: 0, opened: 0, skipped: 0 })
-// After the current one was opened (sent) or skipped: move on
-export const advance = (r: RunState, how: 'opened' | 'skipped'): RunState =>
-  ({ ...r, index: r.index + 1, opened: r.opened + (how === 'opened' ? 1 : 0), skipped: r.skipped + (how === 'skipped' ? 1 : 0) })
-export const runDone = (r: RunState) => r.index >= r.queue.length
-export const runCurrent = (r: RunState): string | null => (runDone(r) ? null : r.queue[r.index])
-// "3 of 12" (the one being shown, counting from 1)
-export const runProgress = (r: RunState) => `${Math.min(r.index + 1, r.queue.length)} of ${r.queue.length}`
-export const runSummary = (r: RunState) => `Done: ${r.opened} opened, ${r.skipped} skipped`
+// The link and the "Send to all" run are shared with fees, grading and birthdays (lib/send-run.ts)
+export { type RunState, waLink, startRun, advance, runDone, runCurrent, runProgress, runSummary } from './send-run'
