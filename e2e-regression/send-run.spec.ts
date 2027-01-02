@@ -63,6 +63,20 @@ test('R82 fees: one chat per family, paid and no number left out, skip gives no 
     expect(wa[0]).toContain(B)
     await bar.getByRole('button', { name: 'Close' }).click()
     await expect(bar).toHaveCount(0)
+
+    // The opened family stays ticked after a refresh, so a second run leaves them out (until the end of the day)
+    await page.reload()
+    await page.getByTestId('fees-send-all').click()
+    const again: string[] = []
+    for (let i = 0; i < 300; i++) {
+      const text = await bar.innerText()
+      if (/opened, \d+ skipped/.test(text)) break
+      again.push(text)
+      await bar.getByRole('button', { name: 'Skip' }).click()
+    }
+    expect(again.some(t => t.includes(`Skip${tag}`)), 'the skipped family is offered again').toBe(true)
+    expect(again.some(t => t.includes(`Sib${tag}`)), 'the opened family is offered again').toBe(false)
+    expect(wa.length).toBe(1)
   } finally {
     for (const id of ids) await archiveMember('dojoOwner', id)
   }
