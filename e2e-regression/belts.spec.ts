@@ -236,6 +236,9 @@ test.describe.serial('Grading exam: notices, results, undo', () => {
   })
 })
 
+// The exam fee on screen: ₹737, or 737 on its own. Not any "737": at 07:37 the E2E names hold "0737.."
+const FEE_737 = /₹\s*737|(?<!\d)737(?!\d)/
+
 // 27 Dec: exam fees are hidden from senseis (screen and database), and a belt's minimum classes flags a student
 // without blocking the tick. Belts are super admin only, so the minimum is added to the page's belt read (nothing saved).
 test.describe.serial('Grading: fees hidden from senseis, minimum classes', () => {
@@ -267,7 +270,7 @@ test.describe.serial('Grading: fees hidden from senseis, minimum classes', () =>
     const box = page.getByRole('checkbox', { name: `${student} sits the exam` })
     await box.click()
     await expect(box).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('page-grading-exam')).toContainText('737')
+    await expect(page.getByTestId('page-grading-exam')).toContainText(FEE_737)
 
     // Sensei: the list and the exam open, with the student and no fee anywhere (screen or what the page reads)
     const sensei = await as('dojoSensei')
@@ -280,7 +283,7 @@ test.describe.serial('Grading: fees hidden from senseis, minimum classes', () =>
     const exam = sensei.getByTestId('page-grading-exam')
     await expect(exam).toContainText(student)
     await expect(exam).not.toContainText(/fee/i)
-    await expect(exam).not.toContainText('737')
+    await expect(exam).not.toContainText(FEE_737)
     expect(read.join(' ')).not.toMatch(/fee_amount|belt_fees|fee_paid/)
   })
 
@@ -323,7 +326,7 @@ test.describe.serial('Grading: fees hidden from senseis, minimum classes', () =>
     await page.goto(`/company/grading/${examId}`)
     const exam = page.getByTestId('page-grading-exam')
     await expect(exam).toContainText(student)
-    await expect(exam).not.toContainText('737')
+    await expect(exam).not.toContainText(FEE_737)
     await page.getByTestId('step-notices').click()
     await expect(page.getByTestId('notice-no-fee')).toBeVisible()
     await page.getByTestId('step-day').click()
