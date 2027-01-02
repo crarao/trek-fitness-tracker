@@ -25,7 +25,7 @@ import { EXAM_NO_FEES } from '@/lib/grading-load'
 import { type PassedResult, PASSED_RESULT_SELECT, passedResults, pendingResults } from '@/lib/certificates'
 import {
   type FeeStudent, type FeeRow, type BatchState, type StaffName,
-  batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, notSeen, lastPresentDates,
+  batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, feeSplitText, notSeen, lastPresentDates,
   firstNamesLine, telHref, ATTENDANCE_LOOKBACK_DAYS, NOT_SEEN_DAYS,
   type BalanceRow,
 } from '@/lib/dojo-home'
@@ -521,6 +521,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                   {can.money ? (<>
                   <p className="text-2xl font-bold text-amber-400 mt-1">{formatMoneyByCurrency(fees.totals.byCurrency, p.currency)}</p>
                   <p className="text-xs text-gray-500">from {fees.totals.parents} parent{fees.totals.parents === 1 ? '' : 's'}</p>
+                  {p.currency !== null && fees.split.length > 0 && <p className="text-xs text-gray-400 mt-0.5" data-testid="fees-split">{feeSplitText(fees.split)}</p>}
                   </>) : (
                   <p className="text-xs text-gray-500 mt-1">{fees.totals.parents} parent{fees.totals.parents === 1 ? '' : 's'} to follow up</p>
                   )}

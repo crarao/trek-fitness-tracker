@@ -9,7 +9,7 @@ import { type Batch, timeLabel } from './batches'
 import { type AttendanceRow } from './attendance'
 import { FEE_REMINDER_DAYS } from './guardian'
 import { PHONE_COUNTRIES, splitE164 } from './phone'
-import { groupByCurrency, type Currency } from './currency'
+import { formatMoney, groupByCurrency, type Currency } from './currency'
 import { type Balance, balancesOf } from './payments'
 
 // ---- Membership rules (moved from app/company/page.tsx) ----
@@ -247,6 +247,15 @@ export function dueSiblings<S extends FeeStudent>(person: FeeStudent, others: S[
   })
 }
 
+// What the total is made of, e.g. ₹11,500 due this week + ₹1,500 lapsed. Kinds with nothing to collect are left out
+export type FeeSplitPart = { kind: 'due' | 'lapsed' | 'balances'; byCurrency: { currency: Currency; amount: number }[] }
+const SPLIT_LABEL: Record<FeeSplitPart['kind'], string> = { due: 'due this week', lapsed: 'lapsed', balances: 'unpaid balances' }
+
+// "₹11,500 due this week · ₹1,500 lapsed"; two currencies in one part are joined with +
+export function feeSplitText(split: FeeSplitPart[]): string {
+  return split.map(p => `${p.byCurrency.map(g => formatMoney(g.amount, g.currency)).join(' + ')} ${SPLIT_LABEL[p.kind]}`).join(' · ')
+}
+
 export function feesToCollect<S extends FeeStudent>(opts: {
   students: S[]
   today?: Date
@@ -260,6 +269,7 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   dueThisWeek: FeeRow<S>[]
   lapsed: FeeRow<S>[]
   totals: { byCurrency: { currency: Currency; amount: number }[]; parents: number }
+  split: FeeSplitPart[]   // the same total by kind: due this week, lapsed, unpaid balances
 } {
   const today = opts.today ?? new Date()
   const lapsedDays = opts.lapsedDays ?? LAPSED_DAYS
@@ -280,14 +290,19 @@ export function feesToCollect<S extends FeeStudent>(opts: {
   const lapsedRows = familyRows(lapsed, opts.country).sort((a, b) => b.daysLeft - a.daysLeft || a.name.localeCompare(b.name))
   const all = [...due, ...lapsed]
   const balances = balanceRows(opts.students, opts.paid ?? null, opts.onHold)
-  const owed = [
-    ...all.map(x => ({ amount: Number(x.m.amount_paid) || 0, currency: x.m.currency })),
-    ...balances.map(b => ({ amount: b.balance.due, currency: b.balance.period.currency })),
-  ]
-  const byCurrency = groupByCurrency(owed, x => x.amount, x => x.currency, opts.baseCurrency)
+  // The total and its split come from the same rows, so they always add up
+  const feeOf = (x: { m: MembershipLike }) => ({ amount: Number(x.m.amount_paid) || 0, currency: x.m.currency })
+  const owed = {
+    due: due.map(feeOf),
+    lapsed: lapsed.map(feeOf),
+    balances: balances.map(b => ({ amount: b.balance.due, currency: b.balance.period.currency })),
+  }
+  const group = (rows: { amount: number; currency?: string | null }[]) => groupByCurrency(rows, x => x.amount, x => x.currency, opts.baseCurrency)
+  const byCurrency = group([...owed.due, ...owed.lapsed, ...owed.balances])
+  const split = (['due', 'lapsed', 'balances'] as const).map(kind => ({ kind, byCurrency: group(owed[kind]) })).filter(p => p.byCurrency.length > 0)
   // Parents: by parent phone when set, else by student (siblings count once)
   const parents = new Set([...all.map(x => x.s), ...balances.map(b => b.student)].map(s => parentKey(s, opts.country) || `student:${s.id}`)).size
-  return { balances, dueThisWeek, lapsed: lapsedRows, totals: { byCurrency, parents } }
+  return { balances, dueThisWeek, lapsed: lapsedRows, totals: { byCurrency, parents }, split }
 }
 
 // ---- 2b. Mark paid (Fees card, 15 Nov) ----
