@@ -32,6 +32,8 @@ import {
 import { type MemberHold, expectedBackText } from '@/lib/holds'
 import BalanceList from '@/app/balance-list'
 import BirthdaysCard from '@/app/birthdays-card'
+import { birthdayUrl, birthdaysOn } from '@/lib/birthdays'
+import { localNow } from '@/lib/staff-attendance'
 import SendRunBar, { SEND_RUN_HELP, useSendRun } from '@/app/send-run'
 
 export type DojoStudent = FeeStudent & {
@@ -254,7 +256,22 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   const [feeRefreshing, setFeeRefreshing] = useState(false)
   const [feeNote, setFeeNote] = useState('')
   const feeTodo = feeSendable.filter(r => !feesOpened.has(r.key))
-  const sendRun = useSendRun<'fees'>(p.branchFilter, (_, id) => { const r = feeByKey.get(id); return !!r && !!feeUrl(r) })
+  // Birthday wishes (app/birthdays-card.tsx) use the same run: one at a time on the page
+  const [wished, setWished] = useState<Set<string>>(new Set())
+  const wishUrl = (s: S) => birthdayUrl(s, p.companyName, p.country)
+  const birthdayById = new Map(p.country ? birthdaysOn(students, localNow(p.country, now).date).map(s => [s.id, s]) : [])
+  const openWish = (id: string) => {
+    const s = birthdayById.get(id)
+    const url = s && wishUrl(s)
+    if (!url) return
+    window.open(url, '_blank', 'noopener')
+    setWished(o => new Set(o).add(id))
+  }
+  const sendRun = useSendRun<'fees' | 'birthdays'>(p.branchFilter, (kind, id) => {
+    if (kind === 'birthdays') { const s = birthdayById.get(id); return !!s && !!wishUrl(s) && !wished.has(id) }
+    const r = feeByKey.get(id)
+    return !!r && !!feeUrl(r) && !feesOpened.has(id)
+  })
   // Straight from the tap (never after an await: phones block that as a pop-up)
   const openFeeChat = (r: FeeRow<S>) => {
     const url = feeUrl(r)
@@ -669,7 +686,8 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
 
           {/* Birthdays today and in the next 7 days (hidden when there are none) */}
           {p.country && <BirthdaysCard students={students} now={now} companyName={p.companyName} country={p.country}
-            beltRanks={p.beltsOn ? p.beltRanks ?? null : null} onOpen={p.onOpenClient} />}
+            beltRanks={p.beltsOn ? p.beltRanks ?? null : null} onOpen={p.onOpenClient}
+            opened={wished} onWish={openWish} onSendAll={sendRun.run || feeRefreshing ? null : ids => sendRun.start('birthdays', ids)} />}
         </>
       )}
 
@@ -716,8 +734,14 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       {/* Send to all: one chat at a time (room below the page so the bar covers nothing) */}
       {sendRun.run && <>
         <div className="h-28" aria-hidden="true" />
-        <SendRunBar run={sendRun.run} name={feeByKey.get(sendRun.current || '')?.name ?? null} help={SEND_RUN_HELP}
-          onOpen={() => { const r = feeByKey.get(sendRun.current || ''); if (r) openFeeChat(r); sendRun.step('opened') }}
+        <SendRunBar run={sendRun.run} help={SEND_RUN_HELP}
+          name={(sendRun.kind === 'birthdays' ? birthdayById.get(sendRun.current || '')?.full_name : feeByKey.get(sendRun.current || '')?.name) ?? null}
+          onOpen={() => {
+            const id = sendRun.current || '', r = feeByKey.get(id)
+            if (sendRun.kind === 'birthdays') openWish(id)
+            else if (r) openFeeChat(r)
+            sendRun.step('opened')
+          }}
           onSkip={() => sendRun.step('skipped')} onClose={sendRun.stop} />
       </>}
 
