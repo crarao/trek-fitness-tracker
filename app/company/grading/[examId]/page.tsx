@@ -29,6 +29,7 @@ import { readAllRows } from '@/lib/read-all'
 import { rowSaves } from '@/lib/row-saves'
 import { feesOn, type FeatureCompany } from '@/lib/features'
 import { staffCan } from '@/lib/staff-permissions'
+import SendRunBar, { SEND_RUN_HELP, useSendRun } from '@/app/send-run'
 import { memberWord } from '@/lib/labels'
 import { type Branch, type Batch, BRANCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
 import { loadBatches } from '@/lib/batches-load'
@@ -49,6 +50,7 @@ type Student = {
 }
 const STUDENT_COLUMNS = 'id, full_name, current_rank_id, rank_achieved_on, branch_id, batch_id, created_at, archived_at, phone, guardian_name, guardian_phone'
 type Step = 'pick' | 'notices' | 'day'
+type RunField = 'notice_sent_at' | 'result_sent_at'   // what a Send to all run marks
 // Candidates are read with * so columns added later (Phase 2 SQL) are picked up without breaking older databases
 const CAND = '*'
 
@@ -432,11 +434,66 @@ export default function GradingExamPage() {
     )
   }
 
+  // No fee / UPI lines for a login that may not see exam fees
+  const noticeText = (r: Row) => {
+    const c = r.picked!
+    return gradingNoticeText({ student: r.s, exam: fees ? exam! : { ...exam!, fee_amount: null, belt_fees: null }, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
+      gymName, currency, country, upiId: fees ? upiId : '' })
+  }
+  const resultText = (r: Row) => {
+    const c = r.picked!
+    const to = beltById[c.to_rank_id]
+    return exam && to ? gradingResultText({ student: r.s, result: c.result === 'pass' ? 'pass' : 'fail', examDate: exam.exam_date, from: beltById[c.from_rank_id || ''], to, gymName, country }) : ''
+  }
+
+  // ── Send to all (#158, lib/send-run.ts): the rows shown (branch, batch, search), one chat at a time ─────
+  // Left out and counted: no WhatsApp number; archived, on hold, or a belt changed since (the message would be wrong).
+  // Their own Send button still works. Already sent = not in it, so a stopped run carries on later.
+  const sendProblem = (r: Row, field: RunField): 'number' | 'other' | null => {
+    const c = r.picked!
+    const belt = field === 'result_sent_at' && c.result === 'pass' ? c.to_rank_id : c.from_rank_id
+    if (r.s.archived_at || r.held || r.s.current_rank_id !== belt) return 'other'
+    if (field === 'result_sent_at' && !resultText(r)) return 'other'
+    return gradingRecipient(r.s, country).waDigits ? null : 'number'
+  }
+  const runRow = (field: RunField, id: string) => pickedRows.find(r => r.picked!.id === id && !r.picked![field] && !sendProblem(r, field))
+  const sendRun = useSendRun<RunField>([branchFilter, batchFilter, search, exam?.status, step].join('|'), (field, id) => !!runRow(field, id))
+  const runNext = sendRun.kind && sendRun.current ? runRow(sendRun.kind, sendRun.current) : undefined
+  // Straight from the tap: WhatsApp first, then the same mark as the row's own button
+  const openNext = () => {
+    const field = sendRun.kind
+    if (!field || !runNext) return
+    window.open(waLink(gradingRecipient(runNext.s, country).waDigits!, field === 'notice_sent_at' ? noticeText(runNext) : resultText(runNext)), '_blank', 'noopener')
+    markSent(runNext.picked!, field)
+    sendRun.step('opened')
+  }
+  const sendAll = (field: RunField) => {
+    if (!canEdit) return null
+    const unsent = pickedRows.filter(r => !r.picked![field])
+    const ready = unsent.filter(r => !sendProblem(r, field))
+    const noNumber = unsent.filter(r => sendProblem(r, field) === 'number').length
+    const other = unsent.length - ready.length - noNumber
+    // One chat needs no run; the last one of a stopped run still does
+    if (!ready.length || (pickedRows.length - noNumber - other) < 2) return null
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-gray-500">
+          {[noNumber ? `${noNumber} ${noNumber === 1 ? 'has' : 'have'} no number` : '', other ? `${other} left out (archived, on hold or belt changed)` : ''].filter(Boolean).join(' · ')}
+        </p>
+        {!sendRun.run && (
+          <button type="button" data-testid="grading-send-all" onClick={() => sendRun.start(field, ready.map(r => r.picked!.id))}
+            className="min-h-[44px] px-4 shrink-0 rounded-xl bg-green-600 hover:bg-green-500 text-white text-sm font-semibold">
+            Send to all ({ready.length})
+          </button>
+        )}
+      </div>
+    )
+  }
+
   // Notices step: one WhatsApp per student
   const noticeRow = (r: Row) => {
     const c = r.picked!
-    const text = gradingNoticeText({ student: r.s, exam: fees ? exam! : { ...exam!, fee_amount: null, belt_fees: null }, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
-      gymName, currency, country, upiId: fees ? upiId : '' })
+    const text = noticeText(r)
     return (
       <li key={r.s.id} data-testid="notice-row" data-name={r.s.full_name}
         className="flex items-center gap-3 rounded-xl px-3 py-2.5 border bg-gray-900 border-gray-800">
@@ -490,7 +547,7 @@ export default function GradingExamPage() {
     const from = beltById[c.from_rank_id || '']
     const to = beltById[c.to_rank_id]
     const pass = c.result === 'pass'
-    const text = exam && to ? gradingResultText({ student: r.s, result: pass ? 'pass' : 'fail', examDate: exam.exam_date, from, to, gymName, country }) : ''
+    const text = resultText(r)
     return (
       <li key={r.s.id} data-testid="result-row" data-name={r.s.full_name}
         className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border ${pass ? 'bg-green-950/40 border-green-900' : 'bg-gray-900 border-gray-800'}`}>
@@ -686,6 +743,7 @@ export default function GradingExamPage() {
                 <h3 className="text-xs text-gray-500 uppercase tracking-wider">
                   Results · {pickedRows.filter(r => r.picked?.result === 'pass').length} passed · {pickedRows.filter(r => r.picked?.result === 'fail').length} stay
                 </h3>
+                {sendAll('result_sent_at')}
                 <ul className="space-y-1.5">{pickedRows.map(resultRow)}</ul>
                 {canEdit && (
                   <button type="button" onClick={undoResults} disabled={working} data-testid="results-undo"
@@ -707,6 +765,7 @@ export default function GradingExamPage() {
                 {feesHidden && (
                   <p className="text-xs text-amber-300" data-testid="notice-no-fee">If this exam has a fee, your messages won&apos;t mention it. Ask the owner to send these if parents need the fee.</p>
                 )}
+                {sendAll('notice_sent_at')}
                 <ul className="space-y-1.5">{pickedRows.map(noticeRow)}</ul>
               </section>
             ) : (step ?? 'pick') === 'day' && pickedTotal > 0 ? (
@@ -778,6 +837,11 @@ export default function GradingExamPage() {
           </div>
         )}
       </div>
+      {sendRun.run && <>
+        <div className="h-28" aria-hidden="true" />
+        <SendRunBar run={sendRun.run} name={runNext?.s.full_name ?? null} help={SEND_RUN_HELP}
+          onOpen={openNext} onSkip={() => sendRun.step('skipped')} onClose={sendRun.stop} />
+      </>}
     </div>
   )
 }
