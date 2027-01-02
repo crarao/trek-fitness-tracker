@@ -167,12 +167,15 @@ test('R66 revenue: home and monthly report equal the receipts, to the rupee', as
   const id = (await rest(role).get<{ id: string }>(`profiles?select=id&full_name=eq.${encodeURIComponent(name)}`)).rows[0].id
   try {
     expect(await linesOf(role, id)).toMatchObject([{ amount: 1234, fee_receipts: { mode: 'upi', issued_on: todayIST() } }])
-    // Added up here from the receipts themselves
+    // Added up here from the receipts themselves: the whole month, like the app (fees from before receipts are dated by
+    // their period's start, which can be later this month)
+    const [y, m] = todayIST().split('-').map(Number)
+    const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
     const total = async () => {
       let sum = 0
       for (let from = 0; ; from += 1000) {
         const { rows, status } = await rest(role).get<{ total: number }>(
-          `fee_receipts?select=total&voided_at=is.null&currency=eq.INR&issued_on=gte.${todayIST().slice(0, 7)}-01&issued_on=lte.${todayIST()}&order=id&limit=1000&offset=${from}`)
+          `fee_receipts?select=total&voided_at=is.null&currency=eq.INR&issued_on=gte.${todayIST().slice(0, 7)}-01&issued_on=lte.${monthEnd}&order=id&limit=1000&offset=${from}`)
         expect(status).toBe(200)
         sum += rows.reduce((s, r) => s + Number(r.total), 0)
         if (rows.length < 1000) return `₹${Math.round(sum).toLocaleString('en-IN')}`

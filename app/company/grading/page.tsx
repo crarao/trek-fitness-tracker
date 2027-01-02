@@ -11,8 +11,9 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
-import { senseiExams, senseiCandidates } from '@/lib/grading-load'
+import { senseiExams, senseiCandidates, EXAM_NO_FEES } from '@/lib/grading-load'
 import { feesOn, type FeatureCompany } from '@/lib/features'
+import { staffCan } from '@/lib/staff-permissions'
 import { memberWord, staffWord } from '@/lib/labels'
 import { type Branch, BRANCH_COLUMNS, timeLabel } from '@/lib/batches'
 import { type ExamDraft, ExamForm, venueOptions, examFields, OTHER_VENUE, feeBelts } from './exam-form'
@@ -29,7 +30,8 @@ export default function GradingExamsPage() {
   const [companyName, setCompanyName] = useState('')
   const [country, setCountry] = useState<Country>('IN')
   const [currency, setCurrency] = useState('INR')
-  const [fees, setFees] = useState(true) // companies.fees_enabled (lib/features.ts); off, or a sensei = no exam fees shown
+  const [fees, setFees] = useState(true) // companies.fees_enabled (lib/features.ts); off, a sensei, or a manager without money = no exam fees shown
+  const [feeNote, setFeeNote] = useState('') // a manager without money: why there is no fee box
   const [businessType, setBusinessType] = useState<string | null>(null)
   const [canEdit, setCanEdit] = useState(false)
   const [isCoach, setIsCoach] = useState(false)
@@ -58,7 +60,7 @@ export default function GradingExamsPage() {
       const user = session?.user
       if (!user) { router.push('/login'); return }
       const { data: profile } = await supabase.from('profiles')
-        .select('role, company_id, companies:company_id(*)').eq('id', user.id).single()
+        .select('role, company_id, staff_permissions, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { name?: string | null; country?: string | null; currency?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       const cId = profile.company_id as string
@@ -67,14 +69,16 @@ export default function GradingExamsPage() {
       setCountry(normalizeCountry(co?.country))
       setCurrency(co?.currency || 'INR')
       const coach = profile.role === 'coach'
-      setFees(!coach && feesOn(co as FeatureCompany))
+      const seesFees = staffCan(profile.role, profile.staff_permissions, 'money') && feesOn(co as FeatureCompany)
+      setFees(seesFees)
+      setFeeNote(!coach && !seesFees && feesOn(co as FeatureCompany) ? 'Exam fees are hidden for your login. Ask the owner to add one.' : '')
       setBusinessType(co?.business_type ?? null)
       setCanEdit(profile.role === 'company_admin' || profile.role === 'partner')
       setIsCoach(profile.role === 'coach')
       if (!gradingOn(co)) { setOff(true); setLoading(false); return }
       const [ranks, ex, cand, br] = await Promise.all([
         supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId),
-        coach ? senseiExams(supabase, cId) : supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS).eq('company_id', cId),
+        coach ? senseiExams(supabase, cId) : supabase.from('grading_exams').select(seesFees ? GRADING_EXAM_COLUMNS : EXAM_NO_FEES).eq('company_id', cId),
         coach ? senseiCandidates(supabase, cId) : supabase.from('grading_exam_candidates').select('exam_id, removed_at').eq('company_id', cId),
         supabase.from('branches').select(BRANCH_COLUMNS).eq('company_id', cId),
       ])
@@ -82,12 +86,12 @@ export default function GradingExamsPage() {
       if (ranks.error || !ranks.data?.length || ex.error) { setOff(true); setLoading(false); return }
       setRanks((ranks.data || []) as BeltRank[])
       // Fees per belt: the column is there once its SQL ran (a probe; exams are read with *)
-      // Never for a sensei: they don't read fees at all
-      if (!coach) {
+      // Never for a login that doesn't see fees
+      if (seesFees) {
         const probe = await supabase.from('grading_exams').select('belt_fees').limit(1)
         setFeeOn(!probe.error)
       }
-      setExams((ex.data || []) as GradingExam[])
+      setExams((ex.data || []) as unknown as GradingExam[])
       const c: Record<string, number> = {}
       for (const r of (cand.data || []) as { exam_id: string; removed_at?: string | null }[]) if (!r.removed_at) c[r.exam_id] = (c[r.exam_id] || 0) + 1
       setCounts(c)
@@ -104,15 +108,15 @@ export default function GradingExamsPage() {
 
   const save = async () => {
     if (!draft) return
-    const fields = examFields(draft, feeOn)
+    const fields = examFields(draft, feeOn, !fees)
     if (typeof fields === 'string') { setError(fields); return }
     setSaving(true)
     setError('')
     const { data, error } = await supabase.from('grading_exams')
-      .insert({ ...fields, company_id: companyId, status: 'scheduled' }).select(GRADING_EXAM_COLUMNS)
+      .insert({ ...fields, company_id: companyId, status: 'scheduled' }).select('id')
     setSaving(false)
     if (error || !data?.length) { setError(error ? "Couldn't save: " + error.message : "Couldn't save: not allowed for this login"); return }
-    const row = data[0] as GradingExam
+    const row = data[0]
     showToast('Exam scheduled ✓')
     router.push(`/company/grading/${row.id}`)
   }
@@ -180,7 +184,7 @@ export default function GradingExamsPage() {
         ) : (
           <div data-testid="page-grading" className="space-y-4">
             {canEdit && (draft ? (
-              <ExamForm draft={draft} setDraft={setDraft} venues={venues} currency={currency} saving={saving} error={error} noFee={!fees}
+              <ExamForm draft={draft} setDraft={setDraft} venues={venues} currency={currency} saving={saving} error={error} noFee={!fees} feeNote={feeNote}
                 belts={feeOn ? feeBelts(ranks) : null}
                 onSave={save} onCancel={() => setDraft(null)} saveText="Schedule exam" />
             ) : (

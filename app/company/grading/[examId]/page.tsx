@@ -6,7 +6,8 @@
 // eligible with a warning; not eligible: greyed with "N mo to go"; no belt: "Set the belt on their profile first";
 // top belt: "Highest belt". Attendance % is information only; a belt with minimum classes (27 Dec, set per dojo) puts
 // students below it under "Short on classes", flagged but tickable (lib/belts.ts classesShort).
-// Senseis never see exam fees: read through lib/grading-load.ts, `fees` off.
+// Senseis never see exam fees: read through lib/grading-load.ts, `fees` off. Same for a manager without the money switch
+// (`feesHidden`): the fee columns are never read or saved, and notices leave the fee out.
 // Tick saves a grading_exam_candidates row; untick sets removed_at (never erased). A student can be on one scheduled
 // exam at a time and a completed / cancelled exam is locked (both also enforced by the database trigger,
 // supabase/migrations/20261111120000_belt_grading_phase2.sql). Senseis see everything read-only.
@@ -23,10 +24,12 @@ import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { type Country, normalizeCountry, formatDate, localDateIso } from '@/lib/locale'
 import { formatMoney } from '@/lib/currency'
-import { senseiExams, senseiCandidates } from '@/lib/grading-load'
+import { senseiExams, senseiCandidates, EXAM_NO_FEES, CANDIDATE_NO_FEES } from '@/lib/grading-load'
 import { readAllRows } from '@/lib/read-all'
 import { rowSaves } from '@/lib/row-saves'
 import { feesOn, type FeatureCompany } from '@/lib/features'
+import { staffCan } from '@/lib/staff-permissions'
+import SendRunBar, { SEND_RUN_HELP, useSendRun } from '@/app/send-run'
 import { memberWord } from '@/lib/labels'
 import { type Branch, type Batch, BRANCH_COLUMNS, timeLabel, sortBatches } from '@/lib/batches'
 import { loadBatches } from '@/lib/batches-load'
@@ -47,6 +50,7 @@ type Student = {
 }
 const STUDENT_COLUMNS = 'id, full_name, current_rank_id, rank_achieved_on, branch_id, batch_id, created_at, archived_at, phone, guardian_name, guardian_phone'
 type Step = 'pick' | 'notices' | 'day'
+type RunField = 'notice_sent_at' | 'result_sent_at'   // what a Send to all run marks
 // Candidates are read with * so columns added later (Phase 2 SQL) are picked up without breaking older databases
 const CAND = '*'
 
@@ -63,9 +67,12 @@ export default function GradingExamPage() {
   const [canEdit, setCanEdit] = useState(false)
   const [gymName, setGymName] = useState('')
   const [upiId, setUpiId] = useState('')
-  // Fees off (companies.fees_enabled, lib/features.ts) or a sensei: no exam fees shown, no Fee paid tick, no fee / UPI lines in
+  // Fees off (companies.fees_enabled, lib/features.ts), a sensei, or a manager without money: no exam fees shown, no Fee paid tick, no fee / UPI lines in
   // notices. Saved fees are kept as they are.
   const [fees, setFees] = useState(true)
+  const [feesHidden, setFeesHidden] = useState(false)   // a manager without money, in a gym with fees on
+  const examCols = fees ? GRADING_EXAM_COLUMNS : EXAM_NO_FEES
+  const candCols = fees ? CAND : CANDIDATE_NO_FEES
   const [step, setStep] = useState<Step | null>(null)   // null = pick the right one for the exam once it loads
   const [reloadKey, setReloadKey] = useState(0)        // bump after Save / Undo results: read everything again
   const [working, setWorking] = useState(false)
@@ -107,13 +114,15 @@ export default function GradingExamPage() {
       const user = session?.user
       if (!user) { router.push('/login'); return }
       const { data: profile } = await supabase.from('profiles')
-        .select('role, company_id, companies:company_id(*)').eq('id', user.id).single()
+        .select('role, company_id, staff_permissions, companies:company_id(*)').eq('id', user.id).single()
       if (!profile?.company_id) { router.push('/login'); return }
       const co = (profile as unknown as { companies: { name?: string | null; upi_id?: string | null; country?: string | null; currency?: string | null; business_type?: string | null; grading_enabled?: boolean | null } | null }).companies
       setGymName(co?.name || '')
       setUpiId(co?.upi_id || '')
       const coach = profile.role === 'coach'
-      setFees(!coach && feesOn(co as FeatureCompany))
+      const seesFees = staffCan(profile.role, profile.staff_permissions, 'money') && feesOn(co as FeatureCompany)
+      setFees(seesFees)
+      setFeesHidden(!coach && !seesFees && feesOn(co as FeatureCompany))
       const cId = profile.company_id as string
       setCompanyId(cId)
       setCountry(normalizeCountry(co?.country))
@@ -123,18 +132,18 @@ export default function GradingExamPage() {
       if (!gradingOn(co)) { setProblem("Belt grading isn't switched on for this account."); setLoading(false); return }
 
       const { data: exRows, error: exError } = coach ? await senseiExams(supabase, cId, examId)
-        : await supabase.from('grading_exams').select(GRADING_EXAM_COLUMNS).eq('id', examId).eq('company_id', cId)
+        : await supabase.from('grading_exams').select(seesFees ? GRADING_EXAM_COLUMNS : EXAM_NO_FEES).eq('id', examId).eq('company_id', cId)
       const ex = exRows?.[0]
       if (!live) return
       if (exError || !ex) { setProblem('This exam was not found.'); setLoading(false); return }
-      const e = ex as GradingExam
+      const e = ex as unknown as GradingExam
       const countTo = e.exam_date < localDateIso() ? e.exam_date : localDateIso()
       const [rk, st, cand, others, br, ba, att, firstAtt, holdRes] = await Promise.all([
         supabase.from('belt_ranks').select(BELT_RANK_COLUMNS).eq('company_id', cId),
         // Database rules give a sensei the gym's PT students (every dojo student); owners all clients
         supabase.from('profiles').select(STUDENT_COLUMNS).eq('company_id', cId).eq('role', 'client')
           .is('archived_at', null).order('full_name'),
-        coach ? senseiCandidates(supabase, cId, { examId: e.id }) : supabase.from('grading_exam_candidates').select(CAND).eq('exam_id', e.id),
+        coach ? senseiCandidates(supabase, cId, { examId: e.id }) : supabase.from('grading_exam_candidates').select(seesFees ? CAND : CANDIDATE_NO_FEES).eq('exam_id', e.id),
         // Other scheduled exams' lists: one exam per student at a time
         coach
           ? senseiCandidates(supabase, cId).then(r => ({ error: r.error, data: (r.data || [])
@@ -163,7 +172,7 @@ export default function GradingExamPage() {
       }
       let people = (st.data || []) as Student[]
       // Picked students archived since: still listed (read their rows by id)
-      const missing = ((cand.data || []) as ExamCandidate[]).map(c => c.student_id).filter(id => !people.some(p => p.id === id))
+      const missing = ((cand.data || []) as unknown as ExamCandidate[]).map(c => c.student_id).filter(id => !people.some(p => p.id === id))
       if (missing.length) {
         const extra = await supabase.from('profiles').select(STUDENT_COLUMNS).in('id', missing)
         people = [...people, ...((extra.data || []) as Student[])]
@@ -171,12 +180,12 @@ export default function GradingExamPage() {
       setExam(e)
       // First step shown: Exam day once the date has come (or results), else Pick
       // (only when someone is already picked: an empty list stays on Pick while you tick)
-      const anyPicked = ((cand.data || []) as ExamCandidate[]).some(c => !c.removed_at)
+      const anyPicked = ((cand.data || []) as unknown as ExamCandidate[]).some(c => !c.removed_at)
       setStep(s => s ?? (e.exam_date <= localDateIso() && anyPicked ? 'day' : 'pick'))
       setRanks((rk.data || []) as BeltRank[])
       setStudents(people)
       setHolds(holdRes || {})
-      setCandidates((cand.data || []) as ExamCandidate[])
+      setCandidates((cand.data || []) as unknown as ExamCandidate[])
       if (others.error) console.error('Other exams error:', others.error)
       setElsewhere(Object.fromEntries(((others.data || []) as unknown as { student_id: string; grading_exams: { exam_date: string } | null }[])
         .map(o => [o.student_id, o.grading_exams?.exam_date || ''])))
@@ -274,13 +283,13 @@ export default function GradingExamPage() {
     let res
     if (r.picked) {
       res = await supabase.from('grading_exam_candidates').update({ removed_at: new Date().toISOString() })
-        .eq('id', r.picked.id).select(CAND)
+        .eq('id', r.picked.id).select(candCols)
     } else if (r.elig.kind === 'eligible' && !r.why) {
       const fields = { removed_at: null, from_rank_id: r.elig.from.id, to_rank_id: r.elig.to.id }
       res = existing
-        ? await supabase.from('grading_exam_candidates').update(fields).eq('id', existing.id).select(CAND)
+        ? await supabase.from('grading_exam_candidates').update(fields).eq('id', existing.id).select(candCols)
         : await supabase.from('grading_exam_candidates').insert({ ...fields, company_id: companyId, exam_id: exam.id, student_id: r.s.id })
-          .select(CAND)
+          .select(candCols)
     }
     setBusy(b => { const n = new Set(b); n.delete(r.s.id); return n })
     if (!res) return
@@ -288,7 +297,7 @@ export default function GradingExamPage() {
       showToast(res.error ? "Couldn't save: " + res.error.message : "Couldn't save: not allowed for this login", 'error')
       return
     }
-    const row = res.data[0] as ExamCandidate
+    const row = res.data[0] as unknown as ExamCandidate
     setCandidates(l => (l.some(c => c.id === row.id) ? l.map(c => (c.id === row.id ? row : c)) : [...l, row]))
   }
 
@@ -307,23 +316,23 @@ export default function GradingExamPage() {
 
   const saveEdit = async () => {
     if (!exam || !draft) return
-    const fields = examFields(draft, feeOn)
+    const fields = examFields(draft, feeOn, !fees)
     if (typeof fields === 'string') { setFormError(fields); return }
     setSaving(true)
     setFormError('')
-    const { data, error } = await supabase.from('grading_exams').update(fields).eq('id', exam.id).select(GRADING_EXAM_COLUMNS)
+    const { data, error } = await supabase.from('grading_exams').update(fields).eq('id', exam.id).select(examCols)
     if (error || !data?.length) {
       setSaving(false)
       setFormError(error ? "Couldn't save: " + error.message : "Couldn't save: not allowed for this login"); return
     }
-    const updated = data[0] as GradingExam
+    const updated = data[0] as unknown as GradingExam
     // New date / time / venue: the parents need the new details, so "Sent ✓" is cleared (decision 10)
     let resent = false
     if (examDetailsChanged(exam, updated) && candidates.some(c => c.notice_sent_at && !c.removed_at)) {
       const r = await supabase.from('grading_exam_candidates').update({ notice_sent_at: null })
-        .eq('exam_id', exam.id).not('notice_sent_at', 'is', null).select(CAND)
+        .eq('exam_id', exam.id).not('notice_sent_at', 'is', null).select(candCols)
       if (!r.error) {
-        const changed = (r.data || []) as ExamCandidate[]
+        const changed = (r.data || []) as unknown as ExamCandidate[]
         setCandidates(l => l.map(c => changed.find(x => x.id === c.id) ?? c))
         resent = true
       }
@@ -337,9 +346,9 @@ export default function GradingExamPage() {
   const cancelExam = async () => {
     if (!exam || !editable) return
     if (!confirm(`Cancel the ${formatDate(exam.exam_date, country, 'medium')} exam? It stays in the list as cancelled.`)) return
-    const { data, error } = await supabase.from('grading_exams').update({ status: 'cancelled' }).eq('id', exam.id).select(GRADING_EXAM_COLUMNS)
+    const { data, error } = await supabase.from('grading_exams').update({ status: 'cancelled' }).eq('id', exam.id).select(examCols)
     if (error || !data?.length) { showToast(error ? "Couldn't cancel: " + error.message : "Couldn't cancel: not allowed for this login", 'error'); return }
-    setExam(data[0] as GradingExam)
+    setExam(data[0] as unknown as GradingExam)
     showToast('Exam cancelled')
   }
 
@@ -351,9 +360,9 @@ export default function GradingExamPage() {
     setMarksSaving(n => n + 1)
     let problem = 'please try again'
     const { ok, patch } = await saveMark(c, fields as Partial<ExamCandidate>, async () => {
-      const { data, error } = await supabase.from('grading_exam_candidates').update(fields).eq('id', c.id).select(CAND)
+      const { data, error } = await supabase.from('grading_exam_candidates').update(fields).eq('id', c.id).select(candCols)
       if (error || !data?.length) { problem = error ? error.message : 'not allowed for this login'; return null }
-      return data[0] as ExamCandidate
+      return data[0] as unknown as ExamCandidate
     })
     // Only this tap's own fields: a late reply must not undo a tap made since (29 Dec, #153)
     setCandidates(l => l.map(x => (x.id === c.id ? { ...x, ...patch } : x)))
@@ -425,11 +434,66 @@ export default function GradingExamPage() {
     )
   }
 
+  // No fee / UPI lines for a login that may not see exam fees
+  const noticeText = (r: Row) => {
+    const c = r.picked!
+    return gradingNoticeText({ student: r.s, exam: fees ? exam! : { ...exam!, fee_amount: null, belt_fees: null }, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
+      gymName, currency, country, upiId: fees ? upiId : '' })
+  }
+  const resultText = (r: Row) => {
+    const c = r.picked!
+    const to = beltById[c.to_rank_id]
+    return exam && to ? gradingResultText({ student: r.s, result: c.result === 'pass' ? 'pass' : 'fail', examDate: exam.exam_date, from: beltById[c.from_rank_id || ''], to, gymName, country }) : ''
+  }
+
+  // ── Send to all (#158, lib/send-run.ts): the rows shown (branch, batch, search), one chat at a time ─────
+  // Left out and counted: no WhatsApp number; archived, on hold, or a belt changed since (the message would be wrong).
+  // Their own Send button still works. Already sent = not in it, so a stopped run carries on later.
+  const sendProblem = (r: Row, field: RunField): 'number' | 'other' | null => {
+    const c = r.picked!
+    const belt = field === 'result_sent_at' && c.result === 'pass' ? c.to_rank_id : c.from_rank_id
+    if (r.s.archived_at || r.held || r.s.current_rank_id !== belt) return 'other'
+    if (field === 'result_sent_at' && !resultText(r)) return 'other'
+    return gradingRecipient(r.s, country).waDigits ? null : 'number'
+  }
+  const runRow = (field: RunField, id: string) => pickedRows.find(r => r.picked!.id === id && !r.picked![field] && !sendProblem(r, field))
+  const sendRun = useSendRun<RunField>([branchFilter, batchFilter, search, exam?.status, step].join('|'), (field, id) => !!runRow(field, id))
+  const runNext = sendRun.kind && sendRun.current ? runRow(sendRun.kind, sendRun.current) : undefined
+  // Straight from the tap: WhatsApp first, then the same mark as the row's own button
+  const openNext = () => {
+    const field = sendRun.kind
+    if (!field || !runNext) return
+    window.open(waLink(gradingRecipient(runNext.s, country).waDigits!, field === 'notice_sent_at' ? noticeText(runNext) : resultText(runNext)), '_blank', 'noopener')
+    markSent(runNext.picked!, field)
+    sendRun.step('opened')
+  }
+  const sendAll = (field: RunField) => {
+    if (!canEdit) return null
+    const unsent = pickedRows.filter(r => !r.picked![field])
+    const ready = unsent.filter(r => !sendProblem(r, field))
+    const noNumber = unsent.filter(r => sendProblem(r, field) === 'number').length
+    const other = unsent.length - ready.length - noNumber
+    // One chat needs no run; the last one of a stopped run still does
+    if (!ready.length || (pickedRows.length - noNumber - other) < 2) return null
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-gray-500">
+          {[noNumber ? `${noNumber} ${noNumber === 1 ? 'has' : 'have'} no number` : '', other ? `${other} left out (archived, on hold or belt changed)` : ''].filter(Boolean).join(' · ')}
+        </p>
+        {!sendRun.run && (
+          <button type="button" data-testid="grading-send-all" onClick={() => sendRun.start(field, ready.map(r => r.picked!.id))}
+            className="min-h-[44px] px-4 shrink-0 rounded-xl bg-green-600 hover:bg-green-500 text-white text-sm font-semibold">
+            Send to all ({ready.length})
+          </button>
+        )}
+      </div>
+    )
+  }
+
   // Notices step: one WhatsApp per student
   const noticeRow = (r: Row) => {
     const c = r.picked!
-    const text = gradingNoticeText({ student: r.s, exam: fees ? exam! : { ...exam!, fee_amount: null, belt_fees: null }, from: beltById[c.from_rank_id || ''], to: beltById[c.to_rank_id] ?? { id: c.to_rank_id, belt_name: 'next belt', kyu: null },
-      gymName, currency, country, upiId: fees ? upiId : '' })
+    const text = noticeText(r)
     return (
       <li key={r.s.id} data-testid="notice-row" data-name={r.s.full_name}
         className="flex items-center gap-3 rounded-xl px-3 py-2.5 border bg-gray-900 border-gray-800">
@@ -483,7 +547,7 @@ export default function GradingExamPage() {
     const from = beltById[c.from_rank_id || '']
     const to = beltById[c.to_rank_id]
     const pass = c.result === 'pass'
-    const text = exam && to ? gradingResultText({ student: r.s, result: pass ? 'pass' : 'fail', examDate: exam.exam_date, from, to, gymName, country }) : ''
+    const text = resultText(r)
     return (
       <li key={r.s.id} data-testid="result-row" data-name={r.s.full_name}
         className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border ${pass ? 'bg-green-950/40 border-green-900' : 'bg-gray-900 border-gray-800'}`}>
@@ -589,7 +653,7 @@ export default function GradingExamPage() {
         ) : (
           <div data-testid="page-grading-exam" className="space-y-4">
             {draft ? (
-              <ExamForm draft={draft} setDraft={setDraft} venues={venueOptions(branches)} currency={currency} saving={saving} noFee={!fees}
+              <ExamForm draft={draft} setDraft={setDraft} venues={venueOptions(branches)} currency={currency} saving={saving} noFee={!fees} feeNote={feesHidden ? 'Exam fees are hidden for your login. Ask the owner to change one.' : ''}
                 belts={feeOn ? feeBelts(ranks) : null}
                 error={formError} onSave={saveEdit} onCancel={() => setDraft(null)} saveText="Save changes" />
             ) : (
@@ -679,6 +743,7 @@ export default function GradingExamPage() {
                 <h3 className="text-xs text-gray-500 uppercase tracking-wider">
                   Results · {pickedRows.filter(r => r.picked?.result === 'pass').length} passed · {pickedRows.filter(r => r.picked?.result === 'fail').length} stay
                 </h3>
+                {sendAll('result_sent_at')}
                 <ul className="space-y-1.5">{pickedRows.map(resultRow)}</ul>
                 {canEdit && (
                   <button type="button" onClick={undoResults} disabled={working} data-testid="results-undo"
@@ -697,6 +762,10 @@ export default function GradingExamPage() {
             ) : (step ?? 'pick') === 'notices' && pickedTotal > 0 ? (
               <section className="space-y-2">
                 <p className="text-xs text-gray-500">Tap Send: WhatsApp opens with the message to the parent (or the {mw.one.toLowerCase()} when there&apos;s no parent number). Send it there.</p>
+                {feesHidden && (
+                  <p className="text-xs text-amber-300" data-testid="notice-no-fee">If this exam has a fee, your messages won&apos;t mention it. Ask the owner to send these if parents need the fee.</p>
+                )}
+                {sendAll('notice_sent_at')}
                 <ul className="space-y-1.5">{pickedRows.map(noticeRow)}</ul>
               </section>
             ) : (step ?? 'pick') === 'day' && pickedTotal > 0 ? (
@@ -768,6 +837,11 @@ export default function GradingExamPage() {
           </div>
         )}
       </div>
+      {sendRun.run && <>
+        <div className="h-28" aria-hidden="true" />
+        <SendRunBar run={sendRun.run} name={runNext?.s.full_name ?? null} help={SEND_RUN_HELP}
+          onOpen={openNext} onSkip={() => sendRun.step('skipped')} onClose={sendRun.stop} />
+      </>}
     </div>
   )
 }

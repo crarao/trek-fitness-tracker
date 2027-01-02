@@ -35,19 +35,22 @@ export function venueOptions(branches: Branch[]): string[] {
 export const OTHER_VENUE = '__other__'
 
 type ExamFields = {
-  exam_date: string; exam_time: string | null; venue: string | null; fee_amount: number | null; notes: string | null
+  exam_date: string; exam_time: string | null; venue: string | null; fee_amount?: number | null; notes: string | null
   belt_fees?: Record<string, number> | null
 }
 
 // The draft → row fields (venue: a branch name or the typed one; fee empty = none).
 // withBeltFees: only once grading_exams.belt_fees exists (20261112120000_belt_grading_fee_brown1.sql)
-export function examFields(d: ExamDraft, withBeltFees = false): ExamFields | string {
+// noFee: fees off or hidden from this login: the fee is left out, so a saved one is never changed
+export function examFields(d: ExamDraft, withBeltFees = false, noFee = false): ExamFields | string {
   if (!d.exam_date) return 'Pick the exam date'
   const num = (v: string) => (v.trim() === '' ? null : Number(v))
   const fee = num(d.fee)
   if (fee !== null && (!Number.isFinite(fee) || fee < 0)) return 'Fee must be a number (or leave it empty)'
   const venue = (d.venue === OTHER_VENUE ? d.venueOther : d.venue).replace(/\s+/g, ' ').trim()
-  const out: ExamFields = { exam_date: d.exam_date, exam_time: d.exam_time || null, venue: venue || null, fee_amount: fee, notes: d.notes.trim() || null }
+  const out: ExamFields = { exam_date: d.exam_date, exam_time: d.exam_time || null, venue: venue || null, notes: d.notes.trim() || null }
+  if (noFee) return out
+  out.fee_amount = fee
   if (withBeltFees) {
     const fees: Record<string, number> = {}
     for (const [id, v] of Object.entries(d.beltFees)) {
@@ -62,11 +65,12 @@ export function examFields(d: ExamDraft, withBeltFees = false): ExamFields | str
 }
 
 // The exam form (schedule here, edit on the exam page)
-export function ExamForm({ draft, setDraft, venues, currency, saving, error, onSave, onCancel, saveText, belts, noFee = false }: {
+export function ExamForm({ draft, setDraft, venues, currency, saving, error, onSave, onCancel, saveText, belts, noFee = false, feeNote }: {
   draft: ExamDraft; setDraft: (d: ExamDraft) => void; venues: string[]; currency: string
   saving: boolean; error: string; onSave: () => void; onCancel: () => void; saveText: string
   belts: BeltRank[] | null   // belts to price separately; null = per-belt fees not set up yet (hidden)
-  noFee?: boolean            // fees off (lib/features.ts): no fee fields; a saved fee stays in the draft unchanged
+  noFee?: boolean            // fees off (lib/features.ts) or hidden from this login: no fee fields
+  feeNote?: string           // shown where the fee would be
 }) {
   return (
     <div className="space-y-3 bg-gray-900 border border-gray-800 rounded-2xl p-4" data-testid="exam-form">
@@ -121,6 +125,7 @@ export function ExamForm({ draft, setDraft, venues, currency, saving, error, onS
           </>
         )}
       </div>}
+      {noFee && feeNote && <p className="text-xs text-gray-500">{feeNote}</p>}
       <div>
         <label className={LABEL}>Notes (for the parents&apos; message)</label>
         <textarea rows={2} maxLength={300} aria-label="Notes" value={draft.notes} placeholder="e.g. Come in full uniform, 15 minutes early"

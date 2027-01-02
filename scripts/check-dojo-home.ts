@@ -5,7 +5,7 @@
 process.env.TZ = process.env.TZ || 'Asia/Kolkata'
 
 import {
-  batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, notSeen, parentLine,
+  batchState, todaySummary, todaySummaryText, markedByName, feesToCollect, feeSplitText, notSeen, parentLine,
   lastPresentDates, firstNamesLine, telHref, daysLeft, membershipStatus, type FeeStudent,
   planEndDate, renewalDraft, dueSiblings, latestMembership,
 } from '../lib/dojo-home'
@@ -99,11 +99,14 @@ check('lapsed (last 60 days only)', fees.lapsed.map(r => r.name), ['Lapsed Latel
 check('lapsed with no parent: no parent line', fees.lapsed[0]?.line, '')
 check('archived student left out', [...fees.dueThisWeek, ...fees.lapsed].some(r => r.students.some(s => s.id === 'x')), false)
 check('totals: ₹1,500 + ₹2,700 + ₹1,500, 3 parents', fees.totals, { byCurrency: [{ currency: 'INR', amount: 5700 }], parents: 3 })
+check('split: 4,200 due + 1,500 lapsed = the total', feeSplitText(fees.split), '₹4,200 due this week · ₹1,500 lapsed')
 const two = feesToCollect({
   students: [st('u1', 'Usha', '2026-11-16', 200, { memberships: [mem('2026-11-16', 200, 'USD')] }), st('i1', 'Ishaan', '2026-11-16', 1500)],
   today: now, baseCurrency: 'INR', country: 'IN',
 })
 check('two currencies → two totals', two.totals.byCurrency, [{ currency: 'INR', amount: 1500 }, { currency: 'USD', amount: 200 }])
+check('split: two currencies in one part', feeSplitText(two.split), '₹1,500 + $200 due this week')
+check('split: nothing due → empty', feesToCollect({ students: [], today: now, baseCurrency: 'INR', country: 'IN' }).split, [])
 check('call: parent phone in E.164', telHref(fees.dueThisWeek[1]?.phone, 'IN'), 'tel:+919812345678')
 check('call: student phone when no parent', telHref(fees.lapsed[0]?.phone, 'IN'), 'tel:+919900011122')
 check('call: unreadable phone → none', telHref('12', 'IN'), null)
@@ -113,6 +116,7 @@ const part = st('b', 'Bela', '2027-01-14', 4500, { memberships: [{ ...mem('2027-
 const held = st('h', 'Held', '2027-01-14', 4500, { memberships: [{ ...mem('2027-01-14', 4500), id: 'mh' }] })
 const withBalance = feesToCollect({ students: [part, held, students[0]], today: now, baseCurrency: 'INR', country: 'IN', onHold: new Set(['h']), paid: new Map([['mb', 300000]]) })
 check('balance: 4,500 − 3,000; on hold left out', withBalance.balances.filter(b => b.student.id !== 'a').map(b => [b.student.full_name, b.balance.due]), [['Bela', 1500]])
+check('split: with an unpaid balance', feeSplitText(withBalance.split), '₹1,500 due this week · ₹3,000 unpaid balances')   // Bela 1,500 + Aarav 1,500 (no payment in the sample)
 check('no payments loaded → no balances', feesToCollect({ students: [part], today: now, baseCurrency: 'INR', country: 'IN' }).balances, [])
 check('sibling due too → same sheet', dueSiblings(students[1], students, 'IN', undefined, now).map(s => s.id), ['j'])
 check('sibling on hold → left out', dueSiblings(students[1], students, 'IN', new Set(['j']), now), [])

@@ -21,9 +21,10 @@ import { type StudentLeave, LEAVE_COLUMNS } from '@/lib/leave'
 import { type Holiday, HOLIDAY_COLUMNS } from '@/lib/holidays'
 import { BATCH_CLASS_COLUMNS, saveErrorText } from '@/lib/dojo-activities'
 import { loadHolds, notOnHold } from '@/lib/holds'
+import SendRunBar from '@/app/send-run'
 import {
   type AbsenceStudent, type RunState, absenteesFor, absenceMessage, waLink, DEFAULT_ABSENCE_BODY, PLACEHOLDERS, TEMPLATE_MAX,
-  templateProblem, unknownPlaceholders, startRun, advance, runDone, runCurrent, runProgress, runSummary,
+  templateProblem, unknownPlaceholders, startRun, advance, runCurrent, runSummary,
 } from '@/lib/absences'
 
 const STUDENT_COLUMNS = 'id, full_name, phone, branch_id, batch_id, available_days, archived_at, guardian_name, guardian_phone, guardian_relation'
@@ -329,28 +330,8 @@ export default function AbsenteesPage() {
       </div>
 
       {/* Send to all: one chat at a time */}
-      {run && (
-        <div className="fixed bottom-0 inset-x-0 z-40 bg-gray-900 border-t border-gray-700 px-4 py-3" data-testid="send-run">
-          <div className="max-w-2xl mx-auto">
-            {runDone(run) || !current ? (
-              <div className="flex items-center gap-3">
-                <p className="flex-1 text-sm font-semibold text-green-400">{runSummary(run)}</p>
-                <button type="button" onClick={() => setRun(null)} className="bg-gray-800 hover:bg-gray-700 text-white text-sm px-4 py-2 rounded-lg">Close</button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <div className="flex-1 min-w-0">
-                  <p className="text-[11px] text-gray-500">{runProgress(run)}</p>
-                  <p className="text-sm text-white truncate">Next: <span className="font-semibold">{current.full_name}</span></p>
-                </div>
-                <button type="button" onClick={() => runStep('skipped')} className="text-sm text-gray-300 border border-gray-700 px-3 py-2 rounded-lg">Skip</button>
-                <button type="button" onClick={() => runStep('opened')} className="bg-green-600 hover:bg-green-500 text-white text-sm font-semibold px-4 py-2 rounded-lg">Send</button>
-                <button type="button" onClick={() => setRun(null)} aria-label="Stop" className="text-gray-500 hover:text-white px-2">✕</button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {run && <SendRunBar run={run} name={current?.full_name ?? null} onOpen={() => runStep('opened')} onSkip={() => runStep('skipped')}
+        onClose={() => setRun(null)} openLabel="Send" stopLabel="✕" summary={runSummary} />}
     </div>
   )
 }
