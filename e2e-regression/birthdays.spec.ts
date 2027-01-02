@@ -52,6 +52,7 @@ test('R81 birthdays: parent first, adult student, no phone, next 7 days, archive
     await page.reload()
     await expect(row(C)).toBeVisible()
     await expect(row(A)).toHaveCount(0)
+    await expect(row(B).getByLabel('Opened'), 'the tick stays after a refresh').toBeVisible()
   } finally {
     for (const id of ids) await archiveMember('dojoOwner', id)
   }

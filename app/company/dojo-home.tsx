@@ -33,6 +33,7 @@ import { type MemberHold, expectedBackText } from '@/lib/holds'
 import BalanceList from '@/app/balance-list'
 import BirthdaysCard from '@/app/birthdays-card'
 import { birthdayUrl, birthdaysOn } from '@/lib/birthdays'
+import { useDayTicks } from '@/app/use-day-ticks'
 import { localNow } from '@/lib/staff-attendance'
 import SendRunBar, { SEND_RUN_HELP, useSendRun } from '@/app/send-run'
 
@@ -248,36 +249,39 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country, onHold: onHoldIds, paid: can.money ? p.paidByPeriod : null })
 
   // "Send to all" on Due this week (#158, lib/send-run.ts): one chat per family, every family due in the branch shown,
-  // with the same link as the row's button. The ticks are for this visit only.
+  // with the same link as the row's button. The ticks last until the end of the day on this phone (lib/day-ticks.ts);
+  // kept by student id, so a family is ticked when any of its children is.
+  const companyDay = p.country ? localNow(p.country, now).date : ''
   const feeUrl = (r: FeeRow<S>) => p.reminderUrl(r.students[0], r.students)
   const feeByKey = new Map(fees.dueThisWeek.map(r => [r.key, r]))
   const feeSendable = fees.dueThisWeek.filter(r => feeUrl(r))
-  const [feesOpened, setFeesOpened] = useState<Set<string>>(new Set())
+  const [feesOpened, tickFees] = useDayTicks('fees', p.companyId, companyDay)
+  const feeOpened = (r: FeeRow<S>) => r.students.some(s => feesOpened.has(s.id))
   const [feeRefreshing, setFeeRefreshing] = useState(false)
   const [feeNote, setFeeNote] = useState('')
-  const feeTodo = feeSendable.filter(r => !feesOpened.has(r.key))
+  const feeTodo = feeSendable.filter(r => !feeOpened(r))
   // Birthday wishes (app/birthdays-card.tsx) use the same run: one at a time on the page
-  const [wished, setWished] = useState<Set<string>>(new Set())
+  const [wished, tickWished] = useDayTicks('birthdays', p.companyId, companyDay)
   const wishUrl = (s: S) => birthdayUrl(s, p.companyName, p.country)
-  const birthdayById = new Map(p.country ? birthdaysOn(students, localNow(p.country, now).date).map(s => [s.id, s]) : [])
+  const birthdayById = new Map(companyDay ? birthdaysOn(students, companyDay).map(s => [s.id, s]) : [])
   const openWish = (id: string) => {
     const s = birthdayById.get(id)
     const url = s && wishUrl(s)
     if (!url) return
     window.open(url, '_blank', 'noopener')
-    setWished(o => new Set(o).add(id))
+    tickWished([id])
   }
   const sendRun = useSendRun<'fees' | 'birthdays'>(p.branchFilter, (kind, id) => {
     if (kind === 'birthdays') { const s = birthdayById.get(id); return !!s && !!wishUrl(s) && !wished.has(id) }
     const r = feeByKey.get(id)
-    return !!r && !!feeUrl(r) && !feesOpened.has(id)
+    return !!r && !!feeUrl(r) && !feeOpened(r)
   })
   // Straight from the tap (never after an await: phones block that as a pop-up)
   const openFeeChat = (r: FeeRow<S>) => {
     const url = feeUrl(r)
     if (!url) return
     window.open(url, '_blank')
-    setFeesOpened(o => new Set(o).add(r.key))
+    tickFees(r.students.map(s => s.id))
   }
   // Read the fees again first, so a family that paid on another phone isn't reminded; the first chat opens on Next
   const startFeeRun = async () => {
@@ -288,7 +292,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     setFeeRefreshing(false)
     if (!fresh) { setFeeNote("Couldn't refresh the fees. Try again."); return }
     const rows = feesToCollect({ students: fresh.students.filter(p.inBranch), baseCurrency: p.currency, country: p.country, onHold: fresh.onHold }).dueThisWeek
-      .filter(r => feeUrl(r) && !feesOpened.has(r.key))
+      .filter(r => feeUrl(r) && !feeOpened(r))
     if (rows.length) sendRun.start('fees', rows.map(r => r.key))
     else setFeeNote('Nobody left to remind.')
   }
@@ -346,7 +350,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
       kind === 'due' ? `due ${formatDate(r.dueDate, p.country, 'dayMonth')}` : `lapsed ${formatDate(r.dueDate, p.country, 'dayMonth')}`]
       .filter(Boolean).join(' · ')
     const wa = kind === 'due' ? feeUrl(r) : null
-    const opened = kind === 'due' && feesOpened.has(r.key)
+    const opened = kind === 'due' && feeOpened(r)
     const tel = kind === 'lapsed' ? telHref(r.phone, p.country) : null
     return (
       <li key={r.key} className="flex items-center gap-3 py-2">

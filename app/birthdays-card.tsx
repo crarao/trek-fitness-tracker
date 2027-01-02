@@ -2,7 +2,7 @@
 
 // Birthdays card on the dojo home (2 Jan 2027, ROADMAP #157; rules in lib/birthdays.ts). Owner and managers.
 // Today: one row per student with "Wish on WhatsApp" (opens the chat with the wish ready; they press Send there).
-// A tick shows which chats were opened on this visit; nothing is saved. With 2 or more today, Send to all walks
+// A tick shows which chats were opened today on this phone (lib/day-ticks.ts). With 2 or more today, Send to all walks
 // through them one chat at a time (the run and its bar live in app/company/dojo-home.tsx). Next 7 days: names only, no button.
 // Hidden when nobody has a birthday today or in the next 7 days.
 
@@ -21,7 +21,7 @@ export default function BirthdaysCard({ students, now, companyName, country, bel
   country: Country
   beltRanks: BeltRank[] | null // null = belt grading off: no belts
   onOpen: (id: string) => void
-  opened: Set<string>          // chats opened on this visit
+  opened: Set<string>          // chats opened today on this phone
   onWish: (id: string) => void // opens the chat
   onSendAll: ((ids: string[]) => void) | null   // null = a run is open
 }) {

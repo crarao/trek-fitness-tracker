@@ -1,6 +1,6 @@
 // Birthday wishes on the dojo home (2 Jan 2027, ROADMAP #157). Check: scripts/check-birthdays.ts
 // Who has a birthday today or in the next 7 days, and the WhatsApp wish. Nothing is ever sent by itself: the owner or a
-// manager taps the button, WhatsApp opens with the message ready, and they press Send there. Nothing is saved.
+// manager taps the button, WhatsApp opens with the message ready, and they press Send there.
 // Pure helpers, no Supabase calls. Dates are 'YYYY-MM-DD'; "today" = the company's own date
 // (localNow in lib/staff-attendance.ts), never the UTC date.
 
