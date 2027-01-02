@@ -7,7 +7,7 @@
 import { type Country, greet } from './locale'
 import { type GuardianFields, reminderRecipient } from './guardian'
 import { isIsoDate } from './member-dates'
-import { waLink } from './absences'
+import { waLink } from './send-run'
 
 export type BirthdayStudent = GuardianFields & {
   id: string
