@@ -582,9 +582,11 @@ export default function CompanyAdminPage() {
     return { data: (data || []).map(m => ({ ...m, amount_paid: null })), error }
   }
 
-  const fetchClients = async (cId: string) => {
+  // strict (the dojo home's fee run): a read that failed changes nothing on screen and returns null, so nobody is
+  // reminded from a half-read list. Otherwise as always; returns what was read.
+  const fetchClients = async (cId: string, strict = false): Promise<{ students: Client[]; onHold: Set<string> } | null> => {
     const [
-      { data: profiles },
+      { data: profiles, error: profilesError },
       { count: archivedTotal },
       { data: memberships, error: membershipsError },
       holdsNow,
@@ -609,6 +611,7 @@ export default function CompanyAdminPage() {
     ])
 
     if (membershipsError) console.error('Memberships fetch error:', membershipsError)
+    if (strict && (profilesError || membershipsError || (holdMap && !holdsNow))) return null
 
     const withMemberships = (list: any[]) => list.map(p => ({
       ...p,
@@ -617,13 +620,16 @@ export default function CompanyAdminPage() {
 
     setPayments(paymentsNow)
     setAllHolds(holdsNow)
-    setHoldMap(holdsNow ? Object.fromEntries(Object.entries(holdsNow).flatMap(([id, hs]) => { const o = openHoldOf(hs); return o ? [[id, o]] : [] })) : null)
-    setClients(withMemberships(profiles || []))
+    const openHolds = holdsNow ? Object.fromEntries(Object.entries(holdsNow).flatMap(([id, hs]) => { const o = openHoldOf(hs); return o ? [[id, o]] : [] })) : null
+    setHoldMap(openHolds)
+    const students = withMemberships(profiles || [])
+    setClients(students)
     setArchivedCount(archivedTotal || 0)
     fetchTraining(((profiles || []) as Client[]).filter(p => p.client_type === 'pt').map(p => p.id))
     setLoading(false)
     // Keep the archived list fresh if it has been opened before (e.g. after restore)
     if (archivedLoaded.current) fetchArchived(cId, memberships || [])
+    return { students, onHold: new Set(Object.keys(openHolds || {})) }
   }
 
   // Plans from the last 4 weeks for PT clients, and the sessions logged against them
@@ -2374,6 +2380,7 @@ export default function CompanyAdminPage() {
           formsWaiting={formsWaiting}
           leadSummary={leadStats?.summary ?? null} monthByCurrency={payments ? thisMonthByCurrency : null}
           reminderUrl={reminderUrl}
+          onRefreshFees={async () => (companyId ? fetchClients(companyId, true) : null)}
           holdMap={holdMap}
           allHolds={allHolds}
           paidByPeriod={paidMap}

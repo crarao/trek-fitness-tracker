@@ -32,6 +32,7 @@ import {
 import { type MemberHold, expectedBackText } from '@/lib/holds'
 import BalanceList from '@/app/balance-list'
 import BirthdaysCard from '@/app/birthdays-card'
+import SendRunBar, { SEND_RUN_HELP, useSendRun } from '@/app/send-run'
 
 export type DojoStudent = FeeStudent & {
   created_at: string
@@ -76,6 +77,7 @@ type Props<S extends DojoStudent> = {
   formsWaiting?: number              // parents' forms to check (#146); 0 = nothing shown
   monthByCurrency: { currency: string; amount: number }[] | null   // money received this month; null = couldn't be read
   reminderUrl: (s: S, family?: S[]) => string | null   // family = all children in the row; exactly the link the row's Remind / Send reminder opens (null = opens the student)
+  onRefreshFees: () => Promise<{ students: S[]; onHold: Set<string> } | null>   // reads students, fees and holds again (fee run); null = couldn't
   holdMap?: Record<string, MemberHold> | null       // open holds by student (lib/holds.ts); null = table not there yet
   allHolds?: Record<string, MemberHold[]> | null    // every hold by student (Not seen skips days on hold)
   onAddStudent: () => void
@@ -243,6 +245,37 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
   const onHoldIds = new Set(Object.keys(p.holdMap || {}))
   const fees = feesToCollect({ students, baseCurrency: p.currency, country: p.country, onHold: onHoldIds, paid: can.money ? p.paidByPeriod : null })
 
+  // "Send to all" on Due this week (#158, lib/send-run.ts): one chat per family, every family due in the branch shown,
+  // with the same link as the row's button. The ticks are for this visit only.
+  const feeUrl = (r: FeeRow<S>) => p.reminderUrl(r.students[0], r.students)
+  const feeByKey = new Map(fees.dueThisWeek.map(r => [r.key, r]))
+  const feeSendable = fees.dueThisWeek.filter(r => feeUrl(r))
+  const [feesOpened, setFeesOpened] = useState<Set<string>>(new Set())
+  const [feeRefreshing, setFeeRefreshing] = useState(false)
+  const [feeNote, setFeeNote] = useState('')
+  const feeTodo = feeSendable.filter(r => !feesOpened.has(r.key))
+  const sendRun = useSendRun<'fees'>(p.branchFilter, (_, id) => { const r = feeByKey.get(id); return !!r && !!feeUrl(r) })
+  // Straight from the tap (never after an await: phones block that as a pop-up)
+  const openFeeChat = (r: FeeRow<S>) => {
+    const url = feeUrl(r)
+    if (!url) return
+    window.open(url, '_blank')
+    setFeesOpened(o => new Set(o).add(r.key))
+  }
+  // Read the fees again first, so a family that paid on another phone isn't reminded; the first chat opens on Next
+  const startFeeRun = async () => {
+    if (feeRefreshing) return
+    setFeeRefreshing(true)
+    setFeeNote('')
+    const fresh = await p.onRefreshFees().catch(() => null)
+    setFeeRefreshing(false)
+    if (!fresh) { setFeeNote("Couldn't refresh the fees. Try again."); return }
+    const rows = feesToCollect({ students: fresh.students.filter(p.inBranch), baseCurrency: p.currency, country: p.country, onHold: fresh.onHold }).dueThisWeek
+      .filter(r => feeUrl(r) && !feesOpened.has(r.key))
+    if (rows.length) sendRun.start('fees', rows.map(r => r.key))
+    else setFeeNote('Nobody left to remind.')
+  }
+
   // ---- 3. Needs attention ----
   const notSeenRows = presence ? notSeen({ students, lastPresentByStudent: presence.last, attendanceSince: presence.since, today: todayIso, holds: p.allHolds || {} }) : []
   // Passed students without a certificate (this branch, active students): one row per passed result
@@ -295,14 +328,15 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
     const sub = [r.line, can.money ? money(r.amount, r.currency) : '',
       kind === 'due' ? `due ${formatDate(r.dueDate, p.country, 'dayMonth')}` : `lapsed ${formatDate(r.dueDate, p.country, 'dayMonth')}`]
       .filter(Boolean).join(' · ')
-    const wa = kind === 'due' ? p.reminderUrl(first, r.students) : null
+    const wa = kind === 'due' ? feeUrl(r) : null
+    const opened = kind === 'due' && feesOpened.has(r.key)
     const tel = kind === 'lapsed' ? telHref(r.phone, p.country) : null
     return (
       <li key={r.key} className="flex items-center gap-3 py-2">
         <button type="button" data-nav onClick={() => p.onOpenClient(first.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
           <span className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${kind === 'due' ? 'bg-amber-900/60 text-amber-300' : 'bg-red-900/60 text-red-300'}`}>{initials(r.name)}</span>
           <span className="min-w-0">
-            <span className="block text-sm text-white truncate">{r.name}</span>
+            <span className="block text-sm text-white truncate">{opened && <span role="img" aria-label="Opened" className="text-green-400">✓ </span>}{r.name}</span>
             <span className="block text-xs text-gray-400 truncate">{sub}</span>
           </span>
         </button>
@@ -314,7 +348,7 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
         )}
         {kind === 'due' ? (
           <button type="button" aria-label={`WhatsApp ${r.name}`}
-            onClick={() => { if (wa) window.open(wa, '_blank'); else p.onOpenClient(first.id) }}
+            onClick={() => { if (wa) openFeeChat(r); else p.onOpenClient(first.id) }}
             className="w-11 h-11 flex-shrink-0 rounded-xl border border-green-700 text-green-400 hover:bg-green-900/30 flex items-center justify-center">
             <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.4.8 3.2.6a2.8 2.8 0 0 0 1.8-1.3 2.3 2.3 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z" /></svg>
           </button>
@@ -471,7 +505,19 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
                   )}
                   {fees.dueThisWeek.length > 0 && (
                     <div className="mt-3">
-                      <p className="text-xs text-gray-500 uppercase tracking-wider">Due this week · {fees.dueThisWeek.length}</p>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs text-gray-500 uppercase tracking-wider">Due this week · {fees.dueThisWeek.length}</p>
+                        {feeSendable.length >= 2 && feeTodo.length > 0 && !sendRun.run && (
+                          <button type="button" data-testid="fees-send-all" onClick={startFeeRun} disabled={feeRefreshing}
+                            className="min-h-[44px] px-3 flex-shrink-0 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-semibold disabled:opacity-60">
+                            {feeRefreshing ? 'Checking fees…' : `Send to all (${feeTodo.length})`}
+                          </button>
+                        )}
+                      </div>
+                      {feeSendable.length >= 2 && feeSendable.length < fees.dueThisWeek.length && (
+                        <p className="text-xs text-gray-500" data-testid="fees-no-number">{fees.dueThisWeek.length - feeSendable.length} {fees.dueThisWeek.length - feeSendable.length === 1 ? 'has' : 'have'} no number</p>
+                      )}
+                      {feeNote && <p role="status" className="text-xs text-amber-300">{feeNote}</p>}
                       <ul className="divide-y divide-gray-800">{fees.dueThisWeek.slice(0, 3).map(r => feeRow(r, 'due'))}</ul>
                       {fees.dueThisWeek.length > 3 && (
                         <button type="button" onClick={() => showTab('expiring')} className={linkBtn}>+ {fees.dueThisWeek.length - 3} more · see Expiring</button>
@@ -666,6 +712,14 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
           {p.manage.settingsOpen && p.manage.settings}
         </div>
       )}
+
+      {/* Send to all: one chat at a time (room below the page so the bar covers nothing) */}
+      {sendRun.run && <>
+        <div className="h-28" aria-hidden="true" />
+        <SendRunBar run={sendRun.run} name={feeByKey.get(sendRun.current || '')?.name ?? null} help={SEND_RUN_HELP}
+          onOpen={() => { const r = feeByKey.get(sendRun.current || ''); if (r) openFeeChat(r); sendRun.step('opened') }}
+          onSkip={() => sendRun.step('skipped')} onClose={sendRun.stop} />
+      </>}
 
       {/* Manage sheet (⋯ or the month line's link): closes on Close, a tap outside, or Escape */}
       {sheetOpen && (
