@@ -31,10 +31,13 @@ import {
 } from '@/lib/dojo-home'
 import { type MemberHold, expectedBackText } from '@/lib/holds'
 import BalanceList from '@/app/balance-list'
+import BirthdaysCard from '@/app/birthdays-card'
 
 export type DojoStudent = FeeStudent & {
   created_at: string
   batch_id?: string | null
+  date_of_birth?: string | null      // Birthdays card (lib/birthdays.ts)
+  current_rank_id?: string | null
 }
 
 type ManageKey = 'senseis' | 'managers' | 'revenue' | 'plan' | 'settings'
@@ -617,6 +620,10 @@ export default function DojoHome<S extends DojoStudent>(p: Props<S>) {
               </div>
             </div>
           )}
+
+          {/* Birthdays today and in the next 7 days (hidden when there are none) */}
+          {p.country && <BirthdaysCard students={students} now={now} companyName={p.companyName} country={p.country}
+            beltRanks={p.beltsOn ? p.beltRanks ?? null : null} onOpen={p.onOpenClient} />}
         </>
       )}
 
